@@ -1,0 +1,1427 @@
+import {
+  computeReachableHexes,
+  coordKey,
+  hexDistance,
+  hexInRadius,
+  hexNeighbors,
+} from './hex'
+import type { AxialCoord, HexKey } from './hex'
+import { hashSeed } from './rng'
+import {
+  getCityDefenseStrength,
+  isCitySurrounded,
+  previewCityAttack,
+  previewUnitCombat,
+  resolveUnitCombat,
+} from './combat'
+import {
+  computeCityYields,
+  computeMonopolies,
+  computeSupplyStatus,
+  emptyYields,
+  expandCityTerritory,
+} from './economy'
+import { countExploredTiles, recomputeAllFog, recomputeFogForPlayer } from './fog'
+import { generateMap } from './mapgen'
+import type {
+  CityState,
+  Command,
+  DifficultyLevel,
+  EraNumber,
+  GameData,
+  GameEvent,
+  GameState,
+  PlayerState,
+  ScenarioDef,
+  UnitState,
+} from './types'
+
+export interface CreateGameOptions {
+  seed?: string
+  playerTribeId?: string
+  aiTribeIds?: string[]
+  difficulty?: DifficultyLevel
+}
+
+export interface CommandResult {
+  readonly state: GameState
+  readonly events: GameEvent[]
+  readonly error?: string
+}
+
+const CYCLE_BY_ERA: Record<EraNumber, string[]> = {
+  1: ['mandioca', 'peixe'],
+  2: ['pau_brasil', 'acucar'],
+  3: ['ouro', 'diamante'],
+  4: ['cafe', 'algodao'],
+  5: ['borracha', 'erva_mate', 'cacau'],
+  6: ['petroleo', 'soja', 'niobio'],
+}
+
+export function cloneState(state: GameState): GameState {
+  return JSON.parse(JSON.stringify(state)) as GameState
+}
+
+export function createGameFromScenario(
+  scenario: ScenarioDef,
+  options: CreateGameOptions,
+  data: GameData,
+): GameState {
+  const seed = options.seed ?? scenario.seed ?? `pindorama-${scenario.id}`
+  const seedInt = hashSeed(seed)
+  const difficulty: DifficultyLevel = options.difficulty ?? 'normal'
+
+  const playerTribeId = options.playerTribeId ?? scenario.playerTribeId ?? data.tribeList[0]!.id
+  const aiTribeIds: string[] = []
+  const configuredAis = options.aiTribeIds ?? (scenario.aiTribeIds ? [...scenario.aiTribeIds] : [])
+
+  for (const tid of configuredAis) {
+    if (tid !== playerTribeId && data.tribes[tid] && !aiTribeIds.includes(tid)) {
+      aiTribeIds.push(tid)
+    }
+  }
+  for (const tribe of data.tribeList) {
+    if (aiTribeIds.length >= scenario.aiCount) break
+    if (tribe.id !== playerTribeId && !aiTribeIds.includes(tribe.id)) {
+      aiTribeIds.push(tribe.id)
+    }
+  }
+
+  const allTribeIds = [playerTribeId, ...aiTribeIds]
+  const map = generateMap(scenario, allTribeIds.length, seedInt, data)
+
+  const players: PlayerState[] = allTribeIds.map((tribeId, idx) => {
+    const tribe = data.tribes[tribeId]!
+    const diplomacy: PlayerState['diplomacy'] = {}
+    for (let j = 0; j < allTribeIds.length; j += 1) {
+      if (j === idx) continue
+      // Em M0, já começam em guerra para testar combate imediatamente; em M1+ começam em paz
+      const initialStatus = scenario.id === 'm0_nucleo' ? 'guerra' : 'paz'
+      diplomacy[`p${j}`] = { status: initialStatus, warTurns: 0, peaceCooldown: 0 }
+    }
+    return {
+      id: `p${idx}`,
+      tribeId,
+      name: tribe.name,
+      isHuman: idx === 0,
+      difficulty,
+      alive: true,
+      gold: 40,
+      scienceStored: 0,
+      currentTechId: data.techList[0]?.id ?? null,
+      completedTechs: [],
+      techImpulses: [],
+      era: 1,
+      score: 10,
+      feats: {
+        battlesWon: 0,
+        citiesFounded: 1,
+        citiesCaptured: 0,
+        wondersBuilt: 0,
+        monopoliesHeld: 0,
+        pactsMade: 0,
+      },
+      jeitinhoCharges: 1,
+      jeitinhoUsedEra: 0,
+      jeitinhoFeatProgress: 0,
+      discoveredRecipes: [],
+      activeDishes: [],
+      hegemonyTurns: 0,
+      guardianTurns: 0,
+      heroRespawnTurn: null,
+      heroSpawned: false,
+      fog: {},
+      diplomacy,
+      lastYields: emptyYields(),
+    }
+  })
+
+  const state: GameState = {
+    version: 1,
+    seed,
+    rngState: map.rngState,
+    scenarioId: scenario.id,
+    mode: scenario.kind,
+    maxTurns: scenario.maxTurns,
+    maxEra: scenario.maxEra,
+    victoryTypes: [...scenario.victoryTypes],
+    turn: 1,
+    activePlayerIndex: 0,
+    phase: 'playing',
+    winnerId: null,
+    victoryType: null,
+    mapWidth: scenario.mapWidth,
+    mapHeight: scenario.mapHeight,
+    tiles: map.tiles,
+    players,
+    cities: {},
+    units: {},
+    tradeRoutes: [],
+    freePeoples: {},
+    enchanted: {},
+    raiderCamps: {},
+    economicCycle: {
+      activeEra: 1,
+      activeResources: CYCLE_BY_ERA[1],
+      nextEra: scenario.maxEra >= 2 ? 2 : null,
+      nextResources: scenario.maxEra >= 2 ? CYCLE_BY_ERA[2] : [],
+      nextShiftTurn: 20,
+      announced: false,
+    },
+    phenomena: [],
+    cucaActiveTurns: 0,
+    completedObjectives: {},
+    triggeredEvents: [],
+    log: [{ turn: 1, kind: 'event', text: `Início da partida: ${scenario.name}.` }],
+    replay: [],
+    commandHistory: [],
+    nextEntityId: 1,
+  }
+
+  // Funda capital e unidades iniciais para cada jogador
+  players.forEach((player, idx) => {
+    const start = map.starts[idx]
+    if (!start) return
+    const tribe = data.tribes[player.tribeId]!
+    const city = createCityInternal(state, player, start, tribe.capitalName, true, data)
+    // Define produção inicial padrão
+    const warriorDef = data.units.guerreiro_borduna ?? data.unitList[0]!
+    city.currentProduction = {
+      kind: 'unit',
+      id: warriorDef.id,
+      progress: 0,
+      totalCost: warriorDef.cost,
+    }
+
+    // Unidade guerreiro na capital + batedor (ou segundo guerreiro) em vizinho livre
+    spawnUnitInternal(state, player.id, warriorDef.id, start, data)
+    const freeNeighbor = hexNeighbors(start).find(nb => {
+      const t = state.tiles[coordKey(nb)]
+      return t && t.biome !== 'agua' && t.relief !== 'serra' && !getMilitaryUnitAt(state, nb)
+    })
+    if (freeNeighbor) {
+      const scoutId = data.units.batedor ? 'batedor' : warriorDef.id
+      spawnUnitInternal(state, player.id, scoutId, freeNeighbor, data)
+    }
+    if (scenario.id === 'm0_nucleo' && idx === 0) {
+      // No M0, coloca também um guerreiro inimigo próximo para testar combate desde o turno 1-2
+      const enemyStart = map.starts[1]
+      if (enemyStart) {
+        const midCoord = findNearbyLandTile(state, start, 2, 3)
+        if (midCoord) {
+          spawnUnitInternal(state, players[1]!.id, warriorDef.id, midCoord, data)
+        }
+      }
+    }
+  })
+
+  recomputeAllFog(state, data)
+  recomputeAllScores(state, data)
+  recordReplaySnapshot(state, 'Fundação das capitais')
+  return state
+}
+
+function findNearbyLandTile(state: GameState, center: AxialCoord, minDist: number, maxDist: number): AxialCoord | null {
+  const ring = hexInRadius(center, maxDist).filter(c => {
+    const d = hexDistance(center, c)
+    if (d < minDist || d > maxDist) return false
+    const t = state.tiles[coordKey(c)]
+    return Boolean(t && t.biome !== 'agua' && t.relief !== 'serra' && !getMilitaryUnitAt(state, c) && !getCityAt(state, c))
+  })
+  return ring[0] ?? null
+}
+
+export function getCityAt(state: GameState, coord: AxialCoord): CityState | undefined {
+  const k = coordKey(coord)
+  return Object.values(state.cities).find(c => coordKey(c.coord) === k)
+}
+
+export function getMilitaryUnitAt(state: GameState, coord: AxialCoord): UnitState | undefined {
+  const k = coordKey(coord)
+  return Object.values(state.units).find(u => !u.isHero && coordKey(u.coord) === k)
+}
+
+export function getUnitsAt(state: GameState, coord: AxialCoord): UnitState[] {
+  const k = coordKey(coord)
+  return Object.values(state.units).filter(u => coordKey(u.coord) === k)
+}
+
+export function createCityInternal(
+  state: GameState,
+  owner: PlayerState,
+  coord: AxialCoord,
+  name: string,
+  isCapital: boolean,
+  data: GameData,
+): CityState {
+  const id = `city_${state.nextEntityId++}`
+  const centerTile = state.tiles[coordKey(coord)]!
+  const biome = data.biomes[centerTile.biome]
+  const tribe = data.tribes[owner.tribeId]
+  const startPop = !isCapital && tribe?.bonus.kind === 'new_cities_pop_2' ? 2 : 1
+
+  const territory: HexKey[] = []
+  for (const c of hexInRadius(coord, 1)) {
+    const k = coordKey(c)
+    const t = state.tiles[k]
+    if (!t) continue
+    if (t.ownerId === null || k === coordKey(coord)) {
+      t.ownerId = owner.id
+      t.cityId = id
+      territory.push(k)
+    }
+  }
+  centerTile.district = 'centro'
+
+  const city: CityState = {
+    id,
+    name,
+    ownerId: owner.id,
+    originalOwnerId: owner.id,
+    coord: { q: coord.q, r: coord.r },
+    isCapital,
+    isVassal: false,
+    population: startPop,
+    foodStored: 0,
+    foodNeeded: 15 + 8 * startPop,
+    hp: 100,
+    maxHp: 100,
+    wallHp: 0,
+    maxWallHp: 0,
+    fortificationLevel: 0,
+    hasBombardedThisTurn: false,
+    stability: 4,
+    buildings: [],
+    districts: [{ type: 'centro', coord: { q: coord.q, r: coord.r } }],
+    wonders: [],
+    territory,
+    workedTiles: [coordKey(coord)],
+    currentProduction: null,
+    festivalTurnsRemaining: 0,
+    festivalUsedInEra: 0,
+    borderProgress: 0,
+    architectureStyle: biome?.architectureStyle ?? 'taipa',
+  }
+
+  state.cities[id] = city
+  return city
+}
+
+export function spawnUnitInternal(
+  state: GameState,
+  ownerId: string,
+  defId: string,
+  coord: AxialCoord,
+  data: GameData,
+): UnitState {
+  const def = data.units[defId]!
+  const player = state.players.find(p => p.id === ownerId)
+  const tribe = player ? data.tribes[player.tribeId] : undefined
+  let maxMove = def.movement
+  if (def.naval && tribe?.bonus.kind === 'naval_move_and_fishing') {
+    maxMove += tribe.bonus.value
+  }
+
+  const unit: UnitState = {
+    id: `unit_${state.nextEntityId++}`,
+    defId,
+    ownerId,
+    coord: { q: coord.q, r: coord.r },
+    hp: def.maxHp,
+    maxHp: def.maxHp,
+    movement: maxMove,
+    maxMovement: maxMove,
+    hasAttacked: false,
+    fortified: false,
+    embarked: false,
+    xp: 0,
+    level: 1,
+    promotions: tribe?.bonus.kind === 'new_units_promotion' && def.strength > 0 ? ['disciplina'] : [],
+    buildCharges: def.buildCharges ?? 0,
+  }
+  state.units[unit.id] = unit
+  return unit
+}
+
+export function getMovementStepCost(
+  state: GameState,
+  unit: UnitState,
+  from: AxialCoord,
+  to: AxialCoord,
+  data: GameData,
+): number {
+  const tile = state.tiles[coordKey(to)]
+  if (!tile) return Infinity
+  const def = unit.isHero ? null : data.units[unit.defId]
+  const owner = state.players.find(p => p.id === unit.ownerId)
+  const tribe = owner ? data.tribes[owner.tribeId] : undefined
+
+  // Colisão com unidade na casa de destino (1 unidade militar por hexágono; herói não bloqueia)
+  if (!unit.isHero) {
+    const existing = getMilitaryUnitAt(state, to)
+    if (existing && existing.id !== unit.id) return Infinity
+  } else {
+    const enemyHere = Object.values(state.units).some(u => u.ownerId !== unit.ownerId && coordKey(u.coord) === coordKey(to))
+    if (enemyHere) return Infinity
+  }
+
+  // Cidade inimiga não pode ser atravessada por movimento simples (requer ataque)
+  const cityHere = getCityAt(state, to)
+  if (cityHere && cityHere.ownerId !== unit.ownerId) return Infinity
+
+  // Fronteira fechada de outro jogador em paz (salvo fronteiras abertas, aliança ou jeitinho)
+  if (tile.ownerId && tile.ownerId !== unit.ownerId && !unit.ignoreClosedBorders) {
+    const rel = owner?.diplomacy[tile.ownerId]?.status
+    if (rel === 'paz' || rel === 'acordo_comercial') return Infinity
+  }
+
+  // Regras navais vs terrestres
+  if (def?.naval) {
+    if (tile.biome !== 'agua' && !tile.navigableRiver) return Infinity
+    return 1
+  }
+  if (tile.biome === 'agua') {
+    // Embarque requer Navegação ou bônus de Santa Catarina
+    const canEmbark =
+      owner?.completedTechs.includes('navegacao') ||
+      tribe?.bonus.kind === 'free_embark' ||
+      Boolean(def?.canEmbarkFree)
+    if (!canEmbark) return Infinity
+    return tribe?.bonus.kind === 'free_embark' ? 1 : 2
+  }
+
+  if (tile.relief === 'serra') return Infinity
+
+  // Estradas/trilhas/ferrovias reduzem custo
+  if (tile.road === 3) return 0.34
+  if (tile.road === 2) return 0.5
+  if (tile.road === 1) return 0.75
+
+  const biome = data.biomes[tile.biome]
+  let cost = biome?.moveCost ?? 1
+  if (tile.seasonalState === 'alagado' && biome?.floodedMoveCost) {
+    cost = biome.floodedMoveCost
+  }
+  if (tile.relief === 'colina' && cost < 2) cost = 2
+
+  // Bônus florestal (unidades de floresta ou Amazonas)
+  if ((tile.biome === 'amazonia' || tile.biome === 'mata_atlantica') && (def?.forestMovement || unit.isHero)) {
+    cost = 1
+  }
+  if (tribe?.bonus.kind === 'ignore_biome_move_cost' && tile.biome === tribe.bonus.target) {
+    cost = 1
+  }
+  // RS: cavalaria +1 movimento no Pampa (traduzido como custo reduzido no Pampa)
+  if (tribe?.bonus.kind === 'cavalry_biome_move' && def?.unitClass === 'cavalaria' && tile.biome === tribe.bonus.target) {
+    cost = Math.max(0.67, cost * 0.67)
+  }
+
+  // Rio navegável funciona como estrada para unidades ribeirinhas / canoas
+  const fromTile = state.tiles[coordKey(from)]
+  if (fromTile?.navigableRiver && tile.navigableRiver && owner?.completedTechs.includes('pesca_canoagem')) {
+    cost = Math.min(cost, 1)
+  }
+
+  return cost
+}
+
+export function isInEnemyZoneOfControl(state: GameState, playerId: string, coord: AxialCoord): boolean {
+  const player = state.players.find(p => p.id === playerId)
+  if (!player) return false
+  for (const nb of hexNeighbors(coord)) {
+    const u = getMilitaryUnitAt(state, nb)
+    if (!u || u.ownerId === playerId) continue
+    if (player.diplomacy[u.ownerId]?.status === 'guerra') return true
+  }
+  return false
+}
+
+export function getUnitReachableMap(state: GameState, unit: UnitState, data: GameData) {
+  return computeReachableHexes(
+    unit.coord,
+    unit.movement,
+    unit.maxMovement,
+    (from, to) => getMovementStepCost(state, unit, from, to, data),
+    coord => isInEnemyZoneOfControl(state, unit.ownerId, coord),
+  )
+}
+
+export function canFoundCityAt(state: GameState, coord: AxialCoord): { ok: boolean; reason?: string } {
+  const tile = state.tiles[coordKey(coord)]
+  if (!tile) return { ok: false, reason: 'Hexágono inválido.' }
+  if (tile.biome === 'agua' || tile.relief === 'serra') {
+    return { ok: false, reason: 'Não é possível fundar cidade em água ou serra.' }
+  }
+  if (tile.ownerId !== null) {
+    return { ok: false, reason: 'Hexágono já pertence a outro território.' }
+  }
+  for (const city of Object.values(state.cities)) {
+    if (hexDistance(city.coord, coord) < 3) {
+      return { ok: false, reason: 'Distância mínima de 3 hexágonos entre cidades.' }
+    }
+  }
+  return { ok: true }
+}
+
+export function getTechCostForPlayer(state: GameState, player: PlayerState, techId: string, data: GameData): number {
+  const tech = data.technologies[techId]
+  if (!tech) return 999
+  const cityCount = Object.values(state.cities).filter(c => c.ownerId === player.id && !c.isVassal).length
+  // Custo cresce com o número de cidades (como em Polytopia)
+  let cost = tech.cost * (1 + Math.max(0, cityCount - 1) * 0.25)
+
+  // Impulso corta o custo em 40%
+  if (player.techImpulses.includes(techId)) {
+    cost *= 0.6
+  }
+
+  // Afinidade de bioma da capital (-15%)
+  const capital = Object.values(state.cities).find(c => c.ownerId === player.id && c.isCapital)
+  const capBiome = capital ? state.tiles[coordKey(capital.coord)]?.biome : data.tribes[player.tribeId]?.primaryBiome
+  if (capBiome && tech.affinityBiomes.includes(capBiome)) {
+    cost *= 0.85
+  }
+
+  return Math.max(8, Math.round(cost))
+}
+
+export function getAvailableTechsForPlayer(state: GameState, player: PlayerState, data: GameData): string[] {
+  return data.techList
+    .filter(tech => {
+      if (tech.era > state.maxEra) return false
+      if (player.completedTechs.includes(tech.id)) return false
+      // Para entrar numa era nova precisa ter 4 das 6 tecnologias da era anterior
+      if (tech.era > 1) {
+        const prevEraCount = data.techList.filter(
+          t => t.era === tech.era - 1 && player.completedTechs.includes(t.id),
+        ).length
+        if (prevEraCount < 4) return false
+      }
+      return tech.prerequisites.every(p => player.completedTechs.includes(p))
+    })
+    .map(t => t.id)
+}
+
+export function recomputeAllScores(state: GameState, data: GameData): void {
+  const monopolies = computeMonopolies(state, data)
+  for (const player of state.players) {
+    const cities = Object.values(state.cities).filter(c => c.ownerId === player.id)
+    const popSum = cities.reduce((s, c) => s + c.population, 0)
+    const monoCount = monopolies[player.id]?.length ?? 0
+    player.feats.monopoliesHeld = monoCount
+    player.score =
+      cities.length * 15 +
+      popSum * 4 +
+      player.completedTechs.length * 12 +
+      player.feats.battlesWon * 5 +
+      player.feats.wondersBuilt * 35 +
+      monoCount * 20 +
+      Math.floor(player.gold / 25)
+  }
+}
+
+export function recordReplaySnapshot(state: GameState, highlight?: string): void {
+  const owners: Record<HexKey, string> = {}
+  for (const [k, tile] of Object.entries(state.tiles)) {
+    if (tile.ownerId) owners[k] = tile.ownerId
+  }
+  const scores: Record<string, number> = {}
+  for (const p of state.players) {
+    scores[p.id] = p.score
+  }
+  state.replay.push({ turn: state.turn, owners, scores, highlight })
+}
+
+/**
+ * Redutor determinístico puro: (estado, comando, dados) -> { state, events, error? }
+ * Nunca muta o objeto `prevState` recebido.
+ */
+export function applyCommand(prevState: GameState, cmd: Command, data: GameData): CommandResult {
+  if (prevState.phase === 'ended') {
+    return { state: prevState, events: [], error: 'A partida já terminou.' }
+  }
+
+  const activePlayer = prevState.players[prevState.activePlayerIndex]
+  if (!activePlayer || activePlayer.id !== cmd.playerId) {
+    return { state: prevState, events: [], error: 'Não é o turno deste jogador.' }
+  }
+
+  const state = cloneState(prevState)
+  const player = state.players[state.activePlayerIndex]!
+  const events: GameEvent[] = []
+
+  // Salva snapshot para o Jeitinho "Desfazer" antes de ações mutáveis do turno humano
+  if (player.isHuman && cmd.type !== 'USE_JEITINHO' && cmd.type !== 'END_TURN') {
+    const snapCopy = cloneState(prevState)
+    delete snapCopy.undoSnapshotJson
+    state.undoSnapshotJson = JSON.stringify(snapCopy)
+  }
+
+  switch (cmd.type) {
+    case 'MOVE_UNIT': {
+      const unit = state.units[cmd.unitId]
+      if (!unit || unit.ownerId !== player.id) {
+        return { state: prevState, events: [], error: 'Unidade inválida.' }
+      }
+      if (unit.immobilizedTurns && unit.immobilizedTurns > 0) {
+        return { state: prevState, events: [], error: 'Unidade imobilizada neste turno.' }
+      }
+      const reachable = getUnitReachableMap(state, unit, data)
+      const targetKey = coordKey(cmd.to)
+      const reach = reachable.get(targetKey)
+      if (!reach) {
+        return { state: prevState, events: [], error: 'Hexágono fora do alcance de movimento.' }
+      }
+      unit.coord = { q: cmd.to.q, r: cmd.to.r }
+      unit.movement = Math.max(0, Math.round((unit.movement - reach.cost) * 100) / 100)
+      unit.fortified = false
+      const destTile = state.tiles[targetKey]
+      unit.embarked = Boolean(destTile?.biome === 'agua' && !data.units[unit.defId]?.naval)
+
+      recomputeFogForPlayer(state, player, data)
+      checkTechImpulses(state, player, data)
+      events.push({
+        type: 'UNIT_MOVED',
+        message: `${getUnitName(unit, data)} moveu-se para (${cmd.to.q}, ${cmd.to.r}).`,
+        coord: cmd.to,
+        payload: { unitId: unit.id, to: cmd.to },
+      })
+      break
+    }
+
+    case 'ATTACK_UNIT': {
+      const attacker = state.units[cmd.attackerId]
+      const defender = state.units[cmd.defenderId]
+      if (!attacker || attacker.ownerId !== player.id || !defender || defender.ownerId === player.id) {
+        return { state: prevState, events: [], error: 'Alvo de combate inválido.' }
+      }
+      // Garante estado de guerra ao atacar
+      declareWarInternal(state, player.id, defender.ownerId, events)
+
+      const preview = previewUnitCombat(state, attacker, defender, data)
+      if (!preview.canAttack) {
+        return { state: prevState, events: [], error: preview.reason ?? 'Ataque não permitido.' }
+      }
+
+      const defCoord = { ...defender.coord }
+      const res = resolveUnitCombat(state, attacker, defender, data)
+
+      if (attacker.extraAttackAvailable && attacker.hasAttacked) {
+        attacker.extraAttackAvailable = false
+      } else {
+        attacker.hasAttacked = true
+      }
+      if (!attacker.moveAfterAttack) {
+        attacker.movement = 0
+      } else {
+        attacker.moveAfterAttack = false
+      }
+      attacker.fortified = false
+
+      const attName = getUnitName(attacker, data)
+      const defName = getUnitName(defender, data)
+      let msg = `${attName} atacou ${defName} (dano: ${res.defenderDamage}, contra-ataque: ${res.attackerDamage}).`
+
+      if (res.defenderKilled) {
+        handleUnitDeath(state, defender, data)
+        player.feats.battlesWon += 1
+        player.jeitinhoFeatProgress += 1
+        // Avança para o hexágono se combate corpo a corpo e atacante sobreviveu
+        const attDef = attacker.isHero ? null : data.units[attacker.defId]
+        if (!res.attackerKilled && (attacker.isHero || (attDef?.range ?? 1) === 1)) {
+          const destTile = state.tiles[coordKey(defCoord)]
+          const canAdvance = destTile && destTile.biome !== 'agua' && !getMilitaryUnitAt(state, defCoord)
+          if (canAdvance) {
+            attacker.coord = defCoord
+          }
+        }
+        msg = `${attName} derrotou ${defName}!`
+      }
+      if (res.attackerKilled) {
+        handleUnitDeath(state, attacker, data)
+        msg += ` ${attName} caiu em combate.`
+      }
+
+      checkTechImpulses(state, player, data)
+      recomputeFogForPlayer(state, player, data)
+      const defPlayer = state.players.find(p => p.id === defender.ownerId)
+      if (defPlayer) recomputeFogForPlayer(state, defPlayer, data)
+
+      const evt: GameEvent = {
+        type: 'COMBAT_RESOLVED',
+        message: msg,
+        coord: defCoord,
+        payload: {
+          attackerId: attacker.id,
+          defenderId: defender.id,
+          attackerDamage: res.attackerDamage,
+          defenderDamage: res.defenderDamage,
+          defenderKilled: res.defenderKilled,
+          attackerKilled: res.attackerKilled,
+          isRivalBattle: res.isRivalBattle,
+        },
+      }
+      events.push(evt)
+      state.log.push({ turn: state.turn, kind: 'battle', text: msg, playerId: player.id, coord: defCoord })
+      break
+    }
+
+    case 'ATTACK_CITY': {
+      const attacker = state.units[cmd.attackerId]
+      const city = state.cities[cmd.cityId]
+      if (!attacker || attacker.ownerId !== player.id || !city || city.ownerId === player.id) {
+        return { state: prevState, events: [], error: 'Cidade alvo inválida.' }
+      }
+      declareWarInternal(state, player.id, city.ownerId, events)
+
+      const preview = previewCityAttack(state, attacker, city, data)
+      if (!preview.canAttack) {
+        return { state: prevState, events: [], error: preview.reason ?? 'Ataque à cidade não permitido.' }
+      }
+
+      let remainingDmg = preview.expectedDefenderDamage
+      if (city.wallHp > 0) {
+        const wallDmg = Math.min(city.wallHp, remainingDmg)
+        city.wallHp -= wallDmg
+        remainingDmg = Math.max(0, remainingDmg - Math.round(wallDmg * 0.6))
+      }
+      city.hp = Math.max(0, city.hp - remainingDmg)
+      attacker.hp = Math.max(0, attacker.hp - preview.expectedAttackerDamage)
+      attacker.hasAttacked = true
+      attacker.movement = 0
+
+      if (attacker.hp <= 0) {
+        // Impulso de Artilharia: perder unidade para cidade murada
+        if (city.fortificationLevel >= 1 && !player.techImpulses.includes('artilharia')) {
+          player.techImpulses.push('artilharia')
+        }
+        handleUnitDeath(state, attacker, data)
+      }
+
+      const attDef = attacker.isHero ? null : data.units[attacker.defId]
+      const isMeleeCapture = attacker.hp > 0 && (attacker.isHero || attDef?.unitClass === 'infantaria' || attDef?.unitClass === 'cavalaria')
+
+      if (city.hp <= 0 && isMeleeCapture) {
+        captureCityInternal(state, city, player, attacker, data, events)
+      } else {
+        if (city.hp <= 0) city.hp = 1 // Unidades à distância/cerco reduzem a 1 HP; infantaria/cavalaria entra para tomar
+        events.push({
+          type: 'COMBAT_RESOLVED',
+          message: `${getUnitName(attacker, data)} atacou ${city.name} (HP restante: ${city.hp}).`,
+          coord: city.coord,
+        })
+      }
+
+      recomputeAllFog(state, data)
+      break
+    }
+
+    case 'CITY_BOMBARD': {
+      const city = state.cities[cmd.cityId]
+      const target = state.units[cmd.targetUnitId]
+      if (!city || city.ownerId !== player.id || !target || target.ownerId === player.id) {
+        return { state: prevState, events: [], error: 'Bombardeio inválido.' }
+      }
+      if (city.fortificationLevel < 1) {
+        return { state: prevState, events: [], error: 'A cidade precisa de Paliçada ou fortificação superior para bombardear.' }
+      }
+      if (city.hasBombardedThisTurn) {
+        return { state: prevState, events: [], error: 'Esta cidade já bombardeou neste turno.' }
+      }
+      const range = city.fortificationLevel >= 2 ? 2 : 1
+      if (hexDistance(city.coord, target.coord) > range) {
+        return { state: prevState, events: [], error: 'Alvo fora do alcance da cidade.' }
+      }
+      const cityStr = getCityDefenseStrength(state, city, data)
+      const defStr = data.units[target.defId]?.strength ?? 15
+      const dmg = Math.max(8, Math.round(24 * Math.exp(0.03 * (cityStr - defStr))))
+      target.hp = Math.max(0, target.hp - dmg)
+      city.hasBombardedThisTurn = true
+      if (target.hp <= 0) {
+        handleUnitDeath(state, target, data)
+      }
+      events.push({
+        type: 'COMBAT_RESOLVED',
+        message: `${city.name} bombardeou ${getUnitName(target, data)} causando ${dmg} de dano.`,
+        coord: target.coord,
+      })
+      break
+    }
+
+    case 'FOUND_CITY': {
+      const unit = state.units[cmd.unitId]
+      if (!unit || unit.ownerId !== player.id) {
+        return { state: prevState, events: [], error: 'Colono inválido.' }
+      }
+      const def = data.units[unit.defId]
+      if (!def?.canFoundCity) {
+        return { state: prevState, events: [], error: 'Apenas Colonos podem fundar cidades.' }
+      }
+      const check = canFoundCityAt(state, unit.coord)
+      if (!check.ok) {
+        return { state: prevState, events: [], error: check.reason }
+      }
+      const tribe = data.tribes[player.tribeId]!
+      const usedNames = new Set(Object.values(state.cities).map(c => c.name))
+      const cityName =
+        cmd.name ??
+        tribe.cityNames.find(n => !usedNames.has(n)) ??
+        `${tribe.name} ${player.feats.citiesFounded + 1}`
+
+      const city = createCityInternal(state, player, unit.coord, cityName, false, data)
+      delete state.units[unit.id]
+      player.feats.citiesFounded += 1
+      recomputeFogForPlayer(state, player, data)
+      checkTechImpulses(state, player, data)
+
+      const msg = `${player.name} fundou a cidade de ${city.name}!`
+      events.push({ type: 'CITY_FOUNDED', message: msg, coord: city.coord, payload: { cityId: city.id } })
+      state.log.push({ turn: state.turn, kind: 'city', text: msg, playerId: player.id, coord: city.coord })
+      break
+    }
+
+    case 'FORTIFY_UNIT': {
+      const unit = state.units[cmd.unitId]
+      if (!unit || unit.ownerId !== player.id) {
+        return { state: prevState, events: [], error: 'Unidade inválida.' }
+      }
+      unit.fortified = true
+      unit.movement = 0
+      events.push({
+        type: 'UNIT_MOVED',
+        message: `${getUnitName(unit, data)} fortificou posição (+20% defesa).`,
+        coord: unit.coord,
+      })
+      break
+    }
+
+    case 'BUILD_IMPROVEMENT': {
+      const unit = state.units[cmd.unitId]
+      if (!unit || unit.ownerId !== player.id || unit.buildCharges <= 0) {
+        return { state: prevState, events: [], error: 'Trabalhador sem cargas disponíveis.' }
+      }
+      const tile = state.tiles[coordKey(unit.coord)]
+      if (!tile || tile.biome === 'agua' || tile.relief === 'serra') {
+        return { state: prevState, events: [], error: 'Terreno inválido para melhoria.' }
+      }
+      if (cmd.improvement === 'forte_isolado') {
+        tile.fortLevel = 2
+      }
+      tile.improvement = cmd.improvement
+      unit.buildCharges -= 1
+      unit.movement = 0
+      if (unit.buildCharges <= 0) {
+        delete state.units[unit.id]
+      }
+      events.push({
+        type: 'PRODUCTION_COMPLETED',
+        message: `Melhoria "${cmd.improvement}" construída em (${tile.q}, ${tile.r}).`,
+        coord: tile,
+      })
+      break
+    }
+
+    case 'DEFOREST': {
+      const unit = state.units[cmd.unitId]
+      if (!unit || unit.ownerId !== player.id || unit.buildCharges <= 0) {
+        return { state: prevState, events: [], error: 'Unidade sem cargas.' }
+      }
+      const tile = state.tiles[coordKey(unit.coord)]
+      if (!tile || !tile.nativeForest || tile.deforested) {
+        return { state: prevState, events: [], error: 'Não há floresta nativa nesta casa.' }
+      }
+      tile.nativeForest = false
+      tile.deforested = true
+      unit.buildCharges -= 1
+      unit.movement = 0
+      if (unit.buildCharges <= 0) delete state.units[unit.id]
+
+      // Concede produção imediata à cidade mais próxima do jogador
+      const nearestCity = Object.values(state.cities)
+        .filter(c => c.ownerId === player.id)
+        .sort((a, b) => hexDistance(a.coord, tile) - hexDistance(b.coord, tile))[0]
+      if (nearestCity && nearestCity.currentProduction) {
+        nearestCity.currentProduction.progress += 20
+      }
+      events.push({
+        type: 'PRODUCTION_COMPLETED',
+        message: 'Floresta derrubada (+20 produção imediata; bônus defensivo removido).',
+        coord: tile,
+      })
+      break
+    }
+
+    case 'BUILD_ROAD': {
+      const unit = state.units[cmd.unitId]
+      if (!unit || unit.ownerId !== player.id || unit.buildCharges <= 0) {
+        return { state: prevState, events: [], error: 'Trabalhador sem cargas.' }
+      }
+      const tile = state.tiles[coordKey(unit.coord)]
+      if (!tile || tile.biome === 'agua' || tile.relief === 'serra') {
+        return { state: prevState, events: [], error: 'Terreno inválido para via.' }
+      }
+      const targetRoad = player.completedTechs.includes('ferrovia')
+        ? 3
+        : player.completedTechs.includes('estrada_real')
+          ? 2
+          : 1
+      tile.road = Math.max(tile.road, targetRoad) as 0 | 1 | 2 | 3
+      unit.buildCharges -= 1
+      unit.movement = 0
+      if (unit.buildCharges <= 0) delete state.units[unit.id]
+      events.push({
+        type: 'PRODUCTION_COMPLETED',
+        message: 'Via de transporte construída.',
+        coord: tile,
+      })
+      break
+    }
+
+    case 'SET_PRODUCTION': {
+      const city = state.cities[cmd.cityId]
+      if (!city || city.ownerId !== player.id || city.isVassal) {
+        return { state: prevState, events: [], error: 'Cidade inválida para produção.' }
+      }
+      const cost = getProductionCost(player, cmd.kind, cmd.itemId, data)
+      if (cost === null) {
+        return { state: prevState, events: [], error: 'Item de produção inválido ou não desbloqueado.' }
+      }
+      city.currentProduction = {
+        kind: cmd.kind,
+        id: cmd.itemId,
+        targetCoord: cmd.targetCoord,
+        progress: 0,
+        totalCost: cost,
+      }
+      events.push({
+        type: 'PRODUCTION_COMPLETED',
+        message: `${city.name} iniciou produção de ${getProductionName(cmd.kind, cmd.itemId, data)}.`,
+        coord: city.coord,
+      })
+      break
+    }
+
+    case 'BUY_PRODUCTION': {
+      const city = state.cities[cmd.cityId]
+      if (!city || city.ownerId !== player.id || !city.currentProduction) {
+        return { state: prevState, events: [], error: 'Nada na fila de produção para comprar.' }
+      }
+      const remaining = Math.max(1, city.currentProduction.totalCost - city.currentProduction.progress)
+      const bankMult = player.completedTechs.includes('banco') ? 2.2 : 3.0
+      const goldCost = Math.ceil(remaining * bankMult)
+      if (player.gold < goldCost) {
+        return { state: prevState, events: [], error: `Ouro insuficiente (necessário: ${goldCost}).` }
+      }
+      player.gold -= goldCost
+      completeCityProduction(state, city, player, data, events)
+      break
+    }
+
+    case 'BUY_TILE': {
+      const city = state.cities[cmd.cityId]
+      if (!city || city.ownerId !== player.id) {
+        return { state: prevState, events: [], error: 'Cidade inválida.' }
+      }
+      const k = coordKey(cmd.coord)
+      const tile = state.tiles[k]
+      if (!tile || tile.ownerId !== null) {
+        return { state: prevState, events: [], error: 'Hexágono indisponível para compra.' }
+      }
+      const dist = hexDistance(city.coord, cmd.coord)
+      if (dist > 3) {
+        return { state: prevState, events: [], error: 'Hexágono além do raio máximo da cidade (3).' }
+      }
+      const cost = 30 + dist * 10
+      if (player.gold < cost) {
+        return { state: prevState, events: [], error: `Ouro insuficiente (${cost}).` }
+      }
+      player.gold -= cost
+      tile.ownerId = player.id
+      tile.cityId = city.id
+      city.territory.push(k)
+      recomputeFogForPlayer(state, player, data)
+      break
+    }
+
+    case 'SELECT_TECH': {
+      const available = getAvailableTechsForPlayer(state, player, data)
+      if (!available.includes(cmd.techId)) {
+        return { state: prevState, events: [], error: 'Tecnologia indisponível no momento.' }
+      }
+      player.currentTechId = cmd.techId
+      events.push({
+        type: 'TECH_COMPLETED',
+        message: `Pesquisa alterada para ${data.technologies[cmd.techId]!.name}.`,
+      })
+      break
+    }
+
+    case 'DIPLOMACY_ACTION': {
+      const target = state.players.find(p => p.id === cmd.targetPlayerId && p.alive)
+      if (!target || target.id === player.id) {
+        return { state: prevState, events: [], error: 'Tribo alvo inválida.' }
+      }
+      if (cmd.action === 'guerra') {
+        declareWarInternal(state, player.id, target.id, events)
+      } else if (cmd.action === 'paz') {
+        setDiplomacyBoth(state, player.id, target.id, 'paz')
+        events.push({ type: 'DIPLOMACY_CHANGED', message: `Tratado de paz firmado entre ${player.name} e ${target.name}.` })
+      } else if (cmd.action === 'fronteiras') {
+        setDiplomacyBoth(state, player.id, target.id, 'fronteiras_abertas')
+        events.push({ type: 'DIPLOMACY_CHANGED', message: `Fronteiras abertas com ${target.name}.` })
+      } else if (cmd.action === 'comercio') {
+        setDiplomacyBoth(state, player.id, target.id, 'acordo_comercial')
+        events.push({ type: 'DIPLOMACY_CHANGED', message: `Acordo comercial firmado com ${target.name}.` })
+      } else if (cmd.action === 'alianca') {
+        setDiplomacyBoth(state, player.id, target.id, 'alianca')
+        events.push({ type: 'DIPLOMACY_CHANGED', message: `Aliança defensiva formada com ${target.name}!` })
+      }
+      break
+    }
+
+    case 'END_TURN': {
+      advanceEndOfPlayerTurn(state, player, data, events)
+      break
+    }
+
+    default:
+      // Demais comandos avançados serão ativados progressivamente nos marcos M2–M5
+      return { state: prevState, events: [], error: `Comando "${cmd.type}" ainda não disponível neste marco.` }
+  }
+
+  recomputeAllScores(state, data)
+  checkVictoryConditions(state, data, events)
+  state.commandHistory.push(cmd)
+
+  return { state, events }
+}
+
+function getUnitName(unit: UnitState, data: GameData): string {
+  if (unit.isHero && unit.heroId) return data.heroes[unit.heroId]?.name ?? 'Herói'
+  return data.units[unit.defId]?.name ?? unit.defId
+}
+
+function getProductionName(kind: string, id: string, data: GameData): string {
+  if (kind === 'unit') return data.units[id]?.name ?? id
+  if (kind === 'building') return data.buildings[id]?.name ?? id
+  if (kind === 'district') return data.districts[id as keyof GameData['districts']]?.name ?? id
+  if (kind === 'wonder') return data.wonders[id]?.name ?? id
+  return id
+}
+
+export function getProductionCost(
+  player: PlayerState,
+  kind: 'unit' | 'building' | 'district' | 'wonder',
+  id: string,
+  data: GameData,
+): number | null {
+  const tribe = data.tribes[player.tribeId]
+  if (kind === 'unit') {
+    const def = data.units[id]
+    if (!def) return null
+    if (def.uniqueToTribe && def.uniqueToTribe !== player.tribeId) return null
+    if (def.requiredTech && !player.completedTechs.includes(def.requiredTech)) return null
+    let cost = def.cost
+    if (def.unitClass === 'cavalaria' && tribe?.bonus.kind === 'cavalry_cost_discount') {
+      cost = Math.round(cost * (1 - tribe.bonus.value))
+    }
+    return cost
+  }
+  if (kind === 'building') {
+    const def = data.buildings[id]
+    if (!def) return null
+    if (def.uniqueToTribe && def.uniqueToTribe !== player.tribeId) return null
+    if (def.requiredTech && !player.completedTechs.includes(def.requiredTech)) return null
+    let cost = def.cost
+    if (def.fortificationLevel && tribe?.bonus.kind === 'fortification_cost_discount') {
+      cost = Math.round(cost * (1 - tribe.bonus.value))
+    }
+    if (tribe?.bonus.kind === 'building_cost_discount') {
+      cost = Math.round(cost * (1 - tribe.bonus.value))
+    }
+    return cost
+  }
+  if (kind === 'district') {
+    const def = data.districts[id as keyof GameData['districts']]
+    if (!def) return null
+    if (def.requiredTech && !player.completedTechs.includes(def.requiredTech)) return null
+    return def.cost
+  }
+  if (kind === 'wonder') {
+    const def = data.wonders[id]
+    if (!def) return null
+    if (def.requiredTech && !player.completedTechs.includes(def.requiredTech)) return null
+    return def.cost
+  }
+  return null
+}
+
+function handleUnitDeath(state: GameState, unit: UnitState, data: GameData): void {
+  if (unit.isHero) {
+    const owner = state.players.find(p => p.id === unit.ownerId)
+    if (owner) {
+      owner.heroRespawnTurn = state.turn + 8
+    }
+  }
+  delete state.units[unit.id]
+  const owner = state.players.find(p => p.id === unit.ownerId)
+  if (owner) recomputeFogForPlayer(state, owner, data)
+}
+
+function captureCityInternal(
+  state: GameState,
+  city: CityState,
+  newOwner: PlayerState,
+  capturer: UnitState,
+  data: GameData,
+  events: GameEvent[],
+): void {
+  const prevOwnerId = city.ownerId
+  city.ownerId = newOwner.id
+  city.hp = 50
+  city.wallHp = 0
+  city.population = Math.max(1, city.population - 1)
+  for (const tk of city.territory) {
+    const t = state.tiles[tk]
+    if (t) t.ownerId = newOwner.id
+  }
+  // Remove guarnição anterior na casa da cidade
+  for (const u of Object.values(state.units)) {
+    if (u.ownerId === prevOwnerId && coordKey(u.coord) === coordKey(city.coord)) {
+      handleUnitDeath(state, u, data)
+    }
+  }
+  capturer.coord = { ...city.coord }
+  newOwner.feats.citiesCaptured += 1
+
+  // Verifica se o antigo dono perdeu todas as cidades
+  const prevOwner = state.players.find(p => p.id === prevOwnerId)
+  if (prevOwner) {
+    const remaining = Object.values(state.cities).filter(c => c.ownerId === prevOwner.id)
+    if (remaining.length === 0) {
+      prevOwner.alive = false
+    }
+  }
+
+  const msg = `${newOwner.name} conquistou ${city.name}!`
+  events.push({ type: 'CITY_CAPTURED', message: msg, coord: city.coord, payload: { cityId: city.id } })
+  state.log.push({ turn: state.turn, kind: 'city', text: msg, playerId: newOwner.id, coord: city.coord })
+}
+
+function declareWarInternal(state: GameState, aId: string, bId: string, events: GameEvent[]): void {
+  const a = state.players.find(p => p.id === aId)
+  const b = state.players.find(p => p.id === bId)
+  if (!a || !b) return
+  if (a.diplomacy[bId]?.status === 'guerra') return
+  setDiplomacyBoth(state, aId, bId, 'guerra')
+  const msg = `Guerra declarada entre ${a.name} e ${b.name}!`
+  events.push({ type: 'DIPLOMACY_CHANGED', message: msg })
+  state.log.push({ turn: state.turn, kind: 'diplomacy', text: msg, playerId: aId })
+}
+
+function setDiplomacyBoth(
+  state: GameState,
+  aId: string,
+  bId: string,
+  status: PlayerState['diplomacy'][string]['status'],
+): void {
+  const a = state.players.find(p => p.id === aId)
+  const b = state.players.find(p => p.id === bId)
+  if (a) a.diplomacy[bId] = { status, warTurns: 0, peaceCooldown: status === 'paz' ? 5 : 0 }
+  if (b) b.diplomacy[aId] = { status, warTurns: 0, peaceCooldown: status === 'paz' ? 5 : 0 }
+}
+
+function completeCityProduction(
+  state: GameState,
+  city: CityState,
+  owner: PlayerState,
+  data: GameData,
+  events: GameEvent[],
+): void {
+  const item = city.currentProduction
+  if (!item) return
+
+  if (item.kind === 'unit') {
+    const def = data.units[item.id]
+    if (def) {
+      // Encontra casa livre na cidade ou adjacente
+      let spawnCoord: AxialCoord | null = null
+      if (!def.naval && !getMilitaryUnitAt(state, city.coord)) {
+        spawnCoord = city.coord
+      } else {
+        for (const nb of hexNeighbors(city.coord)) {
+          const t = state.tiles[coordKey(nb)]
+          if (!t) continue
+          const tileOk = def.naval ? (t.biome === 'agua' || t.navigableRiver) : (t.biome !== 'agua' && t.relief !== 'serra')
+          if (tileOk && !getMilitaryUnitAt(state, nb)) {
+            spawnCoord = nb
+            break
+          }
+        }
+      }
+      if (!spawnCoord) {
+        // Adia 1 turno se todas as casas ao redor estiverem ocupadas
+        item.progress = item.totalCost
+        return
+      }
+      spawnUnitInternal(state, owner.id, def.id, spawnCoord, data)
+      events.push({
+        type: 'PRODUCTION_COMPLETED',
+        message: `${city.name} treinou ${def.name}.`,
+        coord: spawnCoord,
+      })
+    }
+  } else if (item.kind === 'building') {
+    const b = data.buildings[item.id]
+    if (b && !city.buildings.includes(b.id)) {
+      city.buildings.push(b.id)
+      if (b.fortificationLevel && b.fortificationLevel > city.fortificationLevel) {
+        city.fortificationLevel = b.fortificationLevel
+        city.maxWallHp = b.fortificationLevel * 40
+        city.wallHp = city.maxWallHp
+      }
+      events.push({
+        type: 'PRODUCTION_COMPLETED',
+        message: `${city.name} concluiu ${b.name}.`,
+        coord: city.coord,
+      })
+    }
+  } else if (item.kind === 'district' && item.targetCoord) {
+    const tile = state.tiles[coordKey(item.targetCoord)]
+    if (tile) {
+      tile.district = item.id as CityState['districts'][number]['type']
+      city.districts.push({ type: tile.district, coord: item.targetCoord })
+      events.push({
+        type: 'PRODUCTION_COMPLETED',
+        message: `${city.name} construiu o distrito ${item.id}.`,
+        coord: item.targetCoord,
+      })
+    }
+  } else if (item.kind === 'wonder') {
+    const w = data.wonders[item.id]
+    if (w) {
+      city.wonders.push(w.id)
+      owner.feats.wondersBuilt += 1
+      events.push({
+        type: 'PRODUCTION_COMPLETED',
+        message: `${city.name} ergueu a maravilha ${w.name}!`,
+        coord: city.coord,
+      })
+    }
+  }
+
+  city.currentProduction = null
+}
+
+function advanceEndOfPlayerTurn(
+  state: GameState,
+  player: PlayerState,
+  data: GameData,
+  events: GameEvent[],
+): void {
+  // 1. Processa rendimentos de todas as cidades do jogador
+  let totalFood = 0
+  let totalProd = 0
+  let totalGold = 0
+  let totalSci = 0
+
+  for (const city of Object.values(state.cities)) {
+    if (city.ownerId !== player.id) continue
+    const y = computeCityYields(city, state, player, data)
+    totalFood += y.food
+    totalProd += y.production
+    totalGold += y.gold
+    totalSci += y.science
+
+    // Crescimento populacional
+    if (!city.isVassal) {
+      city.foodStored += y.food
+      if (city.foodStored >= city.foodNeeded) {
+        city.foodStored -= city.foodNeeded
+        city.population += 1
+        city.foodNeeded = 15 + 8 * city.population
+      }
+
+      // Expansão natural de fronteira
+      city.borderProgress += 2 + Math.floor(city.population * 0.5)
+      const borderThreshold = 12 + city.territory.length * 3
+      if (city.borderProgress >= borderThreshold) {
+        city.borderProgress -= borderThreshold
+        expandCityTerritory(city, state)
+      }
+
+      // Produção
+      if (city.currentProduction) {
+        city.currentProduction.progress += y.production
+        if (city.currentProduction.progress >= city.currentProduction.totalCost) {
+          completeCityProduction(state, city, player, data, events)
+        }
+      }
+
+      if (city.festivalTurnsRemaining > 0) city.festivalTurnsRemaining -= 1
+    }
+
+    // Cura da cidade (cortada se cercada!)
+    city.hasBombardedThisTurn = false
+    if (!isCitySurrounded(state, city)) {
+      city.hp = Math.min(city.maxHp, city.hp + 10)
+      if (city.wallHp < city.maxWallHp) {
+        city.wallHp = Math.min(city.maxWallHp, city.wallHp + 8)
+      }
+    }
+  }
+
+  // 2. Ouro líquido (menos manutenção / suprimento)
+  const supply = computeSupplyStatus(state, player.id, data)
+  const netGold = totalGold - supply.upkeep
+  player.gold = Math.max(0, player.gold + netGold)
+  player.lastYields = { food: totalFood, production: totalProd, gold: netGold, science: totalSci }
+
+  // 3. Ciência e pesquisa de tecnologia
+  if (player.currentTechId) {
+    player.scienceStored += totalSci
+    const techCost = getTechCostForPlayer(state, player, player.currentTechId, data)
+    if (player.scienceStored >= techCost) {
+      player.scienceStored -= techCost
+      const doneId = player.currentTechId
+      if (!player.completedTechs.includes(doneId)) {
+        player.completedTechs.push(doneId)
+      }
+      const techName = data.technologies[doneId]?.name ?? doneId
+      events.push({ type: 'TECH_COMPLETED', message: `${player.name} pesquisou ${techName}!` })
+      state.log.push({ turn: state.turn, kind: 'tech', text: `${player.name} pesquisou ${techName}.`, playerId: player.id })
+
+      // Avança era se atingiu 4 tecnologias da era atual
+      const inCurrentEra = data.techList.filter(t => t.era === player.era && player.completedTechs.includes(t.id)).length
+      if (inCurrentEra >= 4 && player.era < state.maxEra) {
+        player.era = (player.era + 1) as EraNumber
+        player.jeitinhoCharges = Math.min(2, player.jeitinhoCharges + 1)
+      }
+      const nextAvail = getAvailableTechsForPlayer(state, player, data)
+      player.currentTechId = nextAvail[0] ?? null
+    }
+  }
+
+  // 4. Recupera movimento e cura de unidades
+  for (const unit of Object.values(state.units)) {
+    if (unit.ownerId !== player.id) continue
+    // Cura se não atacou e não se moveu (ou fortificada)
+    const rested = !unit.hasAttacked && unit.movement >= unit.maxMovement
+    if (rested && unit.hp < unit.maxHp) {
+      const tile = state.tiles[coordKey(unit.coord)]
+      const inOwnCity = Boolean(getCityAt(state, unit.coord)?.ownerId === player.id)
+      const inOwnTerr = tile?.ownerId === player.id
+      let heal = inOwnCity ? 20 : inOwnTerr ? 10 : 5
+      // Forte de pedra nível 3: guarnição cura o dobro
+      const cityHere = getCityAt(state, unit.coord)
+      if (cityHere && cityHere.ownerId === player.id && cityHere.fortificationLevel >= 3) {
+        heal *= 2
+      }
+      // Penalidade de cura na Caatinga fora de cidade (exceto Piauí)
+      const biome = tile ? data.biomes[tile.biome] : undefined
+      const tribe = data.tribes[player.tribeId]
+      if (!inOwnCity && biome && biome.healPenaltyOutsideCity > 0 && tribe?.bonus.kind !== 'no_caatinga_heal_penalty') {
+        heal = Math.max(0, heal - Math.round(unit.maxHp * biome.healPenaltyOutsideCity))
+      }
+      unit.hp = Math.min(unit.maxHp, unit.hp + heal)
+    }
+
+    unit.movement = unit.maxMovement
+    unit.hasAttacked = false
+    unit.extraAttackAvailable = false
+    unit.moveAfterAttack = false
+    unit.ignoreClosedBorders = false
+    if (unit.abilityCooldownRemaining && unit.abilityCooldownRemaining > 0) unit.abilityCooldownRemaining -= 1
+    if (unit.confusedTurns && unit.confusedTurns > 0) unit.confusedTurns -= 1
+    if (unit.immobilizedTurns && unit.immobilizedTurns > 0) unit.immobilizedTurns -= 1
+    if (unit.ignoreCityPenaltyTurns && unit.ignoreCityPenaltyTurns > 0) unit.ignoreCityPenaltyTurns -= 1
+  }
+
+  // Atualiza contagem de turnos de guerra
+  for (const rel of Object.values(player.diplomacy)) {
+    if (rel.status === 'guerra') rel.warTurns += 1
+    if (rel.peaceCooldown > 0) rel.peaceCooldown -= 1
+  }
+
+  // Avança para próximo jogador vivo
+  let nextIdx = state.activePlayerIndex
+  let wrapped = false
+  for (let i = 0; i < state.players.length; i += 1) {
+    nextIdx = (nextIdx + 1) % state.players.length
+    if (nextIdx === 0) wrapped = true
+    if (state.players[nextIdx]!.alive) break
+  }
+  state.activePlayerIndex = nextIdx
+
+  if (wrapped) {
+    state.turn += 1
+    recordReplaySnapshot(state)
+    events.push({ type: 'TURN_STARTED', message: `Turno ${state.turn} iniciado.` })
+  }
+
+  recomputeAllFog(state, data)
+}
+
+function checkTechImpulses(state: GameState, player: PlayerState, data: GameData): void {
+  const grant = (techId: string) => {
+    if (data.technologies[techId] && !player.techImpulses.includes(techId)) {
+      player.techImpulses.push(techId)
+    }
+  }
+  const myCities = Object.values(state.cities).filter(c => c.ownerId === player.id)
+  if (myCities.length >= 2) grant('palicada_tech')
+  if (myCities.some(c => c.population >= 3)) grant('ceramica')
+  if (myCities.some(c => {
+    const t = state.tiles[coordKey(c.coord)]
+    return Boolean(t?.navigableRiver || hexNeighbors(c.coord).some(nb => state.tiles[coordKey(nb)]?.biome === 'agua'))
+  })) {
+    grant('pesca_canoagem')
+    grant('navegacao')
+  }
+  if (player.feats.battlesWon >= 1) grant('arco_borduna')
+  if (countExploredTiles(player) >= 25) grant('trilhas')
+}
+
+function checkVictoryConditions(state: GameState, data: GameData, events: GameEvent[]): void {
+  if (state.phase === 'ended') return
+
+  const alivePlayers = state.players.filter(p => p.alive)
+  // Dominação: só um jogador vivo ou um jogador controla todas as capitais originais
+  if (state.victoryTypes.includes('dominacao')) {
+    if (alivePlayers.length === 1) {
+      finishGame(state, alivePlayers[0]!.id, 'dominacao', data, events)
+      return
+    }
+    const allCapitals = Object.values(state.cities).filter(c => c.isCapital)
+    for (const p of alivePlayers) {
+      if (allCapitals.length >= 2 && allCapitals.every(c => c.ownerId === p.id)) {
+        finishGame(state, p.id, 'dominacao', data, events)
+        return
+      }
+    }
+  }
+
+  // Pontuação ao atingir o limite de turnos
+  if (state.victoryTypes.includes('pontuacao') && state.turn > state.maxTurns) {
+    const sorted = [...alivePlayers].sort((a, b) => b.score - a.score || a.id.localeCompare(b.id))
+    const winner = sorted[0] ?? state.players[0]!
+    finishGame(state, winner.id, 'pontuacao', data, events)
+  }
+}
+
+function finishGame(
+  state: GameState,
+  winnerId: string,
+  victoryType: GameState['victoryType'],
+  _data: GameData,
+  events: GameEvent[],
+): void {
+  state.phase = 'ended'
+  state.winnerId = winnerId
+  state.victoryType = victoryType
+  const winner = state.players.find(p => p.id === winnerId)
+  const msg = `${winner?.name ?? winnerId} venceu por ${victoryType}!`
+  events.push({ type: 'GAME_ENDED', message: msg, payload: { winnerId, victoryType } })
+  state.log.push({ turn: state.turn, kind: 'victory', text: msg, playerId: winnerId })
+  recordReplaySnapshot(state, msg)
+}

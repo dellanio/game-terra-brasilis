@@ -1,0 +1,46 @@
+# Decisões de Design e Arquitetura — Pindorama (Terra Brasilis)
+
+Este documento registra decisões tomadas onde o GDD é omisso, ambíguo ou permite escolhas de implementação, sempre priorizando a opção mais simples, determinística e fiel ao espírito do projeto.
+
+## D01 — Título e identidade
+- Adotado **Pindorama — Terra Brasilis** com subtítulo **Guerra dos Estados** (recomendação da seção 14 do GDD).
+
+## D02 — Motor e stack de interface
+- **Three.js sobre WebGL 2** + **TypeScript strict** + **Vite** + **Preact** para interface HTML/CSS por cima do canvas.
+- Removido `@dimforge/rapier3d-compat` do scaffold inicial porque o jogo é 4X em grade hexagonal determinística sem física rígida contínua, mantendo o bundle compacto (muito abaixo do teto de 10 MB).
+- O núcleo `src/core/` é 100% TypeScript puro, sem importações de Three.js, Preact ou APIs do navegador, permitindo execução direta em Node (Vitest, simulação de 500 partidas e validação no Cloudflare Worker).
+
+## D03 — Fórmula determinística de combate (Seção 7)
+- Dano base = `30 * exp(0.04 * (forcaAtacante - forcaDefensor))`, multiplicado pelo fator aleatório determinístico de `0.90` a `1.10` (±10% via PRNG com semente no estado).
+- Ataques corpo a corpo geram contra-ataque simultâneo com a força do defensor (reduzida proporcionalmente se a vida cair), enquanto ataques à distância não sofrem contra-ataque.
+- Modificadores aplicados antes do cálculo:
+  - Terreno defensivo: `+25%` em Amazônia, Mata Atlântica, colina ou serra.
+  - Atravessar rio: `-25%` para o atacante (salvo unidades que ignoram penalidade).
+  - Flanqueamento: `+10%` por cada unidade aliada adjacente ao alvo (além do atacante).
+  - Bônus de cavalaria no Pampa: `+25%`; em Pantanal alagado: perde bônus de carga.
+  - Aura de Herói General: `+15%` para unidades aliadas em raio 1.
+  - Unidade fortificada: `+20%` defesa.
+  - Dano proporcional à vida atual: `0.5 + 0.5 * (hp / maxHp)`.
+
+## D04 — Crescimento de cidade, estabilidade e suprimento (Seções 5 e 7)
+- Comida necessária para próximo habitante: `15 + 8 * populacao`.
+- Cada habitante trabalha automaticamente os melhores hexágonos do território (raio até 3) por pontuação ponderada; a casa central da cidade sempre é trabalhada gratuitamente.
+- Fronteira expande a cada `12 + 4 * territorio.length` pontos de cultura/crescimento acumulados, ou imediatamente via compra por ouro (`30 + 10 * distancia`).
+- Estabilidade base = `4 + luxos_unicos * 2 + bonus_construcoes - max(0, numero_cidades - 2) * 2 - penalidade_guerra_longa`. Se estabilidade < 0, rendimentos de produção/ouro sofrem `-15%` por ponto negativo (até `-50%`).
+- Limite de suprimento militar = `4 + numero_cidades * 3`. Acima do limite, a manutenção das unidades excedentes dobra.
+
+## D05 — Modos de partida e ritmo (Seções 2 e 12)
+- **Modo Padrão** (20 a 30 minutos): mapa médio (24×24 ou 28×28 conforme número de tribos), limite de 80 turnos, custos de tecnologia/produção calibrados para percorrer as eras disponíveis rapidamente.
+- **Modo Épico**: limite de 150 turnos (conforme tabela da seção 2), mapa amplo (ou Mapa Histórico do Brasil).
+- **Desafio do Dia**: 30 turnos com semente fixa derivada da data UTC (`YYYY-MM-DD`).
+
+## D06 — Construções únicas das 27 tribos (Seção 4)
+- O GDD indica "construção única (a definir na fase de balanceamento)" para cada estado. Cada tribo recebe em `src/data/buildings.json` uma construção única temática regional (ex: Maloca Manaó para AM, Engenho Real para PE, Casa de Fundição Mineira para MG, Estância Farroupilha para RS, Curral Sertanejo para PI, Fazenda Pantaneira para MS, etc.), todas data-driven e balanceadas na simulação de 500 partidas no marco M4.
+
+## D07 — Placeholders 3D e manifesto de assets (Instruções técnicas)
+- Todos os modelos e sons passam por `public/assets/manifest.json`. Quando o caminho aponta para `"procedural:<tipo>"`, o carregador gera geometria low-poly estilizada em escala de maquete com silhueta distinta por classe e cor primária/secundária da tribo. Para substituir pelo modelo `.glb` ou áudio final, basta alterar a entrada correspondente no manifesto.
+
+## D08 — Cuidados históricos e culturais (Seções 4, 13 e 15)
+- A unidade única de São Paulo adota o nome **Monção** (expedição fluvial), seguindo a recomendação de cuidado da seção 4 ("a unidade Bandeira de São Paulo pode ser renomeada para Monção se gerar rejeição").
+- Escravidão aparece apenas em contexto histórico nas aberturas, eventos datados (Lei Áurea) e fichas históricas da campanha — nunca como recurso ou mecânica otimizável; no capítulo 4 (Palmares) o jogador comanda a resistência de Zumbi.
+- Encantados, expressões regionais e festas são apresentados com respeito cultural, notas folclóricas e sem caricatura.

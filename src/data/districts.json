@@ -1,0 +1,81 @@
+[
+  {
+    "id": "centro",
+    "name": "Centro",
+    "cost": 0,
+    "baseYields": { "food": 1, "production": 1, "gold": 1, "science": 1 },
+    "adjacencyRules": [
+      { "type": "river", "yieldType": "gold", "bonus": 1 },
+      { "type": "coast", "yieldType": "food", "bonus": 1 }
+    ],
+    "assetId": "dist_centro",
+    "description": "Núcleo da cidade; recebe bônus de rio ou litoral."
+  },
+  {
+    "id": "engenho",
+    "name": "Engenho / Fazenda",
+    "cost": 45,
+    "requiredTech": "engenho_acucar",
+    "baseYields": { "food": 2, "production": 0, "gold": 1, "science": 0 },
+    "adjacencyRules": [
+      { "type": "river", "yieldType": "food", "bonus": 1 },
+      { "type": "resource_category", "target": "luxo", "yieldType": "gold", "bonus": 2 }
+    ],
+    "assetId": "dist_engenho",
+    "description": "Comida e luxos agrícolas; bônus junto a rios e recursos agrícolas."
+  },
+  {
+    "id": "porto",
+    "name": "Porto",
+    "cost": 45,
+    "requiredTech": "navegacao",
+    "baseYields": { "food": 1, "production": 0, "gold": 2, "science": 0 },
+    "adjacencyRules": [
+      { "type": "coast", "yieldType": "gold", "bonus": 2 },
+      { "type": "river", "yieldType": "gold", "bonus": 1 }
+    ],
+    "assetId": "dist_porto",
+    "description": "Comércio e marinha; bônus no litoral e em foz de rio."
+  },
+  {
+    "id": "quartel",
+    "name": "Quartel",
+    "cost": 45,
+    "requiredTech": "metalurgia",
+    "baseYields": { "food": 0, "production": 2, "gold": 0, "science": 0 },
+    "adjacencyRules": [
+      { "type": "relief", "target": "colina", "yieldType": "production", "bonus": 1 },
+      { "type": "relief", "target": "serra", "yieldType": "production", "bonus": 2 }
+    ],
+    "assetId": "dist_quartel",
+    "description": "Unidades e experiência militar; bônus em colina e serra."
+  },
+  {
+    "id": "oficina",
+    "name": "Oficina",
+    "cost": 50,
+    "requiredTech": "mineracao",
+    "baseYields": { "food": 0, "production": 2, "gold": 0, "science": 0 },
+    "adjacencyRules": [
+      { "type": "improvement", "target": "mina", "yieldType": "production", "bonus": 2 },
+      { "type": "biome", "target": "amazonia", "yieldType": "production", "bonus": 1 },
+      { "type": "biome", "target": "mata_atlantica", "yieldType": "production", "bonus": 1 }
+    ],
+    "assetId": "dist_oficina",
+    "description": "Produção industrial; bônus junto a minas e florestas."
+  },
+  {
+    "id": "liceu",
+    "name": "Liceu",
+    "cost": 50,
+    "requiredTech": "cartografia",
+    "baseYields": { "food": 0, "production": 0, "gold": 0, "science": 2 },
+    "adjacencyRules": [
+      { "type": "biome", "target": "amazonia", "yieldType": "science", "bonus": 1 },
+      { "type": "biome", "target": "mata_atlantica", "yieldType": "science", "bonus": 1 },
+      { "type": "district", "yieldType": "science", "bonus": 1 }
+    ],
+    "assetId": "dist_liceu",
+    "description": "Centro de saber e ciência; bônus junto a florestas e outros distritos."
+  }
+]

@@ -1,0 +1,54 @@
+[
+  {
+    "id": "amazonas",
+    "code": "AM",
+    "name": "Amazonas",
+    "region": "norte",
+    "capitalName": "Manaus",
+    "cityNames": ["Manaus", "Parintins", "Tefé", "Itacoatiara", "Manacapuru", "Tabatinga"],
+    "primaryColor": "#1d4e89",
+    "secondaryColor": "#d63230",
+    "emblem": "estrela_rio",
+    "primaryBiome": "amazonia",
+    "mvp": true,
+    "heroId": "ajuricaba",
+    "uniqueUnitId": "guerreiro_borduna",
+    "uniqueBuildingId": "casa_camara",
+    "festivalId": "parintins",
+    "bonus": {
+      "kind": "ignore_biome_move_cost",
+      "value": 1,
+      "target": "amazonia",
+      "description": "Unidades ignoram o custo extra de movimento na Amazônia."
+    },
+    "rivalTribeIds": ["para"],
+    "voiceLines": ["Pela floresta e pelos rios!", "Mano, seguimos correnteza acima!", "A mata protege quem a conhece."],
+    "historicalCapitalNorm": { "x": 0.31, "y": 0.24 }
+  },
+  {
+    "id": "rio_grande_do_sul",
+    "code": "RS",
+    "name": "Rio Grande do Sul",
+    "region": "sul",
+    "capitalName": "Porto Alegre",
+    "cityNames": ["Porto Alegre", "Pelotas", "Santa Maria", "Bagé", "Uruguaiana", "Caxias do Sul"],
+    "primaryColor": "#1f7a3e",
+    "secondaryColor": "#d92626",
+    "emblem": "lanca_pampa",
+    "primaryBiome": "pampa",
+    "mvp": true,
+    "heroId": "bento_goncalves",
+    "uniqueUnitId": "guerreiro_borduna",
+    "uniqueBuildingId": "casa_camara",
+    "festivalId": "semana_farroupilha",
+    "bonus": {
+      "kind": "cavalry_biome_move",
+      "value": 1,
+      "target": "pampa",
+      "description": "Cavalaria ganha +1 de movimento no Pampa."
+    },
+    "rivalTribeIds": ["santa_catarina"],
+    "voiceLines": ["Bah, tchê! Avante pelas coxilhas!", "Firmes na fronteira do Sul!", "Nenhum passo atrás no Pampa!"],
+    "historicalCapitalNorm": { "x": 0.46, "y": 0.90 }
+  }
+]

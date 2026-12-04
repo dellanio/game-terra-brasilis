@@ -1,0 +1,22 @@
+[
+  {
+    "id": "parintins",
+    "name": "Festival de Parintins",
+    "duration": 3,
+    "stabilityBonus": 4,
+    "goldBonus": 8,
+    "attractPopChance": 0.35,
+    "musicTheme": "norte_festa",
+    "description": "Boi-bumbá de cores vibrantes que enche a cidade de estabilidade, ouro e novos moradores."
+  },
+  {
+    "id": "semana_farroupilha",
+    "name": "Semana Farroupilha",
+    "duration": 3,
+    "stabilityBonus": 4,
+    "goldBonus": 8,
+    "attractPopChance": 0.35,
+    "musicTheme": "sul_festa",
+    "description": "Celebração gaúcha de tradição, música e bravura que fortalece o ânimo da província."
+  }
+]

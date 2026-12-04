@@ -1,0 +1,69 @@
+[
+  {
+    "id": "mandioca",
+    "name": "Mandioca",
+    "category": "basico",
+    "biomes": ["amazonia", "cerrado"],
+    "bonusYields": { "food": 2, "production": 0, "gold": 0, "science": 0 },
+    "improvementRequired": "roca",
+    "cycleEra": 1,
+    "description": "Base alimentar dos povos originários; aumenta rapidamente o crescimento populacional."
+  },
+  {
+    "id": "peixe",
+    "name": "Peixe",
+    "category": "basico",
+    "biomes": ["agua", "amazonia"],
+    "bonusYields": { "food": 2, "production": 0, "gold": 1, "science": 0 },
+    "cycleEra": 1,
+    "description": "Abundante em rios e litoral; sustenta aldeias e cidades ribeirinhas."
+  },
+  {
+    "id": "gado",
+    "name": "Gado",
+    "category": "basico",
+    "biomes": ["cerrado", "pampa"],
+    "bonusYields": { "food": 1, "production": 1, "gold": 0, "science": 0 },
+    "improvementRequired": "curral",
+    "description": "Rebanhos que fornecem alimento e força de trabalho em campos abertos."
+  },
+  {
+    "id": "madeira",
+    "name": "Madeira",
+    "category": "basico",
+    "biomes": ["amazonia"],
+    "bonusYields": { "food": 0, "production": 2, "gold": 0, "science": 0 },
+    "improvementRequired": "serraria",
+    "description": "Madeira de lei para construções, embarcações e fortificações."
+  },
+  {
+    "id": "borracha",
+    "name": "Borracha",
+    "category": "estrategico",
+    "biomes": ["amazonia"],
+    "bonusYields": { "food": 0, "production": 1, "gold": 2, "science": 0 },
+    "improvementRequired": "seringal",
+    "cycleEra": 5,
+    "description": "Látex das seringueiras amazônicas; valioso para indústria e exportação."
+  },
+  {
+    "id": "ouro",
+    "name": "Ouro",
+    "category": "luxo",
+    "biomes": ["cerrado"],
+    "relief": ["colina", "serra"],
+    "bonusYields": { "food": 0, "production": 1, "gold": 3, "science": 0 },
+    "improvementRequired": "mina",
+    "cycleEra": 3,
+    "description": "Veios auríferos que financiam exércitos, cidades e tratados."
+  },
+  {
+    "id": "cavalos",
+    "name": "Cavalos",
+    "category": "estrategico",
+    "biomes": ["pampa", "cerrado"],
+    "bonusYields": { "food": 0, "production": 1, "gold": 1, "science": 0 },
+    "improvementRequired": "curral",
+    "description": "Montarias essenciais para unidades de cavalaria e rotas de transporte."
+  }
+]

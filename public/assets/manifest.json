@@ -1,0 +1,94 @@
+{
+  "version": 1,
+  "models": {
+    "unit_infantaria_1": {
+      "source": "procedural:infantaria",
+      "scale": 1,
+      "rotationY": 0,
+      "animations": { "idle": "idle", "walk": "walk", "attack": "attack", "hit": "hit", "die": "die" }
+    },
+    "unit_distancia_1": {
+      "source": "procedural:distancia",
+      "scale": 1,
+      "rotationY": 0,
+      "animations": { "idle": "idle", "walk": "walk", "attack": "attack", "hit": "hit", "die": "die" }
+    },
+    "unit_cavalaria_1": {
+      "source": "procedural:cavalaria",
+      "scale": 1,
+      "rotationY": 0,
+      "animations": { "idle": "idle", "walk": "walk", "attack": "attack", "hit": "hit", "die": "die" }
+    },
+    "unit_cerco_1": {
+      "source": "procedural:cerco",
+      "scale": 1,
+      "rotationY": 0,
+      "animations": { "idle": "idle", "walk": "walk", "attack": "attack", "hit": "hit", "die": "die" }
+    },
+    "unit_naval_1": {
+      "source": "procedural:naval",
+      "scale": 1,
+      "rotationY": 0,
+      "animations": { "idle": "idle", "walk": "walk", "attack": "attack", "hit": "hit", "die": "die" }
+    },
+    "unit_batedor": {
+      "source": "procedural:batedor",
+      "scale": 0.95,
+      "rotationY": 0,
+      "animations": { "idle": "idle", "walk": "walk", "attack": "attack", "hit": "hit", "die": "die" }
+    },
+    "unit_colono": {
+      "source": "procedural:colono",
+      "scale": 1,
+      "rotationY": 0,
+      "animations": { "idle": "idle", "walk": "walk", "attack": "attack", "hit": "hit", "die": "die" }
+    },
+    "unit_trabalhador": {
+      "source": "procedural:trabalhador",
+      "scale": 0.95,
+      "rotationY": 0,
+      "animations": { "idle": "idle", "walk": "walk", "attack": "attack", "hit": "hit", "die": "die" }
+    },
+    "hero_general": {
+      "source": "procedural:hero_general",
+      "scale": 1.15,
+      "rotationY": 0,
+      "animations": { "idle": "idle", "walk": "walk", "attack": "attack", "hit": "hit", "die": "die" }
+    },
+    "hero_governador": {
+      "source": "procedural:hero_governador",
+      "scale": 1.15,
+      "rotationY": 0,
+      "animations": { "idle": "idle", "walk": "walk", "attack": "attack", "hit": "hit", "die": "die" }
+    },
+    "hero_desbravador": {
+      "source": "procedural:hero_desbravador",
+      "scale": 1.15,
+      "rotationY": 0,
+      "animations": { "idle": "idle", "walk": "walk", "attack": "attack", "hit": "hit", "die": "die" }
+    },
+    "city_palafita": { "source": "procedural:city_palafita", "scale": 1, "rotationY": 0 },
+    "city_taipa": { "source": "procedural:city_taipa", "scale": 1, "rotationY": 0 },
+    "city_estancia": { "source": "procedural:city_estancia", "scale": 1, "rotationY": 0 },
+    "city_colonial": { "source": "procedural:city_colonial", "scale": 1, "rotationY": 0 },
+    "dist_centro": { "source": "procedural:dist_centro", "scale": 1, "rotationY": 0 },
+    "dist_engenho": { "source": "procedural:dist_engenho", "scale": 1, "rotationY": 0 },
+    "dist_porto": { "source": "procedural:dist_porto", "scale": 1, "rotationY": 0 },
+    "dist_quartel": { "source": "procedural:dist_quartel", "scale": 1, "rotationY": 0 },
+    "dist_oficina": { "source": "procedural:dist_oficina", "scale": 1, "rotationY": 0 },
+    "dist_liceu": { "source": "procedural:dist_liceu", "scale": 1, "rotationY": 0 },
+    "fort_palicada": { "source": "procedural:fort_palicada", "scale": 1, "rotationY": 0 }
+  },
+  "audio": {
+    "music_norte": { "source": "procedural:carimbo", "loop": true, "volume": 0.45 },
+    "music_nordeste": { "source": "procedural:baiao", "loop": true, "volume": 0.45 },
+    "music_centro_oeste": { "source": "procedural:viola", "loop": true, "volume": 0.45 },
+    "music_sudeste": { "source": "procedural:viola_serra", "loop": true, "volume": 0.45 },
+    "music_sul": { "source": "procedural:milonga", "loop": true, "volume": 0.45 },
+    "sfx_select": { "source": "procedural:sfx_select", "volume": 0.5 },
+    "sfx_move": { "source": "procedural:sfx_move", "volume": 0.5 },
+    "sfx_combat": { "source": "procedural:sfx_combat", "volume": 0.65 },
+    "sfx_city": { "source": "procedural:sfx_city", "volume": 0.65 },
+    "sfx_turn": { "source": "procedural:sfx_turn", "volume": 0.45 }
+  }
+}

@@ -1,0 +1,19 @@
+[
+  {
+    "id": "m0_nucleo",
+    "name": "Protótipo do Núcleo (3 Biomas)",
+    "kind": "padrao",
+    "description": "Mapa de teste do marco M0 com Amazônia, Cerrado e Pampa, cidade produtora, movimento, combate e turnos.",
+    "mapType": "pequeno_m0",
+    "mapWidth": 14,
+    "mapHeight": 12,
+    "allowedBiomes": ["amazonia", "cerrado", "pampa"],
+    "maxTurns": 40,
+    "maxEra": 1,
+    "playerTribeId": "amazonas",
+    "aiTribeIds": ["rio_grande_do_sul"],
+    "aiCount": 1,
+    "seed": "pindorama-m0",
+    "victoryTypes": ["dominacao", "pontuacao"]
+  }
+]

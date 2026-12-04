@@ -1,0 +1,53 @@
+[
+  {
+    "id": "casa_camara",
+    "name": "Casa de Câmara",
+    "district": "centro",
+    "era": 1,
+    "cost": 35,
+    "upkeep": 0,
+    "yields": { "food": 0, "production": 1, "gold": 2, "science": 1 },
+    "stabilityBonus": 1,
+    "assetId": "bld_casa_camara",
+    "description": "Sede administrativa inicial; eleva produção, ouro, ciência e estabilidade."
+  },
+  {
+    "id": "celeiro",
+    "name": "Celeiro",
+    "district": "centro",
+    "era": 1,
+    "cost": 30,
+    "upkeep": 0,
+    "yields": { "food": 2, "production": 0, "gold": 0, "science": 0 },
+    "stabilityBonus": 1,
+    "requiredTech": "ceramica",
+    "assetId": "bld_celeiro",
+    "description": "Armazena mandioca e grãos, acelerando o crescimento da população."
+  },
+  {
+    "id": "casa_farinha",
+    "name": "Casa de Farinha",
+    "district": "engenho",
+    "era": 1,
+    "cost": 32,
+    "upkeep": 0,
+    "yields": { "food": 2, "production": 1, "gold": 1, "science": 0 },
+    "requiredTech": "roca_mandioca",
+    "assetId": "bld_casa_farinha",
+    "description": "Beneficia mandioca e colheitas locais, gerando alimento e comércio."
+  },
+  {
+    "id": "palicada",
+    "name": "Paliçada",
+    "district": "centro",
+    "era": 1,
+    "cost": 35,
+    "upkeep": 0,
+    "yields": { "food": 0, "production": 0, "gold": 0, "science": 0 },
+    "defenseBonus": 5,
+    "fortificationLevel": 1,
+    "requiredTech": "palicada_tech",
+    "assetId": "fort_palicada",
+    "description": "Fortificação nível 1: +5 defesa e permite que a cidade bombardeie inimigos em alcance 1."
+  }
+]

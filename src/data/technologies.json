@@ -1,0 +1,80 @@
+[
+  {
+    "id": "roca_mandioca",
+    "name": "Roça de Mandioca",
+    "era": 1,
+    "branch": "economia",
+    "cost": 20,
+    "prerequisites": [],
+    "impulseId": "ally_aldeia",
+    "impulseDescription": "Aliar-se a uma aldeia indígena.",
+    "affinityBiomes": ["amazonia", "mata_atlantica"],
+    "unlocks": ["roca", "casa_farinha"],
+    "effectDescription": "Libera a melhoria Roça e a construção Casa de Farinha."
+  },
+  {
+    "id": "pesca_canoagem",
+    "name": "Pesca e Canoagem",
+    "era": 1,
+    "branch": "economia",
+    "cost": 20,
+    "prerequisites": [],
+    "impulseId": "city_on_river_or_coast",
+    "impulseDescription": "Fundar ou possuir cidade junto a rio ou litoral.",
+    "affinityBiomes": ["amazonia", "pantanal", "litoral"],
+    "unlocks": ["canoa"],
+    "effectDescription": "Libera a unidade Canoa (Ubá) e melhora rendimento de pesca em +1 comida."
+  },
+  {
+    "id": "arco_borduna",
+    "name": "Arco e Borduna",
+    "era": 1,
+    "branch": "militar",
+    "cost": 22,
+    "prerequisites": [],
+    "impulseId": "win_first_battle",
+    "impulseDescription": "Vencer um combate contra unidade inimiga ou saqueador.",
+    "affinityBiomes": ["amazonia", "cerrado"],
+    "unlocks": ["arqueiro"],
+    "effectDescription": "Libera a unidade à distância Arqueiro."
+  },
+  {
+    "id": "palicada_tech",
+    "name": "Paliçada",
+    "era": 1,
+    "branch": "militar",
+    "cost": 24,
+    "prerequisites": [],
+    "impulseId": "found_second_city",
+    "impulseDescription": "Controlar ao menos 2 cidades.",
+    "affinityBiomes": ["caatinga", "mata_atlantica"],
+    "unlocks": ["palicada"],
+    "effectDescription": "Libera a fortificação nível 1 (Paliçada: +5 defesa e ataque à distância de alcance 1)."
+  },
+  {
+    "id": "ceramica",
+    "name": "Cerâmica",
+    "era": 1,
+    "branch": "infraestrutura",
+    "cost": 20,
+    "prerequisites": [],
+    "impulseId": "city_pop_3",
+    "impulseDescription": "Alcançar população 3 em qualquer cidade.",
+    "affinityBiomes": ["amazonia", "cerrado"],
+    "unlocks": ["celeiro"],
+    "effectDescription": "Libera o Celeiro (+2 comida e +1 estabilidade na cidade)."
+  },
+  {
+    "id": "trilhas",
+    "name": "Trilhas (Peabiru)",
+    "era": 1,
+    "branch": "infraestrutura",
+    "cost": 22,
+    "prerequisites": [],
+    "impulseId": "explore_25_tiles",
+    "impulseDescription": "Explorar 25 hexágonos no mapa.",
+    "affinityBiomes": ["cerrado", "pampa"],
+    "unlocks": ["trilha"],
+    "effectDescription": "Permite que Trabalhadores abram trilhas que reduzem o custo de movimento."
+  }
+]
