@@ -72,5 +72,24 @@ Todos os sistemas estruturais do jogo base foram entregues e integrados ao motor
 | Smoke E2E (1366×768 e 390×844) | OK, 0 erros | 0 erros |
 | `docs/respostas.md` | Verificado — nenhuma pergunta aberta | Checar por marco |
 
-### Próximo passo (Marco M4 — Todas as 27 tribos e Mapa Histórico do Brasil)
-Expandir para todas as 27 tribos (todos os estados + DF) com seus bônus, unidades únicas, construções únicas, festivais e heróis completos; construir o Mapa Histórico do Brasil artesanal + gerador aleatório; executar a simulação automatizada de 500 partidas IA vs IA e publicar o relatório `docs/balanceamento.md` garantindo taxa de vitória de todas as tribos entre 1% e 12%.
+---
+
+## Marco M4 — Todas as 27 tribos e Mapa Histórico do Brasil (`m4`) — Concluído
+
+Todas as **27 tribos brasileiras** (26 estados + Distrito Federal) foram implementadas e integradas ao núcleo determinístico, aos dados JSON validados e à interface de seleção: 27 bônus passivos exclusivos, 27 unidades únicas (com São Paulo usando **Monção** conforme decisão D08), 27 construções únicas temáticas, 27 heróis históricos jogáveis (níveis 1–5, 27 habilidades ativas de nível 3 e retorno à capital em 8 turnos) e 27 festas regionais cadastradas. Foi construído o **Mapa Histórico do Brasil** artesanal (`mapType: "brasil_historico"`) com silhueta costeira poligonal do Brasil, os 6 biomas em suas faixas geográficas, cadeias de relevo (Serra do Mar, Espinhaço e Serra Geral), 4 grandes bacias hidrográficas navegáveis (`Solimões/Amazonas`, `São Francisco`, `Paraná` e `Paraguai`) e posicionamento geográfico das capitais históricas (`m4_brasil_historico` 30×34 e `m4_brasil_epico_27` 42×46 com todas as 27 tribos simultâneas). A simulação automatizada de **500 partidas IA vs IA** em 12 workers paralelos (`scripts/simulate-balance.ts`) gerou [`docs/balanceamento.md`](balanceamento.md) com **0 alertas**: todas as 27 tribos ficaram dentro da faixa de 1% a 12% de participação global (mínimo 1,20% e máximo 9,20%).
+
+| Métrica (M4) | Valor medido | Meta |
+| --- | --- | --- |
+| Testes unitários (`core-m0` a `core-m4`) | 27/27 passaram (3,27 s) | 100% |
+| Tribos / Heróis / Unidades / Construções / Festas | 27 / 27 / 27 únicas / 27 únicas / 27 | 27 estados + DF |
+| Simulação de balanceamento (`docs/balanceamento.md`) | 500 partidas IA vs IA (179,50 s, 12 workers) | 500 partidas |
+| Taxa global de vitória por tribo (mín. – máx.) | 1,20% (MG/CE) – 9,20% (MS) · 0 alertas | 1,0% – 12,0% |
+| Build de produção (`tsc` + `vite`) | 364 ms, 0 erros | 0 erros |
+| Pacote gzip (JS / Fontes / Total) | 0,20 MB / 1,00 MB / 1,20 MB | < 10 MB |
+| Primeira tela jogável (desktop, Mapa Histórico do Brasil) | 1.132 ms | < 5.000 ms |
+| FPS desktop (Playwright) | ~165 fps | ≥ 60 fps |
+| Smoke E2E (1366×768 e 390×844) | OK, 0 erros | 0 erros |
+| `docs/respostas.md` | Verificado — nenhuma pergunta aberta | Checar por marco |
+
+### Próximo passo (Marco M5 — Inovações culturais offline da Seção 13)
+Implementar os 8 Encantados do folclore com regras próprias, Vitória do Guardião (floresta em pé), Festas Regionais com barra de festividade, Cozinha Brasileira (~20 receitas combinando recursos), Jeitinho Brasileiro, Rivalidades Históricas, Narração esportiva em texto, Primeira Página de Jornal + Cordel de 4 estrofes na tela de fim de partida e Replay acelerado exportável.

@@ -148,7 +148,7 @@ export function App({ scene, onExposeDebug }: AppProps) {
 
   useEffect(() => {
     void refreshSaves()
-    const previewScenario = data.scenarios.m2_mvp ?? data.scenarios.m1_duelo ?? data.scenarioList[0]!
+    const previewScenario = data.scenarios.m4_brasil_historico ?? data.scenarios.m2_mvp ?? data.scenarioList[0]!
     const bgState = createGameFromScenario(previewScenario, { seed: 'pindorama-capa-m2' }, data)
     const p0 = bgState.players[0]!
     for (const k of Object.keys(bgState.tiles)) p0.fog[k] = 2
@@ -408,8 +408,8 @@ export function App({ scene, onExposeDebug }: AppProps) {
           </div>
           <p class="tagline">{t(data, 'app.tagline')}</p>
           <div class="menu-actions">
-            <button class="btn btn-primary" data-action="play" onClick={() => startMatch({ scenarioId: 'm2_mvp', aiCount: 5 })}>
-              Partida Padrão (6 Biomas · 6 Estados · 6 Eras)
+            <button class="btn btn-primary" data-action="play" onClick={() => startMatch({ scenarioId: 'm4_brasil_historico', aiCount: 6 })}>
+              Mapa Histórico do Brasil (27 Estados · 6 Biomas)
             </button>
             <button class="btn btn-gold" data-action="play-epic" onClick={() => startMatch({ scenarioId: 'm3_epico', aiCount: 5 })}>
               Modo Épico (150 Turnos · 36 Techs · 7 Maravilhas)
@@ -429,7 +429,7 @@ export function App({ scene, onExposeDebug }: AppProps) {
             )}
           </div>
           <p style={{ marginTop: 14, fontSize: '0.78rem', color: '#6b533b' }}>
-            Marco M3 · 6 Eras (36 Techs) · Distritos · 7 Maravilhas · Fortificações 1–4 · Diplomacia · Fenômenos · Hegemonia
+            Marco M4 · Todas as 27 Tribos (26 Estados + DF) · 27 Heróis · Mapa Histórico do Brasil · 6 Eras (36 Techs)
           </p>
         </div>
 
@@ -493,7 +493,7 @@ export function App({ scene, onExposeDebug }: AppProps) {
             <label class="form-field">
               Oponentes IA ({setupAiCount})
               <select value={setupAiCount} onChange={e => setSetupAiCount(Number((e.target as HTMLSelectElement).value))}>
-                {[1, 2, 3, 4, 5].filter(n => n < data.tribeList.length).map(n => (
+                {[1, 2, 3, 4, 5, 6, 8, 11, 15, 26].filter(n => n < data.tribeList.length).map(n => (
                   <option key={n} value={n}>{n} {n === 1 ? 'adversário IA' : 'adversários IA'}</option>
                 ))}
               </select>

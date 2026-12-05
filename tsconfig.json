@@ -15,5 +15,5 @@
     "jsxImportSource": "preact",
     "types": ["vite/client"]
   },
-  "include": ["src", "tests", "scripts/simulate-balance.ts", "vite.config.ts"]
+  "include": ["src", "tests", "vite.config.ts"]
 }

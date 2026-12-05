@@ -16,6 +16,107 @@ const FREE_PEOPLE_NAMES: Record<FreePeopleType, readonly string[]> = {
   missao: ['Missão São Miguel', 'Missão de Ibiapaba', 'Missão do Tapajós', 'Missão São Nicolau'],
 }
 
+// Polígono estilizado fiel ao contorno geográfico do Brasil em coordenadas normalizadas [0..1]
+const BRAZIL_POLYGON: ReadonlyArray<readonly [number, number]> = [
+  [0.50, 0.04], // Oiapoque (AP)
+  [0.58, 0.16], // Foz do Amazonas (PA)
+  [0.68, 0.22], // São Luís (MA)
+  [0.81, 0.25], // Fortaleza (CE)
+  [0.91, 0.30], // Natal (RN)
+  [0.90, 0.39], // Recife (PE)
+  [0.86, 0.46], // Maceió / Aracaju (AL/SE)
+  [0.80, 0.52], // Salvador (BA)
+  [0.79, 0.60], // Sul da Bahia
+  [0.79, 0.67], // Vitória (ES)
+  [0.74, 0.74], // Rio de Janeiro (RJ)
+  [0.64, 0.76], // Santos (SP)
+  [0.60, 0.85], // Florianópolis (SC)
+  [0.52, 0.96], // Chuí (RS)
+  [0.42, 0.91], // Fronteira Oeste RS
+  [0.48, 0.79], // Foz do Iguaçu (PR)
+  [0.38, 0.66], // Corumbá / Pantanal (MS)
+  [0.34, 0.52], // Cáceres (MT)
+  [0.22, 0.42], // Guajará-Mirim (RO)
+  [0.07, 0.36], // Cruzeiro do Sul (AC)
+  [0.12, 0.22], // Tabatinga (AM)
+  [0.18, 0.12], // Cabeça do Cachorro (AM)
+  [0.34, 0.04], // Monte Roraima (RR)
+  [0.44, 0.09], // Fronteira Norte
+]
+
+function isInsideBrazilPolygon(x: number, y: number): boolean {
+  let inside = false
+  for (let i = 0, j = BRAZIL_POLYGON.length - 1; i < BRAZIL_POLYGON.length; j = i, i += 1) {
+    const xi = BRAZIL_POLYGON[i]![0]
+    const yi = BRAZIL_POLYGON[i]![1]
+    const xj = BRAZIL_POLYGON[j]![0]
+    const yj = BRAZIL_POLYGON[j]![1]
+    const intersect = (yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi + 1e-9) + xi
+    if (intersect) inside = !inside
+  }
+  return inside
+}
+
+function pickHistoricalBrazilBiome(nx: number, ny: number, noise: number): string {
+  const j = (noise - 0.5) * 0.04
+  const x = nx + j
+  const y = ny + j
+  // Pampa no extremo Sul (RS)
+  if (y >= 0.85) return 'pampa'
+  // Pantanal a oeste de MS e sudoeste de MT
+  if (x >= 0.33 && x <= 0.48 && y >= 0.55 && y <= 0.72) return 'pantanal'
+  // Amazônia no Norte e Noroeste
+  if (y < 0.43 && x < 0.65) return 'amazonia'
+  if (y < 0.30 && x < 0.70) return 'amazonia'
+  // Faixa costeira da Mata Atlântica (RN até SC + interior de PR/SP/RJ/ES)
+  if (y >= 0.34 && y < 0.52 && x >= 0.83) return 'mata_atlantica'
+  if (y >= 0.52 && y < 0.75 && x >= 0.72) return 'mata_atlantica'
+  if (y >= 0.70 && y < 0.85 && x >= 0.50) return 'mata_atlantica'
+  // Caatinga no semiárido nordestino
+  if (y >= 0.25 && y <= 0.56 && x >= 0.67 && x < 0.84) return 'caatinga'
+  // Cerrado no Planalto Central (GO, DF, TO, MG, MT, oeste da BA)
+  return 'cerrado'
+}
+
+function carveRiverPath(
+  tiles: Record<HexKey, HexTile>,
+  width: number,
+  height: number,
+  waypoints: ReadonlyArray<readonly [number, number]>,
+  basin: RiverBasin,
+): void {
+  let prev: AxialCoord | null = null
+  for (let i = 0; i < waypoints.length - 1; i += 1) {
+    const [x0, y0] = waypoints[i]!
+    const [x1, y1] = waypoints[i + 1]!
+    const steps = Math.max(4, Math.ceil(Math.hypot((x1 - x0) * width, (y1 - y0) * height) * 1.4))
+    for (let s = 0; s <= steps; s += 1) {
+      const t = s / steps
+      const col = Math.max(1, Math.min(width - 2, Math.round((x0 + (x1 - x0) * t) * (width - 1))))
+      const row = Math.max(1, Math.min(height - 2, Math.round((y0 + (y1 - y0) * t) * (height - 1))))
+      const cur = offsetToAxial(col, row)
+      const tile = tiles[coordKey(cur)]
+      if (!tile || tile.biome === 'agua') continue
+      tile.navigableRiver = true
+      tile.riverBasin = basin
+      if (tile.relief === 'serra') {
+        tile.relief = 'plano'
+        tile.elevation = 1
+      }
+      if (prev && coordKey(prev) !== coordKey(cur)) {
+        const dir = hexDirectionIndex(prev, cur)
+        if (dir >= 0) {
+          const prevTile = tiles[coordKey(prev)]
+          if (prevTile && !prevTile.riverEdges.includes(dir)) prevTile.riverEdges.push(dir)
+          const opp = (dir + 3) % 6
+          if (!tile.riverEdges.includes(opp)) tile.riverEdges.push(opp)
+        }
+      }
+      prev = cur
+    }
+  }
+}
+
 function deterministicNoise(q: number, r: number, seedInt: number): number {
   let n = Math.imul(q, 374761393) + Math.imul(r, 668265263) + Math.imul(seedInt, 1442695041)
   n = (n ^ (n >>> 13)) >>> 0
@@ -67,10 +168,12 @@ export function generateMap(
   playerCount: number,
   seedInt: number,
   data: GameData,
+  tribeIds?: readonly string[],
 ): GeneratedMapResult {
   let rng = seedInt
   const width = scenario.mapWidth
   const height = scenario.mapHeight
+  const isHistoricalBrazil = scenario.mapType === 'brasil_historico'
   const allowedBiomes = scenario.allowedBiomes?.length
     ? scenario.allowedBiomes
     : data.biomeList.filter(b => b.enabled && b.id !== 'agua').map(b => b.id)
@@ -90,7 +193,13 @@ export function generateMap(
       const dy = (normRow - 0.5) * 2
       const distEdge = Math.hypot(dx * 0.92, dy * 0.92)
       const isBorderWater =
-        col === 0 || col === width - 1 || row === 0 || row === height - 1 || distEdge > 0.95 + (n1 - 0.5) * 0.14
+        col === 0 ||
+        col === width - 1 ||
+        row === 0 ||
+        row === height - 1 ||
+        (isHistoricalBrazil
+          ? !isInsideBrazilPolygon(normCol, normRow)
+          : distEdge > 0.95 + (n1 - 0.5) * 0.14)
 
       if (isBorderWater) {
         tiles[coordKey(coord)] = {
@@ -113,13 +222,19 @@ export function generateMap(
         continue
       }
 
-      const biome = pickBiomeByLatitude(normRow, normCol, n1, allowedBiomes)
+      const biome = isHistoricalBrazil
+        ? pickHistoricalBrazilBiome(normCol, normRow, n1)
+        : pickBiomeByLatitude(normRow, normCol, n1, allowedBiomes)
       let relief: ReliefType = 'plano'
       let elevation = 1
-      if (n2 > 0.85) {
+      const isSerraZone =
+        isHistoricalBrazil &&
+        ((normCol >= 0.62 && normCol <= 0.76 && normRow >= 0.58 && normRow <= 0.74) || // Espinhaço / Serra do Mar
+          (normCol >= 0.54 && normCol <= 0.62 && normRow >= 0.77 && normRow <= 0.86)) // Serra Geral
+      if (n2 > (isSerraZone ? 0.72 : 0.85)) {
         relief = 'serra'
         elevation = 3
-      } else if (n2 > 0.65) {
+      } else if (n2 > (isSerraZone ? 0.45 : 0.65)) {
         relief = 'colina'
         elevation = 2
       }
@@ -147,8 +262,15 @@ export function generateMap(
   }
 
   // Rios navegáveis (1 a 3 grandes bacias cortando o continente)
-  const riverCount = width >= 20 ? 3 : 1
-  for (let rIdx = 0; rIdx < riverCount; rIdx += 1) {
+  if (isHistoricalBrazil) {
+    // 4 grandes bacias navegáveis reais do Brasil (GDD seção 3)
+    carveRiverPath(tiles, width, height, [[0.13, 0.24], [0.31, 0.22], [0.46, 0.20], [0.56, 0.18]], 'solimoes')
+    carveRiverPath(tiles, width, height, [[0.65, 0.62], [0.71, 0.52], [0.76, 0.44], [0.85, 0.44]], 'sao_francisco')
+    carveRiverPath(tiles, width, height, [[0.58, 0.64], [0.54, 0.72], [0.50, 0.78]], 'parana')
+    carveRiverPath(tiles, width, height, [[0.41, 0.52], [0.40, 0.62], [0.41, 0.68]], 'paraguai')
+  } else {
+    const riverCount = width >= 20 ? 3 : 1
+    for (let rIdx = 0; rIdx < riverCount; rIdx += 1) {
     const startRow = Math.max(1, Math.min(height - 2, Math.floor(((rIdx + 1) / (riverCount + 1)) * height)))
     let col = 1
     let row = startRow
@@ -181,6 +303,7 @@ export function generateMap(
       if (step.value !== 0) {
         row = Math.max(1, Math.min(height - 2, row + step.value))
       }
+    }
     }
   }
 
@@ -232,7 +355,32 @@ export function generateMap(
   const pool = validStarts.length > 0 ? validStarts : landCoords
   const minDist = Math.max(4, Math.floor(Math.min(width, height) / Math.max(2, Math.ceil(Math.sqrt(playerCount)))))
 
-  if (pool.length > 0) {
+  if (isHistoricalBrazil && tribeIds && tribeIds.length > 0 && pool.length > 0) {
+    // Posiciona cada tribo na localização geográfica real de sua capital (historicalCapitalNorm)
+    for (const tid of tribeIds) {
+      const tribe = data.tribes[tid]
+      const targetCol = Math.round((tribe?.historicalCapitalNorm.x ?? 0.5) * (width - 1))
+      const targetRow = Math.round((tribe?.historicalCapitalNorm.y ?? 0.5) * (height - 1))
+      const targetAxial = offsetToAxial(targetCol, targetRow)
+      let bestCoord: AxialCoord | null = null
+      let bestScore = Infinity
+      for (const candidate of landCoords) {
+        const ct = tiles[coordKey(candidate)]
+        if (!ct || ct.relief === 'serra') continue
+        const tooClose = starts.some(s => hexDistance(s, candidate) < (playerCount > 12 ? 2 : 3))
+        if (tooClose) continue
+        const dist = hexDistance(candidate, targetAxial)
+        if (dist < bestScore) {
+          bestScore = dist
+          bestCoord = candidate
+        }
+      }
+      if (!bestCoord) {
+        bestCoord = landCoords.find(c => !starts.some(s => coordKey(s) === coordKey(c))) ?? landCoords[0]!
+      }
+      starts.push(bestCoord)
+    }
+  } else if (pool.length > 0) {
     const firstIdx = nextInt(rng, 0, Math.max(0, Math.floor(pool.length * 0.22)))
     rng = firstIdx.nextState
     starts.push(pool[firstIdx.value]!)

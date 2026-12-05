@@ -66,5 +66,38 @@
     "aiCount": 5,
     "seed": "pindorama-m3-epico",
     "victoryTypes": ["dominacao", "economica", "pontuacao"]
+  },
+  {
+    "id": "m4_brasil_historico",
+    "name": "Mapa Histórico do Brasil — Guerra dos Estados (80 turnos)",
+    "kind": "padrao",
+    "description": "Contorno real do Brasil com os 6 biomas autênticos, 4 grandes bacias navegáveis (Amazonas, São Francisco, Paraná e Paraguai) e cada uma das 27 tribos nascendo em sua capital geográfica.",
+    "mapType": "brasil_historico",
+    "mapWidth": 30,
+    "mapHeight": 34,
+    "allowedBiomes": ["amazonia", "mata_atlantica", "cerrado", "caatinga", "pantanal", "pampa"],
+    "maxTurns": 80,
+    "maxEra": 6,
+    "playerTribeId": "amazonas",
+    "aiTribeIds": ["bahia", "minas_gerais", "sao_paulo", "rio_grande_do_sul", "goias", "pernambuco"],
+    "aiCount": 6,
+    "seed": "pindorama-brasil-historico",
+    "victoryTypes": ["dominacao", "economica", "pontuacao"]
+  },
+  {
+    "id": "m4_brasil_epico_27",
+    "name": "Brasil Completo — Todas as 27 Tribos (150 turnos)",
+    "kind": "epico",
+    "description": "Grande mapa histórico do Brasil reunindo todos os 26 estados e o Distrito Federal simultaneamente.",
+    "mapType": "brasil_historico",
+    "mapWidth": 42,
+    "mapHeight": 46,
+    "allowedBiomes": ["amazonia", "mata_atlantica", "cerrado", "caatinga", "pantanal", "pampa"],
+    "maxTurns": 150,
+    "maxEra": 6,
+    "playerTribeId": "amazonas",
+    "aiCount": 26,
+    "seed": "pindorama-brasil-27",
+    "victoryTypes": ["dominacao", "economica", "pontuacao"]
   }
 ]

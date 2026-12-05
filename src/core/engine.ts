@@ -93,7 +93,7 @@ export function createGameFromScenario(
   }
 
   const allTribeIds = [playerTribeId, ...aiTribeIds]
-  const map = generateMap(scenario, allTribeIds.length, seedInt, data)
+  const map = generateMap(scenario, allTribeIds.length, seedInt, data, allTribeIds)
 
   const players: PlayerState[] = allTribeIds.map((tribeId, idx) => {
     const tribe = data.tribes[tribeId]!
@@ -188,6 +188,12 @@ export function createGameFromScenario(
     const start = map.starts[idx]
     if (!start) return
     const tribe = data.tribes[player.tribeId]!
+    // Mato Grosso: Povos Livres começam amistosos (+50 relação)
+    if (tribe.bonus.kind === 'free_people_friendly_and_vision') {
+      for (const fp of Object.values(state.freePeoples)) {
+        fp.relations[player.id] = 50
+      }
+    }
     const city = createCityInternal(state, player, start, tribe.capitalName, true, data)
     // Define produção inicial padrão
     const warriorDef = data.units.guerreiro_borduna ?? data.unitList[0]!
@@ -892,7 +898,11 @@ export function applyCommand(prevState: GameState, cmd: Command, data: GameData)
           ? 2
           : 1
       tile.road = Math.max(tile.road, targetRoad) as 0 | 1 | 2 | 3
-      unit.buildCharges -= 1
+      // Rondônia: vias e ferrovias custam metade (não consome carga se ainda houver >1 carga e for ferrovia)
+      const roTribe = data.tribes[player.tribeId]
+      if (!(roTribe?.bonus.kind === 'railroad_half_cost' && targetRoad >= 2 && unit.buildCharges > 1)) {
+        unit.buildCharges -= 1
+      }
       unit.movement = 0
       if (unit.buildCharges <= 0) delete state.units[unit.id]
       events.push({
@@ -1126,9 +1136,18 @@ export function applyCommand(prevState: GameState, cmd: Command, data: GameData)
       }
       const myRoutes = state.tradeRoutes.filter(r => r.ownerId === player.id)
       const myCitiesCount = Object.values(state.cities).filter(c => c.ownerId === player.id && !c.isVassal).length
+      const pTribe = data.tribes[player.tribeId]
+      const riverCityBonus =
+        pTribe?.bonus.kind === 'river_city_extra_route'
+          ? Object.values(state.cities).filter(c => c.ownerId === player.id && state.tiles[coordKey(c.coord)]?.navigableRiver).length
+          : 0
+      const portRouteBonus =
+        pTribe?.bonus.kind === 'capital_gold_and_port_route'
+          ? Object.values(state.cities).filter(c => c.ownerId === player.id && c.districts.some(d => d.type === 'porto')).length
+          : 0
       const hasPortoSantos = Object.values(state.cities).some(c => c.ownerId === player.id && c.wonders.includes('porto_santos'))
       const hasEstradaRealWonder = Object.values(state.cities).some(c => c.ownerId === player.id && c.wonders.includes('estrada_real_maravilha'))
-      const maxRoutes = Math.max(2, myCitiesCount + 1 + (hasPortoSantos ? 1 : 0))
+      const maxRoutes = Math.max(2, myCitiesCount + 1 + riverCityBonus + portRouteBonus + (hasPortoSantos ? 1 : 0))
       if (myRoutes.length >= maxRoutes) {
         return { state: prevState, events: [], error: `Limite de ${maxRoutes} rotas comerciais atingido.` }
       }
@@ -1206,7 +1225,9 @@ export function applyCommand(prevState: GameState, cmd: Command, data: GameData)
         if (fp.allyId === player.id) {
           return { state: prevState, events: [], error: `${fp.name} já é seu aliado.` }
         }
-        const allianceCost = currentRel >= 30 ? 20 : 35
+        const pTribe = data.tribes[player.tribeId]
+        const freeQuilombo = fp.type === 'quilombo' && pTribe?.bonus.kind === 'serra_defense_and_quilombo'
+        const allianceCost = freeQuilombo ? 0 : (currentRel >= 30 ? 20 : 35)
         if (player.gold < allianceCost) {
           return { state: prevState, events: [], error: `Ouro insuficiente (${allianceCost} ouro) para selar aliança.` }
         }
@@ -1281,12 +1302,17 @@ export function applyCommand(prevState: GameState, cmd: Command, data: GameData)
 
       switch (heroDef.abilityId) {
         case 'emboscada_fluvial':
+        case 'marcha_acreana':
+        case 'insurreicao_balaia':
+        case 'guarda_guanabara':
           for (const a of alliesNear1) {
             a.hp = Math.min(a.maxHp, a.hp + 25)
             a.movement += 1
           }
           break
-        case 'manifesto_equador': {
+        case 'manifesto_equador':
+        case 'trilhos_guapore':
+        case 'cinquenta_anos_em_cinco': {
           const nearest = Object.values(state.cities)
             .filter(c => c.ownerId === player.id)
             .sort((a, b) => hexDistance(a.coord, heroUnit.coord) - hexDistance(b.coord, heroUnit.coord))[0]
@@ -1294,6 +1320,44 @@ export function applyCommand(prevState: GameState, cmd: Command, data: GameData)
             nearest.stability = Math.min(12, nearest.stability + 3)
             if (nearest.currentProduction) nearest.currentProduction.progress += 30
           }
+          if (heroDef.abilityId === 'trilhos_guapore') player.gold += 20
+          if (heroDef.abilityId === 'cinquenta_anos_em_cinco') player.scienceStored += 15
+          break
+        }
+        case 'vaquejada_lavrado':
+        case 'nova_capital': {
+          const nearest = Object.values(state.cities)
+            .filter(c => c.ownerId === player.id)
+            .sort((a, b) => hexDistance(a.coord, heroUnit.coord) - hexDistance(b.coord, heroUnit.coord))[0]
+          if (nearest) {
+            nearest.foodStored += 25
+            if (heroDef.abilityId === 'nova_capital' && nearest.currentProduction) {
+              nearest.currentProduction.progress += 25
+            }
+          }
+          if (heroDef.abilityId === 'vaquejada_lavrado') player.gold += 20
+          break
+        }
+        case 'autonomia_tocantins':
+        case 'patriarca_ciencia': {
+          player.scienceStored += heroDef.abilityId === 'patriarca_ciencia' ? 35 : 15
+          const nearest = Object.values(state.cities)
+            .filter(c => c.ownerId === player.id)
+            .sort((a, b) => hexDistance(a.coord, heroUnit.coord) - hexDistance(b.coord, heroUnit.coord))[0]
+          if (nearest) {
+            nearest.stability = Math.min(12, nearest.stability + 2)
+            if (heroDef.abilityId === 'autonomia_tocantins' && nearest.currentProduction) {
+              nearest.currentProduction.progress += 25
+            }
+          }
+          break
+        }
+        case 'tropeiros_pinhais': {
+          player.gold += 40
+          const nearest = Object.values(state.cities)
+            .filter(c => c.ownerId === player.id)
+            .sort((a, b) => hexDistance(a.coord, heroUnit.coord) - hexDistance(b.coord, heroUnit.coord))[0]
+          if (nearest && nearest.currentProduction) nearest.currentProduction.progress += 20
           break
         }
         case 'resistencia_sertao':
@@ -1302,15 +1366,59 @@ export function applyCommand(prevState: GameState, cmd: Command, data: GameData)
           }
           break
         case 'grito_liberdade':
+        case 'linhas_rondon':
           player.scienceStored += 25
           for (const a of alliesNear2) {
+            a.movement += heroDef.abilityId === 'linhas_rondon' ? 2 : 1
+          }
+          break
+        case 'mar_libertador':
+          player.gold += 25
+          for (const a of alliesNear2) a.movement += 2
+          break
+        case 'cabanagem_fluvial':
+        case 'flechas_potiguares':
+          for (const a of alliesNear2) {
+            a.hp = Math.min(a.maxHp, a.hp + 20)
             a.movement += 1
           }
           break
+        case 'heroina_dois_mundos':
+          for (const a of alliesNear1) {
+            a.hp = Math.min(a.maxHp, a.hp + 20)
+            a.movement += 2
+          }
+          break
+        case 'retomada_holandesa':
+          for (const a of alliesNear1) {
+            a.hp = Math.min(a.maxHp, a.hp + 25)
+            a.xp += 15
+          }
+          break
+        case 'defesa_vitoria': {
+          const nearest = Object.values(state.cities)
+            .filter(c => c.ownerId === player.id)
+            .sort((a, b) => hexDistance(a.coord, heroUnit.coord) - hexDistance(b.coord, heroUnit.coord))[0]
+          if (nearest) {
+            nearest.hp = Math.min(nearest.maxHp, nearest.hp + 30)
+            nearest.wallHp = Math.min(nearest.maxWallHp, nearest.wallHp + 30)
+          }
+          for (const a of alliesNear1) a.hp = Math.min(a.maxHp, a.hp + 20)
+          break
+        }
         case 'defesa_dourados':
+        case 'defesa_macapa':
+        case 'grito_palmares':
+        case 'resistencia_serigy':
           for (const a of alliesNear1) {
             a.fortified = true
+            a.hp = Math.min(a.maxHp, a.hp + 25)
+          }
+          break
+        case 'carga_periquitos':
+          for (const a of alliesNear1) {
             a.hp = Math.min(a.maxHp, a.hp + 20)
+            a.extraAttackAvailable = true
           }
           break
         case 'carga_farroupilha':

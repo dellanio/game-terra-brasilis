@@ -1,5 +1,25 @@
 [
   {
+    "id": "festa_seringueiro",
+    "name": "Festival do Seringueiro",
+    "duration": 3,
+    "stabilityBonus": 4,
+    "goldBonus": 8,
+    "attractPopChance": 0.35,
+    "musicTheme": "norte_festa",
+    "description": "Celebração das comunidades da floresta acreana com música, artesanato e fartura."
+  },
+  {
+    "id": "marabaixo",
+    "name": "Ciclo do Marabaixo",
+    "duration": 3,
+    "stabilityBonus": 4,
+    "goldBonus": 8,
+    "attractPopChance": 0.35,
+    "musicTheme": "norte_festa",
+    "description": "Tambores, ladrões cantados e dança afro-amapaense que fortalecem a união do estado."
+  },
+  {
     "id": "parintins",
     "name": "Festival de Parintins",
     "duration": 3,
@@ -8,6 +28,96 @@
     "attractPopChance": 0.35,
     "musicTheme": "norte_festa",
     "description": "Boi-bumbá de cores vibrantes que enche a cidade de estabilidade, ouro e novos moradores."
+  },
+  {
+    "id": "cirio_belem",
+    "name": "Festa das Águas e Carimbó",
+    "duration": 3,
+    "stabilityBonus": 5,
+    "goldBonus": 8,
+    "attractPopChance": 0.35,
+    "musicTheme": "norte_festa",
+    "description": "Grande cortejo fluvial e rodas de carimbó que movimentam o comércio paraense."
+  },
+  {
+    "id": "arraial_flor_maracuja",
+    "name": "Arraial Flor do Maracujá",
+    "duration": 3,
+    "stabilityBonus": 4,
+    "goldBonus": 8,
+    "attractPopChance": 0.35,
+    "musicTheme": "norte_festa",
+    "description": "Encontro de quadrilhas e bois-bumbás em Porto Velho que atrai novos moradores."
+  },
+  {
+    "id": "festa_lavrado",
+    "name": "Festa do Lavrado",
+    "duration": 3,
+    "stabilityBonus": 4,
+    "goldBonus": 8,
+    "attractPopChance": 0.35,
+    "musicTheme": "norte_festa",
+    "description": "Encontro cultural nos campos de Roraima com música regional e feiras de gado."
+  },
+  {
+    "id": "festa_divino_natividade",
+    "name": "Festa das Serras de Natividade",
+    "duration": 3,
+    "stabilityBonus": 4,
+    "goldBonus": 8,
+    "attractPopChance": 0.35,
+    "musicTheme": "norte_festa",
+    "description": "Tradição secular tocantinense de música, culinária e hospitalidade."
+  },
+  {
+    "id": "folguedos_alagoas",
+    "name": "Festa dos Guerreiros e Folguedos",
+    "duration": 3,
+    "stabilityBonus": 4,
+    "goldBonus": 8,
+    "attractPopChance": 0.35,
+    "musicTheme": "nordeste_festa",
+    "description": "Reisado, guerreiros e chegança que celebram a resistência cultural alagoana."
+  },
+  {
+    "id": "carnaval_salvador",
+    "name": "Carnaval da Bahia",
+    "duration": 3,
+    "stabilityBonus": 5,
+    "goldBonus": 9,
+    "attractPopChance": 0.35,
+    "musicTheme": "nordeste_festa",
+    "description": "Blocos afro, afoxés e percussão nas ladeiras de Salvador impulsionam comércio e ânimo."
+  },
+  {
+    "id": "festa_jangada",
+    "name": "Regata de Jangadas",
+    "duration": 3,
+    "stabilityBonus": 4,
+    "goldBonus": 8,
+    "attractPopChance": 0.35,
+    "musicTheme": "nordeste_festa",
+    "description": "Velas coloridas no litoral cearense celebram o saber marítimo e a pesca artesanal."
+  },
+  {
+    "id": "bumba_meu_boi",
+    "name": "Bumba Meu Boi do Maranhão",
+    "duration": 3,
+    "stabilityBonus": 5,
+    "goldBonus": 8,
+    "attractPopChance": 0.35,
+    "musicTheme": "nordeste_festa",
+    "description": "Matracas, zabumbas e sotaques maranhenses que enchem praças e feiras."
+  },
+  {
+    "id": "sao_joao_campina",
+    "name": "Maior São João do Mundo",
+    "duration": 3,
+    "stabilityBonus": 5,
+    "goldBonus": 9,
+    "attractPopChance": 0.35,
+    "musicTheme": "nordeste_festa",
+    "description": "Forró pé de serra e quadrilhas em Campina Grande atraem viajantes de todo o país."
   },
   {
     "id": "frevo_olinda",
@@ -30,6 +140,76 @@
     "description": "Quadrilhas, sanfona e fogueiras que reúnem o povo e fortalecem as cidades do interior."
   },
   {
+    "id": "carnatal_potiguar",
+    "name": "Festa dos Reis e Coco de Roda",
+    "duration": 3,
+    "stabilityBonus": 4,
+    "goldBonus": 8,
+    "attractPopChance": 0.35,
+    "musicTheme": "nordeste_festa",
+    "description": "Roda de coco, bambelô e feiras litorâneas que animam as cidades potiguares."
+  },
+  {
+    "id": "forro_caju",
+    "name": "Forró Caju e Lambe-Sujos",
+    "duration": 3,
+    "stabilityBonus": 4,
+    "goldBonus": 8,
+    "attractPopChance": 0.35,
+    "musicTheme": "nordeste_festa",
+    "description": "Folclore sergipano e festas juninas de Aracaju que unem a população."
+  },
+  {
+    "id": "festa_estados",
+    "name": "Feira dos Estados do Planalto",
+    "duration": 3,
+    "stabilityBonus": 4,
+    "goldBonus": 9,
+    "attractPopChance": 0.4,
+    "musicTheme": "centro_oeste_festa",
+    "description": "Encontro cultural de todas as regiões do Brasil no coração do Planalto Central."
+  },
+  {
+    "id": "cavalhadas_pirenopolis",
+    "name": "Cavalhadas de Pirenópolis",
+    "duration": 3,
+    "stabilityBonus": 4,
+    "goldBonus": 8,
+    "attractPopChance": 0.35,
+    "musicTheme": "centro_oeste_festa",
+    "description": "Cortejos equestres e mascarados tradicionais que movem as vilas goianas."
+  },
+  {
+    "id": "siriri_cururu",
+    "name": "Festival de Siriri e Cururu",
+    "duration": 3,
+    "stabilityBonus": 4,
+    "goldBonus": 8,
+    "attractPopChance": 0.35,
+    "musicTheme": "centro_oeste_festa",
+    "description": "Viola de cocho, ganzá e danças pantaneiras e cuiabanas de grande tradição."
+  },
+  {
+    "id": "festa_pantanal",
+    "name": "Festa das Águas do Pantanal",
+    "duration": 3,
+    "stabilityBonus": 4,
+    "goldBonus": 8,
+    "attractPopChance": 0.35,
+    "musicTheme": "centro_oeste_festa",
+    "description": "Celebração pantaneira de viola de cocho e chamamé que atrai novos moradores."
+  },
+  {
+    "id": "congo_capixaba",
+    "name": "Encontro de Bandas de Congo",
+    "duration": 3,
+    "stabilityBonus": 4,
+    "goldBonus": 8,
+    "attractPopChance": 0.35,
+    "musicTheme": "sudeste_festa",
+    "description": "Casacas e tambores capixabas celebram a cultura costeira do Espírito Santo."
+  },
+  {
     "id": "congado_minas",
     "name": "Congado e Festas de Vila Rica",
     "duration": 3,
@@ -40,14 +220,34 @@
     "description": "Cortejos tradicionais mineiros que elevam o ânimo e o prestígio das vilas."
   },
   {
-    "id": "festa_pantanal",
-    "name": "Festa das Águas do Pantanal",
+    "id": "carnaval_rio",
+    "name": "Carnaval do Rio de Janeiro",
+    "duration": 3,
+    "stabilityBonus": 5,
+    "goldBonus": 10,
+    "attractPopChance": 0.35,
+    "musicTheme": "sudeste_festa",
+    "description": "Escolas de samba e desfiles grandiosos elevam ouro e estabilidade na capital."
+  },
+  {
+    "id": "virada_paulista",
+    "name": "Festa das Nações e Viola Caipira",
+    "duration": 3,
+    "stabilityBonus": 4,
+    "goldBonus": 9,
+    "attractPopChance": 0.35,
+    "musicTheme": "sudeste_festa",
+    "description": "Celebração das raízes caipiras e da diversidade industrial paulista."
+  },
+  {
+    "id": "festa_pinhao_pr",
+    "name": "Festa do Fandango e do Pinhão",
     "duration": 3,
     "stabilityBonus": 4,
     "goldBonus": 8,
     "attractPopChance": 0.35,
-    "musicTheme": "centro_oeste_festa",
-    "description": "Celebração pantaneira de viola de cocho e cururu que atrai novos moradores."
+    "musicTheme": "sul_festa",
+    "description": "Fandango caiçara e tradições dos pinheirais paranaenses aquecem o comércio."
   },
   {
     "id": "semana_farroupilha",
@@ -58,5 +258,15 @@
     "attractPopChance": 0.35,
     "musicTheme": "sul_festa",
     "description": "Celebração gaúcha de tradição, música e bravura que fortalece o ânimo da província."
+  },
+  {
+    "id": "oktoberfest_blumenau",
+    "name": "Festa do Vale e do Mar",
+    "duration": 3,
+    "stabilityBonus": 4,
+    "goldBonus": 9,
+    "attractPopChance": 0.35,
+    "musicTheme": "sul_festa",
+    "description": "Música, danças típicas e feiras catarinenses movimentam o litoral e o vale."
   }
 ]

@@ -133,6 +133,7 @@ export function computeTileYields(
       y.gold += b.secondaryValue ?? 1
     }
     if (b.kind === 'fishing_bonus' && tile.resource === 'peixe') y.food += b.value
+    if (b.kind === 'naval_move_and_fishing' && tile.resource === 'peixe') y.food += b.value
     if (b.kind === 'cotton_babacu_prod' && (tile.resource === 'algodao' || tile.resource === 'castanha')) {
       y.production += b.value
     }
@@ -322,6 +323,17 @@ export function computeCityYields(city: CityState, state: GameState, owner: Play
   const tribe = data.tribes[owner.tribeId]
   if (tribe?.bonus.kind === 'capital_gold_and_port_route' && city.isCapital) {
     total.gold += tribe.bonus.value
+  }
+  if (tribe?.bonus.kind === 'luxury_gold_bonus') {
+    const luxSet = new Set<string>()
+    for (const c of Object.values(state.cities)) {
+      if (c.ownerId !== owner.id || c.isVassal) continue
+      for (const tk of c.territory) {
+        const rid = state.tiles[tk]?.resource
+        if (rid && data.resources[rid]?.category === 'luxo') luxSet.add(rid)
+      }
+    }
+    total.gold += luxSet.size * tribe.bonus.value
   }
   if (tribe?.bonus.kind === 'science_and_coffee') {
     total.science = Math.ceil(total.science * (1 + tribe.bonus.value))
