@@ -1,72 +1,33 @@
 {
-  "version": 1,
+  "version": 2,
   "models": {
-    "unit_infantaria_1": {
-      "source": "procedural:infantaria",
-      "scale": 1,
-      "rotationY": 0,
-      "animations": { "idle": "idle", "walk": "walk", "attack": "attack", "hit": "hit", "die": "die" }
-    },
-    "unit_distancia_1": {
-      "source": "procedural:distancia",
-      "scale": 1,
-      "rotationY": 0,
-      "animations": { "idle": "idle", "walk": "walk", "attack": "attack", "hit": "hit", "die": "die" }
-    },
-    "unit_cavalaria_1": {
-      "source": "procedural:cavalaria",
-      "scale": 1,
-      "rotationY": 0,
-      "animations": { "idle": "idle", "walk": "walk", "attack": "attack", "hit": "hit", "die": "die" }
-    },
-    "unit_cerco_1": {
-      "source": "procedural:cerco",
-      "scale": 1,
-      "rotationY": 0,
-      "animations": { "idle": "idle", "walk": "walk", "attack": "attack", "hit": "hit", "die": "die" }
-    },
-    "unit_naval_1": {
-      "source": "procedural:naval",
-      "scale": 1,
-      "rotationY": 0,
-      "animations": { "idle": "idle", "walk": "walk", "attack": "attack", "hit": "hit", "die": "die" }
-    },
-    "unit_batedor": {
-      "source": "procedural:batedor",
-      "scale": 0.95,
-      "rotationY": 0,
-      "animations": { "idle": "idle", "walk": "walk", "attack": "attack", "hit": "hit", "die": "die" }
-    },
-    "unit_colono": {
-      "source": "procedural:colono",
-      "scale": 1,
-      "rotationY": 0,
-      "animations": { "idle": "idle", "walk": "walk", "attack": "attack", "hit": "hit", "die": "die" }
-    },
-    "unit_trabalhador": {
-      "source": "procedural:trabalhador",
-      "scale": 0.95,
-      "rotationY": 0,
-      "animations": { "idle": "idle", "walk": "walk", "attack": "attack", "hit": "hit", "die": "die" }
-    },
-    "hero_general": {
-      "source": "procedural:hero_general",
-      "scale": 1.15,
-      "rotationY": 0,
-      "animations": { "idle": "idle", "walk": "walk", "attack": "attack", "hit": "hit", "die": "die" }
-    },
-    "hero_governador": {
-      "source": "procedural:hero_governador",
-      "scale": 1.15,
-      "rotationY": 0,
-      "animations": { "idle": "idle", "walk": "walk", "attack": "attack", "hit": "hit", "die": "die" }
-    },
-    "hero_desbravador": {
-      "source": "procedural:hero_desbravador",
-      "scale": 1.15,
-      "rotationY": 0,
-      "animations": { "idle": "idle", "walk": "walk", "attack": "attack", "hit": "hit", "die": "die" }
-    },
+    "unit_infantaria_1": { "source": "procedural:infantaria", "scale": 1, "rotationY": 0, "animations": { "idle": "idle", "walk": "walk", "attack": "attack", "hit": "hit", "die": "die" } },
+    "unit_infantaria_2": { "source": "procedural:infantaria", "scale": 1.04, "rotationY": 0, "animations": { "idle": "idle", "walk": "walk", "attack": "attack", "hit": "hit", "die": "die" } },
+    "unit_infantaria_3": { "source": "procedural:infantaria", "scale": 1.08, "rotationY": 0, "animations": { "idle": "idle", "walk": "walk", "attack": "attack", "hit": "hit", "die": "die" } },
+    "unit_distancia_1": { "source": "procedural:distancia", "scale": 1, "rotationY": 0, "animations": { "idle": "idle", "walk": "walk", "attack": "attack", "hit": "hit", "die": "die" } },
+    "unit_distancia_2": { "source": "procedural:distancia", "scale": 1.04, "rotationY": 0, "animations": { "idle": "idle", "walk": "walk", "attack": "attack", "hit": "hit", "die": "die" } },
+    "unit_distancia_3": { "source": "procedural:distancia", "scale": 1.08, "rotationY": 0, "animations": { "idle": "idle", "walk": "walk", "attack": "attack", "hit": "hit", "die": "die" } },
+    "unit_cavalaria_2": { "source": "procedural:cavalaria", "scale": 1, "rotationY": 0, "animations": { "idle": "idle", "walk": "walk", "attack": "attack", "hit": "hit", "die": "die" } },
+    "unit_cavalaria_3": { "source": "procedural:cavalaria", "scale": 1.06, "rotationY": 0, "animations": { "idle": "idle", "walk": "walk", "attack": "attack", "hit": "hit", "die": "die" } },
+    "unit_cerco_2": { "source": "procedural:cerco", "scale": 1, "rotationY": 0, "animations": { "idle": "idle", "walk": "walk", "attack": "attack", "hit": "hit", "die": "die" } },
+    "unit_cerco_3": { "source": "procedural:cerco", "scale": 1.08, "rotationY": 0, "animations": { "idle": "idle", "walk": "walk", "attack": "attack", "hit": "hit", "die": "die" } },
+    "unit_naval_1": { "source": "procedural:naval", "scale": 0.95, "rotationY": 0, "animations": { "idle": "idle", "walk": "walk", "attack": "attack", "hit": "hit", "die": "die" } },
+    "unit_naval_2": { "source": "procedural:naval", "scale": 1.05, "rotationY": 0, "animations": { "idle": "idle", "walk": "walk", "attack": "attack", "hit": "hit", "die": "die" } },
+    "unit_naval_3": { "source": "procedural:naval", "scale": 1.12, "rotationY": 0, "animations": { "idle": "idle", "walk": "walk", "attack": "attack", "hit": "hit", "die": "die" } },
+    "unit_comercio_terra": { "source": "procedural:comercio_terra", "scale": 1, "rotationY": 0, "animations": { "idle": "idle", "walk": "walk", "attack": "attack", "hit": "hit", "die": "die" } },
+    "unit_comercio_agua": { "source": "procedural:comercio_agua", "scale": 1, "rotationY": 0, "animations": { "idle": "idle", "walk": "walk", "attack": "attack", "hit": "hit", "die": "die" } },
+    "unit_batedor": { "source": "procedural:batedor", "scale": 0.95, "rotationY": 0, "animations": { "idle": "idle", "walk": "walk", "attack": "attack", "hit": "hit", "die": "die" } },
+    "unit_colono": { "source": "procedural:colono", "scale": 1, "rotationY": 0, "animations": { "idle": "idle", "walk": "walk", "attack": "attack", "hit": "hit", "die": "die" } },
+    "unit_trabalhador": { "source": "procedural:trabalhador", "scale": 0.95, "rotationY": 0, "animations": { "idle": "idle", "walk": "walk", "attack": "attack", "hit": "hit", "die": "die" } },
+    "unit_am_canoa": { "source": "procedural:naval", "scale": 1.08, "rotationY": 0, "animations": { "idle": "idle", "walk": "walk", "attack": "attack", "hit": "hit", "die": "die" } },
+    "unit_pe_henriques": { "source": "procedural:infantaria", "scale": 1.08, "rotationY": 0, "animations": { "idle": "idle", "walk": "walk", "attack": "attack", "hit": "hit", "die": "die" } },
+    "unit_pi_vaqueiro": { "source": "procedural:infantaria", "scale": 1.06, "rotationY": 0, "animations": { "idle": "idle", "walk": "walk", "attack": "attack", "hit": "hit", "die": "die" } },
+    "unit_mg_dragoes": { "source": "procedural:cavalaria", "scale": 1.1, "rotationY": 0, "animations": { "idle": "idle", "walk": "walk", "attack": "attack", "hit": "hit", "die": "die" } },
+    "unit_ms_guaicuru": { "source": "procedural:cavalaria", "scale": 1.08, "rotationY": 0, "animations": { "idle": "idle", "walk": "walk", "attack": "attack", "hit": "hit", "die": "die" } },
+    "unit_rs_lanceiro": { "source": "procedural:cavalaria", "scale": 1.12, "rotationY": 0, "animations": { "idle": "idle", "walk": "walk", "attack": "attack", "hit": "hit", "die": "die" } },
+    "hero_general": { "source": "procedural:hero_general", "scale": 1.18, "rotationY": 0, "animations": { "idle": "idle", "walk": "walk", "attack": "attack", "hit": "hit", "die": "die" } },
+    "hero_governador": { "source": "procedural:hero_governador", "scale": 1.18, "rotationY": 0, "animations": { "idle": "idle", "walk": "walk", "attack": "attack", "hit": "hit", "die": "die" } },
+    "hero_desbravador": { "source": "procedural:hero_desbravador", "scale": 1.18, "rotationY": 0, "animations": { "idle": "idle", "walk": "walk", "attack": "attack", "hit": "hit", "die": "die" } },
     "city_palafita": { "source": "procedural:city_palafita", "scale": 1, "rotationY": 0 },
     "city_taipa": { "source": "procedural:city_taipa", "scale": 1, "rotationY": 0 },
     "city_estancia": { "source": "procedural:city_estancia", "scale": 1, "rotationY": 0 },
@@ -77,7 +38,8 @@
     "dist_quartel": { "source": "procedural:dist_quartel", "scale": 1, "rotationY": 0 },
     "dist_oficina": { "source": "procedural:dist_oficina", "scale": 1, "rotationY": 0 },
     "dist_liceu": { "source": "procedural:dist_liceu", "scale": 1, "rotationY": 0 },
-    "fort_palicada": { "source": "procedural:fort_palicada", "scale": 1, "rotationY": 0 }
+    "fort_palicada": { "source": "procedural:fort_palicada", "scale": 1, "rotationY": 0 },
+    "fort_taipa": { "source": "procedural:fort_taipa", "scale": 1.05, "rotationY": 0 }
   },
   "audio": {
     "music_norte": { "source": "procedural:carimbo", "loop": true, "volume": 0.45 },

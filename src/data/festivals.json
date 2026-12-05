@@ -10,6 +10,46 @@
     "description": "Boi-bumbá de cores vibrantes que enche a cidade de estabilidade, ouro e novos moradores."
   },
   {
+    "id": "frevo_olinda",
+    "name": "Carnaval de Olinda e Recife",
+    "duration": 3,
+    "stabilityBonus": 5,
+    "goldBonus": 9,
+    "attractPopChance": 0.35,
+    "musicTheme": "nordeste_festa",
+    "description": "Frevo, maracatu e bonecos gigantes que elevam a estabilidade e movimentam o comércio."
+  },
+  {
+    "id": "sao_joao_nordeste",
+    "name": "São João do Sertão",
+    "duration": 3,
+    "stabilityBonus": 4,
+    "goldBonus": 7,
+    "attractPopChance": 0.35,
+    "musicTheme": "nordeste_festa",
+    "description": "Quadrilhas, sanfona e fogueiras que reúnem o povo e fortalecem as cidades do interior."
+  },
+  {
+    "id": "congado_minas",
+    "name": "Congado e Festas de Vila Rica",
+    "duration": 3,
+    "stabilityBonus": 4,
+    "goldBonus": 8,
+    "attractPopChance": 0.3,
+    "musicTheme": "sudeste_festa",
+    "description": "Cortejos tradicionais mineiros que elevam o ânimo e o prestígio das vilas."
+  },
+  {
+    "id": "festa_pantanal",
+    "name": "Festa das Águas do Pantanal",
+    "duration": 3,
+    "stabilityBonus": 4,
+    "goldBonus": 8,
+    "attractPopChance": 0.35,
+    "musicTheme": "centro_oeste_festa",
+    "description": "Celebração pantaneira de viola de cocho e cururu que atrai novos moradores."
+  },
+  {
     "id": "semana_farroupilha",
     "name": "Semana Farroupilha",
     "duration": 3,

@@ -245,9 +245,18 @@ function pickCityProduction(
   rand: () => number,
 ): Command | null {
   const candidates: ScoredCmd[] = []
+  const cityTile = state.tiles[coordKey(city.coord)]
+  const canBuildNaval = Boolean(
+    cityTile?.navigableRiver ||
+    hexNeighbors(city.coord).some(nb => {
+      const nt = state.tiles[coordKey(nb)]
+      return nt && (nt.biome === 'agua' || nt.navigableRiver)
+    }),
+  )
+  const activeTradeCount = state.tradeRoutes.filter(r => r.ownerId === player.id).length
 
   for (const u of data.unitList) {
-    if (u.naval) continue // Naval ativado plenamente a partir do M2
+    if (u.naval && !canBuildNaval) continue
     const cost = getProductionCost(player, 'unit', u.id, data)
     if (cost === null) continue
 
@@ -262,6 +271,12 @@ function pickCityProduction(
         x => x.ownerId === player.id && x.buildCharges > 0,
       )
       score = !hasWorker ? 36 * weights.economyWeight : 4
+    } else if (u.tradeType) {
+      const hasTrader = Object.values(state.units).some(
+        x => x.ownerId === player.id && Boolean(data.units[x.defId]?.tradeType),
+      )
+      const otherCityExists = Object.values(state.cities).some(c => c.id !== city.id && (player.fog[coordKey(c.coord)] ?? 0) >= 1)
+      score = !hasTrader && otherCityExists && activeTradeCount < cityCount + 1 ? 44 * weights.economyWeight : 3
     } else {
       const deficit = Math.max(0, cityCount * 3 + 2 - unitCount)
       const power = Math.max(u.strength, u.rangedStrength)
@@ -337,7 +352,7 @@ function executeSingleUnitAi(
   if (unit.buildCharges > 0) {
     const here = state.tiles[coordKey(unit.coord)]
     if (here && here.ownerId === player.id && !here.improvement && !here.cityId && here.biome !== 'agua' && here.relief !== 'serra') {
-      const imp = chooseImprovement(here.biome, here.relief, here.resource, player)
+      const imp = chooseImprovement(here.biome, here.relief, here.resource, player, data)
       if (runCmd({ type: 'BUILD_IMPROVEMENT', playerId: player.id, unitId: unit.id, improvement: imp })) {
         return
       }
@@ -356,6 +371,55 @@ function executeSingleUnitAi(
       runCmd({ type: 'MOVE_UNIT', playerId: player.id, unitId: unit.id, to: best.coord })
     }
     return
+  }
+
+  // 2b. Unidade comercial (Tropa de Mulas / Barcaça): abre rota comercial com melhor destino conhecido
+  if (def?.tradeType) {
+    const myCities = Object.values(state.cities).filter(c => c.ownerId === player.id)
+    const fromCity = myCities.sort((a, b) => hexDistance(a.coord, unit.coord) - hexDistance(b.coord, unit.coord))[0]
+    if (fromCity) {
+      const targets = Object.values(state.cities).filter(c => {
+        if (c.id === fromCity.id) return false
+        if ((player.fog[coordKey(c.coord)] ?? 0) < 1) return false
+        if (c.ownerId !== player.id && player.diplomacy[c.ownerId]?.status === 'guerra') return false
+        return true
+      })
+      const bestTarget = targets.sort((a, b) => {
+        const extA = a.ownerId !== player.id ? 10 : 0
+        const extB = b.ownerId !== player.id ? 10 : 0
+        return (extB + hexDistance(fromCity.coord, b.coord)) - (extA + hexDistance(fromCity.coord, a.coord))
+      })[0]
+      if (bestTarget) {
+        runCmd({
+          type: 'START_TRADE_ROUTE',
+          playerId: player.id,
+          unitId: unit.id,
+          fromCityId: fromCity.id,
+          toCityId: bestTarget.id,
+        })
+        return
+      }
+    }
+    return
+  }
+
+  // 2c. Habilidade ativa de Herói nível 3+ quando disponível
+  if (unit.isHero && unit.level >= 3 && (unit.abilityCooldownRemaining ?? 0) === 0) {
+    runCmd({ type: 'USE_HERO_ABILITY', playerId: player.id, heroUnitId: unit.id })
+  }
+
+  // 2d. Interação diplomática com Povos Livres visíveis próximos
+  for (const fp of Object.values(state.freePeoples)) {
+    if (fp.defeated || fp.allyId === player.id) continue
+    if ((player.fog[coordKey(fp.coord)] ?? 0) < 1) continue
+    if (hexDistance(unit.coord, fp.coord) <= 2) {
+      if (player.gold >= 35) {
+        runCmd({ type: 'INTERACT_FREE_PEOPLE', playerId: player.id, freePeopleId: fp.id, action: 'aliar', unitId: unit.id })
+      } else if (player.gold >= 15 && (fp.relations[player.id] ?? 0) < 35) {
+        runCmd({ type: 'INTERACT_FREE_PEOPLE', playerId: player.id, freePeopleId: fp.id, action: 'comerciar', unitId: unit.id })
+      }
+      break
+    }
   }
 
   // Unidades militares e heróis: enxergam APENAS o que está dentro da névoa do jogador!
@@ -508,12 +572,18 @@ function chooseImprovement(
   relief: string,
   resource: string | undefined,
   player: PlayerState,
+  data: GameData,
 ): ImprovementType {
-  if (relief === 'colina' && player.completedTechs.includes('garimpo_artesanal')) return 'mina'
-  if (resource === 'ouro_res') return 'garimpo'
+  if (resource && data.resources[resource]?.improvementRequired) {
+    const req = data.resources[resource]!.improvementRequired!
+    if (req !== 'poco_petroleo' && req !== 'forte_isolado') return req
+  }
+  if (relief === 'colina' && player.completedTechs.includes('mineracao')) return 'mina'
+  if (resource === 'ouro' || resource === 'diamante') return 'garimpo'
   if (resource === 'acucar') return 'engenho'
   if (resource === 'borracha') return 'seringal'
-  if (biome === 'pampa' || resource === 'gado') return 'curral'
-  if (biome === 'cerrado' && player.completedTechs.includes('agronegocio')) return 'fazenda'
+  if (resource === 'madeira' || resource === 'pau_brasil') return 'serraria'
+  if (biome === 'pampa' || resource === 'gado' || resource === 'cavalos') return 'curral'
+  if (biome === 'cerrado' && player.completedTechs.includes('engenho_acucar')) return 'fazenda'
   return 'roca'
 }

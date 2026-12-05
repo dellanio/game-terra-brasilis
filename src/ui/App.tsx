@@ -11,13 +11,14 @@ import {
   getTechCostForPlayer,
   getUnitReachableMap,
   hexDistance,
+  hexNeighbors,
   loadGameData,
   previewCityAttack,
   previewUnitCombat,
   runAllPendingAiTurns,
   t,
 } from '../core'
-import type { AxialCoord, Command, DifficultyLevel, GameData, GameState, UnitState } from '../core'
+import type { AxialCoord, Command, DifficultyLevel, GameData, GameState, ImprovementType, UnitState } from '../core'
 import type { SceneManager } from '../render/SceneManager'
 import { deleteSaveSlot, listSaveSlots, loadGameSlot, saveGameSlot } from '../storage/saveDb'
 import type { SaveSlotMeta } from '../storage/saveDb'
@@ -38,6 +39,18 @@ export interface DebugBridge {
 }
 
 const AUTOSAVE_ID = 'autosave_atual'
+
+const WORKER_IMPROVEMENTS: ReadonlyArray<{ id: ImprovementType; label: string; tech?: string }> = [
+  { id: 'roca', label: 'Roça' },
+  { id: 'curral', label: 'Curral' },
+  { id: 'serraria', label: 'Serraria', tech: 'extrativismo' },
+  { id: 'engenho', label: 'Engenho', tech: 'engenho_acucar' },
+  { id: 'fazenda', label: 'Fazenda', tech: 'engenho_acucar' },
+  { id: 'seringal', label: 'Seringal', tech: 'extrativismo' },
+  { id: 'salina', label: 'Salina' },
+  { id: 'mina', label: 'Mina', tech: 'mineracao' },
+  { id: 'garimpo', label: 'Garimpo', tech: 'mineracao' },
+]
 
 function YieldIcon({ kind }: { kind: 'food' | 'prod' | 'gold' | 'science' | 'score' }) {
   if (kind === 'food') {
@@ -92,11 +105,12 @@ export function App({ scene, onExposeDebug }: AppProps) {
   const [saves, setSaves] = useState<SaveSlotMeta[]>([])
   const [muted, setMuted] = useState(false)
 
-  // Configuração de Nova Partida (M1)
+  // Configuração de Nova Partida (M2 MVP padrão: 6 tribos, 6 biomas, Eras 1-3)
+  const [setupScenarioId, setSetupScenarioId] = useState(data.scenarios.m2_mvp ? 'm2_mvp' : (data.scenarioList[0]?.id ?? 'm1_duelo'))
   const [setupTribeId, setSetupTribeId] = useState(data.tribeList[0]?.id ?? 'amazonas')
-  const [setupOpponentId, setSetupOpponentId] = useState(data.tribeList[1]?.id ?? 'rio_grande_do_sul')
+  const [setupAiCount, setSetupAiCount] = useState(Math.min(5, Math.max(1, data.tribeList.length - 1)))
   const [setupDifficulty, setSetupDifficulty] = useState<DifficultyLevel>('normal')
-  const [setupSeed, setSetupSeed] = useState('pindorama-m1')
+  const [setupSeed, setSetupSeed] = useState('pindorama-m2')
 
   const subtitleTimer = useRef<number | null>(null)
   const audio = useMemo(
@@ -125,12 +139,10 @@ export function App({ scene, onExposeDebug }: AppProps) {
     }
   }
 
-  // Renderiza mapa diorama de fundo já na tela de título e carrega lista de saves
   useEffect(() => {
     void refreshSaves()
-    const previewScenario = data.scenarios.m1_duelo ?? data.scenarioList[0]!
-    const bgState = createGameFromScenario(previewScenario, { seed: 'pindorama-capa' }, data)
-    // Revela mapa na capa para mostrar o diorama 3D brasileiro por trás do menu
+    const previewScenario = data.scenarios.m2_mvp ?? data.scenarios.m1_duelo ?? data.scenarioList[0]!
+    const bgState = createGameFromScenario(previewScenario, { seed: 'pindorama-capa-m2' }, data)
     const p0 = bgState.players[0]!
     for (const k of Object.keys(bgState.tiles)) p0.fog[k] = 2
     scene.syncState(bgState, p0.id, data, { selected: null, reachable: new Set(), attackable: new Set() })
@@ -141,23 +153,22 @@ export function App({ scene, onExposeDebug }: AppProps) {
   const speakForHuman = (tribeId: string, idxHint = 0) => {
     const tribe = data.tribes[tribeId]
     if (!tribe || tribe.voiceLines.length === 0) return
-    const line = tribe.voiceLines[idxHint % tribe.voiceLines.length]!
+    const line = tribe.voiceLines[Math.abs(idxHint) % tribe.voiceLines.length]!
     audio.speakTribeLine(`${tribe.name}: "${line}"`)
   }
 
-  const startMatch = (opts?: { tribeId?: string; opponentId?: string; difficulty?: DifficultyLevel; seed?: string }) => {
-    const scenario = data.scenarios.m1_duelo ?? data.scenarioList[0]!
+  const startMatch = (opts?: { scenarioId?: string; tribeId?: string; aiCount?: number; difficulty?: DifficultyLevel; seed?: string }) => {
+    const baseScenario = data.scenarios[opts?.scenarioId ?? setupScenarioId] ?? data.scenarios.m2_mvp ?? data.scenarioList[0]!
     const playerTribeId = opts?.tribeId ?? setupTribeId
-    let oppId = opts?.opponentId ?? setupOpponentId
-    if (oppId === playerTribeId) {
-      oppId = data.tribeList.find(tr => tr.id !== playerTribeId)?.id ?? playerTribeId
-    }
+    const aiCount = Math.min(data.tribeList.length - 1, Math.max(1, opts?.aiCount ?? (opts?.scenarioId ? baseScenario.aiCount : setupAiCount)))
+    const aiTribeIds = data.tribeList.filter(tr => tr.id !== playerTribeId).slice(0, aiCount).map(tr => tr.id)
     const difficulty = opts?.difficulty ?? setupDifficulty
     const seed = (opts?.seed ?? setupSeed).trim() || `pindorama-${Date.now()}`
 
+    const scenario = { ...baseScenario, aiCount }
     const fresh = createGameFromScenario(
       scenario,
-      { seed, playerTribeId, aiTribeIds: [oppId], difficulty },
+      { seed, playerTribeId, aiTribeIds, difficulty },
       data,
     )
     setState(fresh)
@@ -222,11 +233,10 @@ export function App({ scene, onExposeDebug }: AppProps) {
     } else if (cmd.type === 'FOUND_CITY') {
       audio.playSfx('city')
       if (humanPlayer) speakForHuman(humanPlayer.tribeId, 2)
-    } else if (cmd.type === 'SELECT_TECH') audio.playSfx('tech')
+    } else if (cmd.type === 'SELECT_TECH' || cmd.type === 'USE_HERO_ABILITY') audio.playSfx('tech')
     else if (cmd.type === 'END_TURN') audio.playSfx('turn')
     else audio.playSfx('click')
 
-    // Executa turnos das IAs usando a mesma interface determinística Command e respeitando névoa
     if (next.phase === 'playing' && !next.players[next.activePlayerIndex]!.isHuman) {
       const aiRes = runAllPendingAiTurns(next, data)
       next = aiRes.state
@@ -238,7 +248,7 @@ export function App({ scene, onExposeDebug }: AppProps) {
         const pid = evt.payload?.attackerId as string | undefined
         if (pid) scene.entityRenderer.triggerUnitAnim(pid, 'attack')
       }
-      if (evt.type === 'TECH_COMPLETED') audio.playSfx('tech')
+      if (evt.type === 'TECH_COMPLETED' || evt.type === 'HERO_SPAWNED') audio.playSfx('tech')
       if (evt.type === 'GAME_ENDED') audio.playSfx('victory')
       if (evt.type !== 'UNIT_MOVED') {
         pushToast(evt.message)
@@ -250,7 +260,6 @@ export function App({ scene, onExposeDebug }: AppProps) {
       setSelectedUnitId(null)
     }
 
-    // Autosave a cada fim de turno
     if (cmd.type === 'END_TURN' || next.phase === 'ended') {
       const hp = next.players.find(p => p.isHuman) ?? next.players[0]
       const tribeName = hp ? data.tribes[hp.tribeId]?.name ?? hp.name : 'Partida'
@@ -270,7 +279,7 @@ export function App({ scene, onExposeDebug }: AppProps) {
       for (const k of reachMap.keys()) reachable.add(k)
       const def = data.units[unit.defId]
       const range = unit.isHero ? 1 : (def?.range ?? 1)
-      if (!unit.hasAttacked && (unit.isHero || (def && (def.strength > 0 || def.rangedStrength > 0)))) {
+      if ((!unit.hasAttacked || unit.extraAttackAvailable) && (unit.isHero || (def && (def.strength > 0 || def.rangedStrength > 0)))) {
         for (const other of Object.values(state.units)) {
           if (other.ownerId !== humanPlayer.id && hexDistance(unit.coord, other.coord) <= range) {
             if ((humanPlayer.fog[coordKey(other.coord)] ?? 0) === 2) {
@@ -321,11 +330,17 @@ export function App({ scene, onExposeDebug }: AppProps) {
       }
 
       setSelectedCoord(coord)
-      const ownUnit = Object.values(state.units).find(u => u.ownerId === humanPlayer.id && coordKey(u.coord) === k)
-      setSelectedUnitId(ownUnit ? ownUnit.id : null)
-      if (ownUnit) {
+      const ownUnitsHere = Object.values(state.units).filter(u => u.ownerId === humanPlayer.id && coordKey(u.coord) === k)
+      // Se clicar de novo no mesmo hex com herói + unidade militar, alterna seleção entre eles
+      let chosenUnit = ownUnitsHere[0]
+      if (ownUnitsHere.length > 1 && selectedUnitId) {
+        const curIdx = ownUnitsHere.findIndex(u => u.id === selectedUnitId)
+        chosenUnit = ownUnitsHere[(curIdx + 1) % ownUnitsHere.length]
+      }
+      setSelectedUnitId(chosenUnit ? chosenUnit.id : null)
+      if (chosenUnit) {
         audio.playSfx('click')
-        speakForHuman(humanPlayer.tribeId, ownUnit.coord.q + ownUnit.coord.r)
+        speakForHuman(humanPlayer.tribeId, chosenUnit.coord.q + chosenUnit.coord.r)
       }
     }
 
@@ -352,6 +367,9 @@ export function App({ scene, onExposeDebug }: AppProps) {
   const selectedUnit: UnitState | null = state && selectedUnitId ? state.units[selectedUnitId] ?? null : null
   const selectedCity = state && selectedCoord ? getCityAt(state, selectedCoord) ?? null : null
   const selectedTile = state && selectedCoord ? state.tiles[coordKey(selectedCoord)] ?? null : null
+  const selectedFreePeople = state && selectedCoord
+    ? Object.values(state.freePeoples).find(fp => !fp.defeated && coordKey(fp.coord) === coordKey(selectedCoord)) ?? null
+    : null
   const hoveredTile = state && hoveredCoord && humanPlayer && (humanPlayer.fog[coordKey(hoveredCoord)] ?? 0) > 0
     ? state.tiles[coordKey(hoveredCoord)] ?? null
     : null
@@ -361,7 +379,8 @@ export function App({ scene, onExposeDebug }: AppProps) {
     const k = coordKey(hoveredCoord)
     const enemy = Object.values(state.units).find(u => u.ownerId !== humanPlayer.id && coordKey(u.coord) === k)
     if (enemy && (humanPlayer.fog[k] ?? 0) === 2) {
-      return { targetName: data.units[enemy.defId]?.name ?? enemy.defId, preview: previewUnitCombat(state, selectedUnit, enemy, data) }
+      const targetName = enemy.isHero ? (data.heroes[enemy.heroId ?? '']?.name ?? 'Herói') : (data.units[enemy.defId]?.name ?? enemy.defId)
+      return { targetName, preview: previewUnitCombat(state, selectedUnit, enemy, data) }
     }
     const enemyCity = getCityAt(state, hoveredCoord)
     if (enemyCity && enemyCity.ownerId !== humanPlayer.id && (humanPlayer.fog[k] ?? 0) >= 1) {
@@ -382,8 +401,8 @@ export function App({ scene, onExposeDebug }: AppProps) {
           </div>
           <p class="tagline">{t(data, 'app.tagline')}</p>
           <div class="menu-actions">
-            <button class="btn btn-primary" data-action="play" onClick={() => startMatch()}>
-              Partida Rápida (Amazonas vs Rio Grande do Sul)
+            <button class="btn btn-primary" data-action="play" onClick={() => startMatch({ scenarioId: 'm2_mvp', aiCount: 5 })}>
+              Partida MVP (6 Biomas · 6 Estados · Eras 1–3)
             </button>
             <button class="btn" data-action="setup" onClick={() => setScreen('setup')}>
               Configurar Nova Partida
@@ -400,7 +419,7 @@ export function App({ scene, onExposeDebug }: AppProps) {
             )}
           </div>
           <p style={{ marginTop: 14, fontSize: '0.78rem', color: '#6b533b' }}>
-            Marco M1 · Partida Completa vs IA · Era 1 · Salvamento Local & PWA Offline
+            Marco M2 · MVP 6 Biomas · 6 Tribos (AM, PE, PI, MG, MS, RS) · Heróis, Comércio e Povos Livres
           </p>
         </div>
 
@@ -435,13 +454,24 @@ export function App({ scene, onExposeDebug }: AppProps) {
   }
 
   if (screen === 'setup') {
+    const previewTribe = data.tribes[setupTribeId]
+    const previewHero = previewTribe ? data.heroes[previewTribe.heroId] : undefined
+    const previewUnit = previewTribe ? data.units[previewTribe.uniqueUnitId] : undefined
     return (
       <div class="title-overlay" data-screen="setup" data-active="true">
         <div class="panel-paper title-card">
           <div class="cordel-border">
-            <h2 style={{ fontSize: '1.5rem' }}>Configurar Partida</h2>
+            <h2 style={{ fontSize: '1.45rem' }}>Configurar Partida</h2>
           </div>
           <div class="form-grid">
+            <label class="form-field">
+              Cenário
+              <select value={setupScenarioId} onChange={e => setSetupScenarioId((e.target as HTMLSelectElement).value)}>
+                {data.scenarioList.map(sc => (
+                  <option key={sc.id} value={sc.id}>{sc.name}</option>
+                ))}
+              </select>
+            </label>
             <label class="form-field">
               Sua Tribo (Estado)
               <select value={setupTribeId} onChange={e => setSetupTribeId((e.target as HTMLSelectElement).value)}>
@@ -451,10 +481,10 @@ export function App({ scene, onExposeDebug }: AppProps) {
               </select>
             </label>
             <label class="form-field">
-              Adversário (IA)
-              <select value={setupOpponentId} onChange={e => setSetupOpponentId((e.target as HTMLSelectElement).value)}>
-                {data.tribeList.map(tr => (
-                  <option key={tr.id} value={tr.id}>{tr.name} ({tr.code})</option>
+              Oponentes IA ({setupAiCount})
+              <select value={setupAiCount} onChange={e => setSetupAiCount(Number((e.target as HTMLSelectElement).value))}>
+                {[1, 2, 3, 4, 5].filter(n => n < data.tribeList.length).map(n => (
+                  <option key={n} value={n}>{n} {n === 1 ? 'adversário IA' : 'adversários IA'}</option>
                 ))}
               </select>
             </label>
@@ -471,9 +501,11 @@ export function App({ scene, onExposeDebug }: AppProps) {
               <input value={setupSeed} onInput={e => setSetupSeed((e.target as HTMLInputElement).value)} />
             </label>
           </div>
-          {data.tribes[setupTribeId] && (
-            <div style={{ textAlign: 'left', fontSize: '0.84rem', padding: '8px 10px', background: 'rgba(255,250,238,0.6)', borderRadius: 4, border: '1px solid rgba(76,47,25,0.25)' }}>
-              <strong>Bônus de {data.tribes[setupTribeId]!.name}:</strong> {data.tribes[setupTribeId]!.bonus.description}
+          {previewTribe && (
+            <div style={{ textAlign: 'left', fontSize: '0.82rem', padding: '8px 10px', background: 'rgba(255,250,238,0.65)', borderRadius: 4, border: '1px solid rgba(76,47,25,0.25)', lineHeight: 1.45 }}>
+              <div><strong>Bônus de {previewTribe.name}:</strong> {previewTribe.bonus.description}</div>
+              {previewUnit && <div><strong>Unidade única:</strong> {previewUnit.name}</div>}
+              {previewHero && <div><strong>Herói:</strong> {previewHero.name} ({previewHero.abilityName})</div>}
             </div>
           )}
           <div class="menu-actions">
@@ -491,6 +523,7 @@ export function App({ scene, onExposeDebug }: AppProps) {
 
   const humanTribe = data.tribes[humanPlayer.tribeId]!
   const humanCities = Object.values(state.cities).filter(c => c.ownerId === humanPlayer.id)
+  const myTradeRoutes = state.tradeRoutes.filter(r => r.ownerId === humanPlayer.id)
   const totalYields = humanCities.reduce(
     (acc, c) => {
       const y = computeCityYields(c, state, humanPlayer, data)
@@ -507,6 +540,25 @@ export function App({ scene, onExposeDebug }: AppProps) {
   const currentTech = humanPlayer.currentTechId ? data.technologies[humanPlayer.currentTechId] : null
   const currentTechCost = currentTech ? getTechCostForPlayer(state, humanPlayer, currentTech.id, data) : 0
   const availableTechs = getAvailableTechsForPlayer(state, humanPlayer, data)
+
+  const selectedCityCanNaval = selectedCity
+    ? Boolean(
+        state.tiles[coordKey(selectedCity.coord)]?.navigableRiver ||
+        hexNeighbors(selectedCity.coord).some(nb => {
+          const nt = state.tiles[coordKey(nb)]
+          return nt && (nt.biome === 'agua' || nt.navigableRiver)
+        }),
+      )
+    : false
+
+  const cityBombardTarget = selectedCity && selectedCity.ownerId === humanPlayer.id && selectedCity.fortificationLevel >= 1 && !selectedCity.hasBombardedThisTurn
+    ? Object.values(state.units).find(
+        u =>
+          u.ownerId !== humanPlayer.id &&
+          (humanPlayer.fog[coordKey(u.coord)] ?? 0) === 2 &&
+          hexDistance(selectedCity.coord, u.coord) <= (selectedCity.fortificationLevel >= 2 ? 2 : 1),
+      ) ?? null
+    : null
 
   const toggleMute = () => {
     const nextMuted = !muted
@@ -528,6 +580,9 @@ export function App({ scene, onExposeDebug }: AppProps) {
           <span class="yield-item" title="Ouro acumulado (+por turno)"><YieldIcon kind="gold" /> {humanPlayer.gold} (+{totalYields.gold})</span>
           <span class="yield-item" title="Ciência por turno"><YieldIcon kind="science" /> +{totalYields.science}</span>
           <span class="yield-item" title="Pontuação atual"><YieldIcon kind="score" /> {humanPlayer.score}</span>
+          <span class="yield-item" title="Ciclo econômico e rotas ativas" style={{ fontSize: '0.78rem', color: '#6b4523' }}>
+            Rotas: {myTradeRoutes.length} · Alta: {state.economicCycle.activeResources.map(id => data.resources[id]?.name ?? id).join(', ')}
+          </span>
         </div>
 
         <div class="panel-wood hud-turn-box">
@@ -563,9 +618,11 @@ export function App({ scene, onExposeDebug }: AppProps) {
         ))}
         {hoveredTile && (
           <div class="panel-paper toast-msg" style={{ fontSize: '0.76rem', color: '#4c2f19' }}>
-            <strong>{data.biomes[hoveredTile.biome]?.name ?? hoveredTile.biome}</strong> ({hoveredTile.relief})
+            <strong>{data.biomes[hoveredTile.biome]?.name ?? hoveredTile.biome}</strong> ({hoveredTile.relief}
+            {hoveredTile.seasonalState !== 'normal' ? ` · ${hoveredTile.seasonalState}` : ''})
             {' · '}Defesa +{Math.round(((data.biomes[hoveredTile.biome]?.defenseBonus ?? 0) + (hoveredTile.relief === 'colina' ? 0.25 : 0)) * 100)}%
             {hoveredTile.resource ? ` · ${data.resources[hoveredTile.resource]?.name ?? hoveredTile.resource}` : ''}
+            {hoveredTile.improvement ? ` · [${hoveredTile.improvement}]` : ''}
           </div>
         )}
       </div>
@@ -579,17 +636,23 @@ export function App({ scene, onExposeDebug }: AppProps) {
 
       {/* Painel Contextual Inferior + Minimapa */}
       <div class="hud-bottom">
-        {(selectedUnit || selectedCity || selectedTile) ? (
+        {(selectedUnit || selectedCity || selectedFreePeople || selectedTile) ? (
           <div class="panel-paper context-panel">
             {selectedUnit && (
               <div>
                 <div class="context-header">
-                  <span class="context-title">{data.units[selectedUnit.defId]?.name ?? selectedUnit.defId}</span>
+                  <span class="context-title">
+                    {selectedUnit.isHero
+                      ? `${data.heroes[selectedUnit.heroId ?? '']?.name ?? 'Herói'} (Nv.${selectedUnit.level})`
+                      : (data.units[selectedUnit.defId]?.name ?? selectedUnit.defId)}
+                  </span>
                   <span>HP {selectedUnit.hp}/{selectedUnit.maxHp}</span>
                 </div>
                 <div class="stat-row">
                   <span>Mov: {selectedUnit.movement}/{selectedUnit.maxMovement}</span>
-                  <span>Força: {data.units[selectedUnit.defId]?.strength ?? 0}</span>
+                  <span>
+                    Força: {selectedUnit.isHero ? (data.heroes[selectedUnit.heroId ?? '']?.strength ?? 22) + (selectedUnit.level - 1) * 3 : (data.units[selectedUnit.defId]?.strength ?? 0)}
+                  </span>
                   {selectedUnit.buildCharges > 0 && <span>Cargas: {selectedUnit.buildCharges}</span>}
                 </div>
                 {selectedUnit.ownerId === humanPlayer.id && (
@@ -600,6 +663,19 @@ export function App({ scene, onExposeDebug }: AppProps) {
                     >
                       {t(data, 'action.fortify')}
                     </button>
+
+                    {selectedUnit.isHero && selectedUnit.heroId && data.heroes[selectedUnit.heroId] && (
+                      <button
+                        class="btn btn-gold"
+                        disabled={selectedUnit.level < 3 || (selectedUnit.abilityCooldownRemaining ?? 0) > 0}
+                        title={data.heroes[selectedUnit.heroId]!.abilityDescription}
+                        onClick={() => dispatchCommand({ type: 'USE_HERO_ABILITY', playerId: humanPlayer.id, heroUnitId: selectedUnit.id })}
+                      >
+                        {data.heroes[selectedUnit.heroId]!.abilityName}
+                        {selectedUnit.level < 3 ? ' (Nv.3)' : (selectedUnit.abilityCooldownRemaining ?? 0) > 0 ? ` (${selectedUnit.abilityCooldownRemaining}t)` : ''}
+                      </button>
+                    )}
+
                     {data.units[selectedUnit.defId]?.canFoundCity && (
                       <button
                         class="btn btn-primary"
@@ -609,20 +685,57 @@ export function App({ scene, onExposeDebug }: AppProps) {
                         {t(data, 'action.foundCity')}
                       </button>
                     )}
+
+                    {data.units[selectedUnit.defId]?.tradeType && humanCities.length > 0 && (
+                      <>
+                        {Object.values(state.cities)
+                          .filter(c => c.id !== humanCities[0]!.id && (humanPlayer.fog[coordKey(c.coord)] ?? 0) >= 1)
+                          .slice(0, 3)
+                          .map(dest => (
+                            <button
+                              key={dest.id}
+                              class="btn btn-gold"
+                              onClick={() =>
+                                dispatchCommand({
+                                  type: 'START_TRADE_ROUTE',
+                                  playerId: humanPlayer.id,
+                                  unitId: selectedUnit.id,
+                                  fromCityId: humanCities.sort((a, b) => hexDistance(a.coord, selectedUnit.coord) - hexDistance(b.coord, selectedUnit.coord))[0]!.id,
+                                  toCityId: dest.id,
+                                })
+                              }
+                            >
+                              Rota → {dest.name}
+                            </button>
+                          ))}
+                      </>
+                    )}
+
                     {selectedUnit.buildCharges > 0 && (
                       <>
-                        <button
-                          class="btn"
-                          onClick={() => dispatchCommand({ type: 'BUILD_IMPROVEMENT', playerId: humanPlayer.id, unitId: selectedUnit.id, improvement: 'roca' })}
-                        >
-                          Construir Roça
-                        </button>
+                        {WORKER_IMPROVEMENTS.filter(w => !w.tech || humanPlayer.completedTechs.includes(w.tech)).map(w => (
+                          <button
+                            key={w.id}
+                            class="btn"
+                            onClick={() => dispatchCommand({ type: 'BUILD_IMPROVEMENT', playerId: humanPlayer.id, unitId: selectedUnit.id, improvement: w.id })}
+                          >
+                            {w.label}
+                          </button>
+                        ))}
                         <button
                           class="btn"
                           onClick={() => dispatchCommand({ type: 'BUILD_ROAD', playerId: humanPlayer.id, unitId: selectedUnit.id })}
                         >
                           {t(data, 'action.road')}
                         </button>
+                        {state.tiles[coordKey(selectedUnit.coord)]?.nativeForest && (
+                          <button
+                            class="btn btn-danger"
+                            onClick={() => dispatchCommand({ type: 'DEFOREST', playerId: humanPlayer.id, unitId: selectedUnit.id })}
+                          >
+                            Desmatar (+20P)
+                          </button>
+                        )}
                       </>
                     )}
                   </div>
@@ -637,17 +750,62 @@ export function App({ scene, onExposeDebug }: AppProps) {
               </div>
             )}
 
+            {selectedFreePeople && (
+              <div style={{ marginTop: selectedUnit ? 10 : 0 }}>
+                <div class="context-header">
+                  <span class="context-title">{selectedFreePeople.name} ({selectedFreePeople.type})</span>
+                  <span>HP {selectedFreePeople.hp}/{selectedFreePeople.maxHp}</span>
+                </div>
+                <div class="stat-row">
+                  <span>Relação: {selectedFreePeople.relations[humanPlayer.id] ?? 0}</span>
+                  <span>Aliado: {selectedFreePeople.allyId === humanPlayer.id ? 'Você' : selectedFreePeople.allyId ? 'Outro Estado' : 'Nenhum'}</span>
+                </div>
+                <div class="action-grid">
+                  <button
+                    class="btn"
+                    onClick={() => dispatchCommand({ type: 'INTERACT_FREE_PEOPLE', playerId: humanPlayer.id, freePeopleId: selectedFreePeople.id, action: 'comerciar' })}
+                  >
+                    Comerciar (15 ouro)
+                  </button>
+                  <button
+                    class="btn btn-primary"
+                    disabled={selectedFreePeople.allyId === humanPlayer.id}
+                    onClick={() => dispatchCommand({ type: 'INTERACT_FREE_PEOPLE', playerId: humanPlayer.id, freePeopleId: selectedFreePeople.id, action: 'aliar' })}
+                  >
+                    Aliar (35 ouro)
+                  </button>
+                  <button
+                    class="btn btn-danger"
+                    onClick={() => dispatchCommand({ type: 'INTERACT_FREE_PEOPLE', playerId: humanPlayer.id, freePeopleId: selectedFreePeople.id, action: 'atacar' })}
+                  >
+                    Atacar
+                  </button>
+                </div>
+              </div>
+            )}
+
             {selectedCity && selectedCity.ownerId === humanPlayer.id && (
               <div style={{ marginTop: selectedUnit ? 12 : 0 }}>
                 <div class="context-header">
                   <span class="context-title">{selectedCity.name} (Pop {selectedCity.population})</span>
-                  <span>HP {selectedCity.hp}/{selectedCity.maxHp}</span>
+                  <span>HP {selectedCity.hp}/{selectedCity.maxHp}{selectedCity.maxWallHp > 0 ? ` · Muralha ${selectedCity.wallHp}/${selectedCity.maxWallHp}` : ''}</span>
                 </div>
                 <div class="stat-row">
                   <span>Comida: {selectedCity.foodStored}/{selectedCity.foodNeeded}</span>
                   <span>Estabilidade: {selectedCity.stability}</span>
                   {selectedCity.fortificationLevel > 0 && <span>Fortif. Nv.{selectedCity.fortificationLevel}</span>}
                 </div>
+                {cityBombardTarget && (
+                  <div style={{ marginBottom: 8 }}>
+                    <button
+                      class="btn btn-danger"
+                      style={{ width: '100%', padding: '5px 8px', fontSize: '0.8rem' }}
+                      onClick={() => dispatchCommand({ type: 'CITY_BOMBARD', playerId: humanPlayer.id, cityId: selectedCity.id, targetUnitId: cityBombardTarget.id })}
+                    >
+                      Bombardear {data.units[cityBombardTarget.defId]?.name ?? 'Inimigo'}
+                    </button>
+                  </div>
+                )}
                 <div style={{ fontSize: '0.84rem', fontWeight: 700, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
                   <span>
                     {t(data, 'panel.production')}:{' '}
@@ -667,7 +825,13 @@ export function App({ scene, onExposeDebug }: AppProps) {
                 </div>
                 <div class="prod-list">
                   {data.unitList
-                    .filter(u => !u.naval && (!u.uniqueToTribe || u.uniqueToTribe === humanPlayer.tribeId) && (!u.requiredTech || humanPlayer.completedTechs.includes(u.requiredTech)))
+                    .filter(
+                      u =>
+                        u.era <= state.maxEra &&
+                        (!u.naval || selectedCityCanNaval) &&
+                        (!u.uniqueToTribe || u.uniqueToTribe === humanPlayer.tribeId) &&
+                        (!u.requiredTech || humanPlayer.completedTechs.includes(u.requiredTech)),
+                    )
                     .map(u => (
                       <div key={u.id} class="prod-item">
                         <span>{u.name} (Custo {u.cost})</span>
@@ -689,7 +853,13 @@ export function App({ scene, onExposeDebug }: AppProps) {
                       </div>
                     ))}
                   {data.buildingList
-                    .filter(b => !selectedCity.buildings.includes(b.id) && (!b.uniqueToTribe || b.uniqueToTribe === humanPlayer.tribeId) && (!b.requiredTech || humanPlayer.completedTechs.includes(b.requiredTech)))
+                    .filter(
+                      b =>
+                        b.era <= state.maxEra &&
+                        !selectedCity.buildings.includes(b.id) &&
+                        (!b.uniqueToTribe || b.uniqueToTribe === humanPlayer.tribeId) &&
+                        (!b.requiredTech || humanPlayer.completedTechs.includes(b.requiredTech)),
+                    )
                     .map(b => (
                       <div key={b.id} class="prod-item">
                         <span>{b.name} (Custo {b.cost})</span>
@@ -714,7 +884,7 @@ export function App({ scene, onExposeDebug }: AppProps) {
               </div>
             )}
 
-            {selectedTile && !selectedUnit && !selectedCity && (
+            {selectedTile && !selectedUnit && !selectedCity && !selectedFreePeople && (
               <div>
                 <div class="context-header">
                   <span class="context-title">{data.biomes[selectedTile.biome]?.name ?? selectedTile.biome}</span>
@@ -751,7 +921,7 @@ export function App({ scene, onExposeDebug }: AppProps) {
         <div class="modal-backdrop" onClick={() => setShowTechModal(false)}>
           <div class="panel-paper modal-card" onClick={e => e.stopPropagation()}>
             <div class="context-header">
-              <span class="context-title">Árvore de Tecnologias (Era {humanPlayer.era})</span>
+              <span class="context-title">Árvore de Tecnologias (Era {humanPlayer.era}/{state.maxEra})</span>
               <button class="btn" onClick={() => setShowTechModal(false)}>Fechar</button>
             </div>
             <div class="prod-list">
@@ -805,13 +975,13 @@ export function App({ scene, onExposeDebug }: AppProps) {
               {state.players
                 .filter(p => p.id !== humanPlayer.id)
                 .map(other => {
-                  const rel = humanPlayer.diplomacy[other.id]?.status ?? 'neutro'
+                  const rel = humanPlayer.diplomacy[other.id]?.status ?? 'paz'
                   const badgeClass =
                     rel === 'guerra' ? 'badge-war' : rel === 'alianca' || rel === 'paz' || rel === 'acordo_comercial' ? 'badge-peace' : 'badge-neutral'
                   return (
                     <div key={other.id} class="prod-item">
                       <div>
-                        <strong>{other.name}</strong> {!other.alive ? '(Eliminada)' : `(Pontos: ${other.score})`}
+                        <strong>{other.name}</strong> {!other.alive ? '(Eliminada)' : `(Pontos: ${other.score} · Era ${other.era})`}
                         <div style={{ marginTop: 4 }}>
                           <span class={`badge-status ${badgeClass}`}>{rel.toUpperCase()}</span>
                         </div>
@@ -920,7 +1090,7 @@ export function App({ scene, onExposeDebug }: AppProps) {
                       <strong>#{idx + 1} {p.name}</strong> {p.alive ? '' : '(Eliminada)'}
                     </span>
                     <span>
-                      Pontos: <strong>{p.score}</strong> · Tecnologias: {p.completedTechs.length} · Batalhas: {p.feats.battlesWon}
+                      Pontos: <strong>{p.score}</strong> · Era {p.era} · Techs: {p.completedTechs.length} · Batalhas: {p.feats.battlesWon}
                     </span>
                   </div>
                 ))}

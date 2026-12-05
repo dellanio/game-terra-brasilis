@@ -185,6 +185,19 @@ export class EntityRenderer {
       )
       roof.position.y = 0.34
       hut.add(base, roof)
+      if (fp.allyId) {
+        const allyPlayer = state.players.find(p => p.id === fp.allyId)
+        const allyTribe = allyPlayer ? _data.tribes[allyPlayer.tribeId] : undefined
+        if (allyTribe) {
+          const allyRing = new THREE.Mesh(
+            new THREE.RingGeometry(0.42, 0.54, 8),
+            new THREE.MeshBasicMaterial({ color: allyTribe.primaryColor, side: THREE.DoubleSide }),
+          )
+          allyRing.rotation.x = -Math.PI / 2
+          allyRing.position.y = 0.03
+          hut.add(allyRing)
+        }
+      }
       hut.position.set(x, mapMesh.getTileSurfaceY(tile), z)
       this.extrasGroup.add(hut)
     }
@@ -350,6 +363,10 @@ export class EntityRenderer {
         const hat = new THREE.Mesh(new THREE.ConeGeometry(0.18, 0.1, 6), secondaryMat)
         hat.position.y = 0.63
         g.add(hat)
+      } else if (def?.tradeType) {
+        const cargo = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.2, 0.28), secondaryMat)
+        cargo.position.set(0, 0.32, -0.16)
+        g.add(cargo)
       } else {
         // Infantaria: escudo + borduna/lança
         const shield = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.24, 0.2), secondaryMat)

@@ -21,9 +21,9 @@
     "prerequisites": [],
     "impulseId": "city_on_river_or_coast",
     "impulseDescription": "Fundar ou possuir cidade junto a rio ou litoral.",
-    "affinityBiomes": ["amazonia", "pantanal", "litoral"],
+    "affinityBiomes": ["amazonia", "pantanal"],
     "unlocks": ["canoa"],
-    "effectDescription": "Libera a unidade Canoa (Ubá) e melhora rendimento de pesca em +1 comida."
+    "effectDescription": "Libera a Canoa (Ubá) e concede +1 comida em recursos de peixe."
   },
   {
     "id": "arco_borduna",
@@ -33,7 +33,7 @@
     "cost": 22,
     "prerequisites": [],
     "impulseId": "win_first_battle",
-    "impulseDescription": "Vencer um combate contra unidade inimiga ou saqueador.",
+    "impulseDescription": "Vencer o primeiro combate contra inimigo ou saqueador.",
     "affinityBiomes": ["amazonia", "cerrado"],
     "unlocks": ["arqueiro"],
     "effectDescription": "Libera a unidade à distância Arqueiro."
@@ -49,7 +49,7 @@
     "impulseDescription": "Controlar ao menos 2 cidades.",
     "affinityBiomes": ["caatinga", "mata_atlantica"],
     "unlocks": ["palicada"],
-    "effectDescription": "Libera a fortificação nível 1 (Paliçada: +5 defesa e ataque à distância de alcance 1)."
+    "effectDescription": "Libera a fortificação nível 1 (Paliçada: +5 defesa e bombardeio alcance 1)."
   },
   {
     "id": "ceramica",
@@ -62,7 +62,7 @@
     "impulseDescription": "Alcançar população 3 em qualquer cidade.",
     "affinityBiomes": ["amazonia", "cerrado"],
     "unlocks": ["celeiro"],
-    "effectDescription": "Libera o Celeiro (+2 comida e +1 estabilidade na cidade)."
+    "effectDescription": "Libera o Celeiro (+2 comida e +1 estabilidade)."
   },
   {
     "id": "trilhas",
@@ -75,6 +75,162 @@
     "impulseDescription": "Explorar 25 hexágonos no mapa.",
     "affinityBiomes": ["cerrado", "pampa"],
     "unlocks": ["trilha"],
-    "effectDescription": "Permite que Trabalhadores abram trilhas que reduzem o custo de movimento."
+    "effectDescription": "Permite abrir trilhas que reduzem o custo de movimento."
+  },
+  {
+    "id": "extrativismo",
+    "name": "Extrativismo",
+    "era": 2,
+    "branch": "economia",
+    "cost": 42,
+    "prerequisites": ["roca_mandioca"],
+    "impulseId": "build_improvement_2",
+    "impulseDescription": "Construir 2 melhorias de terreno.",
+    "affinityBiomes": ["mata_atlantica", "amazonia"],
+    "unlocks": ["serraria", "batedor_montado"],
+    "effectDescription": "Libera Serraria (pau-brasil e madeira) e Batedor Montado."
+  },
+  {
+    "id": "engenho_acucar",
+    "name": "Engenho de Açúcar",
+    "era": 2,
+    "branch": "economia",
+    "cost": 45,
+    "prerequisites": ["roca_mandioca"],
+    "impulseId": "improve_luxury",
+    "impulseDescription": "Controlar um recurso de luxo no território.",
+    "affinityBiomes": ["mata_atlantica"],
+    "unlocks": ["engenho", "tropa_mulas", "engenho_bld"],
+    "effectDescription": "Libera melhoria Engenho, distrito Engenho e Tropa de Mulas para comércio."
+  },
+  {
+    "id": "metalurgia",
+    "name": "Metalurgia",
+    "era": 2,
+    "branch": "militar",
+    "cost": 46,
+    "prerequisites": ["arco_borduna"],
+    "impulseId": "win_3_battles",
+    "impulseDescription": "Vencer 3 combates.",
+    "affinityBiomes": ["cerrado", "caatinga"],
+    "unlocks": ["lanceiro", "besteiro", "ariete", "ferraria"],
+    "effectDescription": "Libera Lanceiro, Besteiro, Aríete e a construção Ferraria."
+  },
+  {
+    "id": "polvora",
+    "name": "Pólvora",
+    "era": 2,
+    "branch": "militar",
+    "cost": 50,
+    "prerequisites": ["palicada_tech"],
+    "impulseId": "build_palicada",
+    "impulseDescription": "Construir uma Paliçada em qualquer cidade.",
+    "affinityBiomes": ["caatinga", "mata_atlantica"],
+    "unlocks": ["arcabuzeiro", "muralha_taipa"],
+    "effectDescription": "Libera Arcabuzeiro e Muralha de Taipa (fortificação nível 2, alcance 2)."
+  },
+  {
+    "id": "navegacao",
+    "name": "Navegação",
+    "era": 2,
+    "branch": "infraestrutura",
+    "cost": 44,
+    "prerequisites": ["pesca_canoagem"],
+    "impulseId": "city_on_river_or_coast",
+    "impulseDescription": "Fundar ou possuir cidade costeira ou ribeirinha.",
+    "affinityBiomes": ["mata_atlantica", "amazonia", "pantanal"],
+    "unlocks": ["caravela", "trapiche", "porto"],
+    "effectDescription": "Libera Caravela, Trapiche e o distrito Porto."
+  },
+  {
+    "id": "cartografia",
+    "name": "Cartografia",
+    "era": 2,
+    "branch": "infraestrutura",
+    "cost": 42,
+    "prerequisites": ["trilhas"],
+    "impulseId": "explore_45_tiles",
+    "impulseDescription": "Explorar 45 hexágonos no mapa.",
+    "affinityBiomes": ["cerrado", "pampa"],
+    "unlocks": ["escola"],
+    "effectDescription": "Concede +1 de visão para todas as unidades e cidades e libera Escola."
+  },
+  {
+    "id": "mineracao",
+    "name": "Mineração",
+    "era": 3,
+    "branch": "economia",
+    "cost": 72,
+    "prerequisites": ["extrativismo"],
+    "impulseId": "own_hill_tile",
+    "impulseDescription": "Controlar uma colina ou serra com minério.",
+    "affinityBiomes": ["cerrado", "caatinga"],
+    "unlocks": ["mina", "garimpo", "mercado_municipal"],
+    "effectDescription": "Libera Mina, Garimpo e Mercado Municipal."
+  },
+  {
+    "id": "tropeirismo",
+    "name": "Tropeirismo",
+    "era": 3,
+    "branch": "economia",
+    "cost": 74,
+    "prerequisites": ["engenho_acucar"],
+    "impulseId": "establish_trade",
+    "impulseDescription": "Estabelecer uma rota comercial.",
+    "affinityBiomes": ["pampa", "cerrado", "pantanal"],
+    "unlocks": ["dragao", "barcaca", "alfandega"],
+    "effectDescription": "Libera Dragão (cavalaria), Barcaça comercial e Alfândega."
+  },
+  {
+    "id": "fortificacao_pedra",
+    "name": "Fortificação de Pedra",
+    "era": 3,
+    "branch": "militar",
+    "cost": 78,
+    "prerequisites": ["polvora"],
+    "impulseId": "build_wall_2",
+    "impulseDescription": "Construir Muralha de Taipa em uma cidade.",
+    "affinityBiomes": ["mata_atlantica", "caatinga"],
+    "unlocks": ["terco_ordenancas", "paco_armas"],
+    "effectDescription": "Libera Terço de Ordenanças e Paço de Armas (Forte de Pedra nv.3 no M3)."
+  },
+  {
+    "id": "artilharia",
+    "name": "Artilharia",
+    "era": 3,
+    "branch": "militar",
+    "cost": 80,
+    "prerequisites": ["metalurgia", "polvora"],
+    "impulseId": "lose_unit_to_wall",
+    "impulseDescription": "Perder uma unidade atacando cidade murada.",
+    "affinityBiomes": ["pampa", "mata_atlantica"],
+    "unlocks": ["bombarda"],
+    "effectDescription": "Libera a Bombarda para derrubar muralhas à distância."
+  },
+  {
+    "id": "estrada_real",
+    "name": "Estrada Real",
+    "era": 3,
+    "branch": "infraestrutura",
+    "cost": 72,
+    "prerequisites": ["cartografia"],
+    "impulseId": "found_third_city",
+    "impulseDescription": "Controlar ao menos 3 cidades.",
+    "affinityBiomes": ["cerrado", "mata_atlantica"],
+    "unlocks": ["estrada_real_via"],
+    "effectDescription": "Trabalhadores passam a construir Estradas Reais (movimento ainda mais rápido)."
+  },
+  {
+    "id": "casa_fundicao",
+    "name": "Casa de Fundição",
+    "era": 3,
+    "branch": "infraestrutura",
+    "cost": 76,
+    "prerequisites": ["mineracao"],
+    "impulseId": "accumulate_150_gold",
+    "impulseDescription": "Acumular 150 de ouro no tesouro.",
+    "affinityBiomes": ["cerrado"],
+    "unlocks": ["bonus_ouro_15"],
+    "effectDescription": "Aumenta em +15% todo o ouro produzido pelas suas cidades."
   }
 ]

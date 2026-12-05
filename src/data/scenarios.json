@@ -20,7 +20,7 @@
     "id": "m1_duelo",
     "name": "Duelo de Era 1 — Norte contra Sul",
     "kind": "padrao",
-    "description": "Partida completa entre Amazonas e Rio Grande do Sul na Era 1, com IA tática, diplomacia, salvamento e vitória por dominação ou pontuação.",
+    "description": "Partida rápida entre duas tribos na Era 1 com IA tática, diplomacia e salvamento.",
     "mapType": "duelo_m1",
     "mapWidth": 16,
     "mapHeight": 13,
@@ -31,6 +31,23 @@
     "aiTribeIds": ["rio_grande_do_sul"],
     "aiCount": 1,
     "seed": "pindorama-m1-duelo",
+    "victoryTypes": ["dominacao", "pontuacao"]
+  },
+  {
+    "id": "m2_mvp",
+    "name": "Partida MVP — 6 Biomas e 6 Estados",
+    "kind": "padrao",
+    "description": "Partida de 20 a 30 minutos com os 6 biomas brasileiros, 6 tribos (AM, PE, PI, MG, MS, RS), Eras 1 a 3, heróis, rotas comerciais, fortificações e povos livres.",
+    "mapType": "aleatorio",
+    "mapWidth": 22,
+    "mapHeight": 18,
+    "allowedBiomes": ["amazonia", "mata_atlantica", "cerrado", "caatinga", "pantanal", "pampa"],
+    "maxTurns": 60,
+    "maxEra": 3,
+    "playerTribeId": "amazonas",
+    "aiTribeIds": ["pernambuco", "piaui", "minas_gerais", "mato_grosso_do_sul", "rio_grande_do_sul"],
+    "aiCount": 5,
+    "seed": "pindorama-m2-mvp",
     "victoryTypes": ["dominacao", "pontuacao"]
   }
 ]

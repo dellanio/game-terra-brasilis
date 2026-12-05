@@ -1,12 +1,19 @@
 import { coordKey, hexDirectionIndex, hexDistance, hexInRadius, hexNeighbors, offsetToAxial } from './hex'
 import type { AxialCoord, HexKey } from './hex'
 import { nextInt, nextRandom } from './rng'
-import type { GameData, HexTile, ReliefType, RiverBasin, ScenarioDef } from './types'
+import type { FreePeopleState, FreePeopleType, GameData, HexTile, ReliefType, RiverBasin, ScenarioDef } from './types'
 
 export interface GeneratedMapResult {
   tiles: Record<HexKey, HexTile>
   starts: AxialCoord[]
+  freePeoples: Record<string, FreePeopleState>
   rngState: number
+}
+
+const FREE_PEOPLE_NAMES: Record<FreePeopleType, readonly string[]> = {
+  aldeia: ['Aldeia Tupinambá', 'Aldeia Guarani', 'Aldeia Yanomami', 'Aldeia Munduruku', 'Aldeia Xavante', 'Aldeia Cariri'],
+  quilombo: ['Quilombo dos Palmares', 'Quilombo Kalunga', 'Quilombo do Piolho', 'Quilombo do Ambrósio'],
+  missao: ['Missão São Miguel', 'Missão de Ibiapaba', 'Missão do Tapajós', 'Missão São Nicolau'],
 }
 
 function deterministicNoise(q: number, r: number, seedInt: number): number {
@@ -24,29 +31,32 @@ function pickBiomeByLatitude(
 ): string {
   const has = (id: string) => allowedBiomes.includes(id)
   if (allowedBiomes.length <= 3) {
-    // Distribuição limpa de 3 biomas (M0: Amazônia ao norte, Cerrado no centro, Pampa ao sul)
     if (normRow < 0.36 + (noise - 0.5) * 0.14 && has('amazonia')) return 'amazonia'
     if (normRow < 0.68 + (noise - 0.5) * 0.14 && has('cerrado')) return 'cerrado'
     if (has('pampa')) return 'pampa'
     return allowedBiomes[0] ?? 'cerrado'
   }
 
-  // Distribuição completa inspirada na latitude e longitude reais do Brasil
-  if (normRow < 0.34) {
-    if (normCol > 0.64 && has('caatinga')) return 'caatinga'
-    if (normCol > 0.80 && has('mata_atlantica')) return 'mata_atlantica'
+  // Distribuição dos 6 biomas inspirada na geografia do Brasil (com transição orgânica)
+  const jitter = (noise - 0.5) * 0.08
+  const r = normRow + jitter
+  const c = normCol + (noise - 0.5) * 0.06
+
+  if (r < 0.34) {
+    if (c > 0.78 && has('mata_atlantica')) return 'mata_atlantica'
+    if (c > 0.58 && has('caatinga')) return 'caatinga'
     if (has('amazonia')) return 'amazonia'
-  } else if (normRow < 0.58) {
-    if (normCol > 0.68 && noise > 0.25 && has('caatinga')) return 'caatinga'
-    if (normCol > 0.80 && has('mata_atlantica')) return 'mata_atlantica'
-    if (normCol < 0.34 && has('pantanal')) return 'pantanal'
+  } else if (r < 0.58) {
+    if (c > 0.76 && has('mata_atlantica')) return 'mata_atlantica'
+    if (c > 0.56 && has('caatinga')) return 'caatinga'
+    if (c < 0.34 && has('pantanal')) return 'pantanal'
     if (has('cerrado')) return 'cerrado'
-  } else if (normRow < 0.78) {
-    if (normCol < 0.36 && has('pantanal')) return 'pantanal'
-    if (normCol > 0.66 && has('mata_atlantica')) return 'mata_atlantica'
+  } else if (r < 0.78) {
+    if (c < 0.36 && has('pantanal')) return 'pantanal'
+    if (c > 0.66 && has('mata_atlantica')) return 'mata_atlantica'
     if (has('cerrado')) return 'cerrado'
   } else {
-    if (normCol > 0.72 && has('mata_atlantica')) return 'mata_atlantica'
+    if (c > 0.74 && has('mata_atlantica')) return 'mata_atlantica'
     if (has('pampa')) return 'pampa'
   }
   return allowedBiomes[Math.floor(noise * allowedBiomes.length) % allowedBiomes.length] ?? 'cerrado'
@@ -76,12 +86,11 @@ export function generateMap(
       const n1 = deterministicNoise(coord.q, coord.r, seedInt)
       const n2 = deterministicNoise(coord.q + 17, coord.r - 11, seedInt ^ 0x55aa)
 
-      // Margem costeira elegante (formato continental)
       const dx = (normCol - 0.5) * 2
       const dy = (normRow - 0.5) * 2
-      const distEdge = Math.hypot(dx * 0.95, dy * 0.95)
+      const distEdge = Math.hypot(dx * 0.92, dy * 0.92)
       const isBorderWater =
-        col === 0 || col === width - 1 || row === 0 || row === height - 1 || distEdge > 0.92 + (n1 - 0.5) * 0.16
+        col === 0 || col === width - 1 || row === 0 || row === height - 1 || distEdge > 0.95 + (n1 - 0.5) * 0.14
 
       if (isBorderWater) {
         tiles[coordKey(coord)] = {
@@ -107,10 +116,10 @@ export function generateMap(
       const biome = pickBiomeByLatitude(normRow, normCol, n1, allowedBiomes)
       let relief: ReliefType = 'plano'
       let elevation = 1
-      if (n2 > 0.84) {
+      if (n2 > 0.85) {
         relief = 'serra'
         elevation = 3
-      } else if (n2 > 0.64) {
+      } else if (n2 > 0.65) {
         relief = 'colina'
         elevation = 2
       }
@@ -137,7 +146,7 @@ export function generateMap(
     }
   }
 
-  // Rios navegáveis (1 a 2 cursos d'água atravessando o continente)
+  // Rios navegáveis (1 a 3 grandes bacias cortando o continente)
   const riverCount = width >= 20 ? 3 : 1
   for (let rIdx = 0; rIdx < riverCount; rIdx += 1) {
     const startRow = Math.max(1, Math.min(height - 2, Math.floor(((rIdx + 1) / (riverCount + 1)) * height)))
@@ -180,7 +189,7 @@ export function generateMap(
     const tile = tiles[coordKey(coord)]!
     const roll = nextRandom(rng)
     rng = roll.nextState
-    if (roll.value > 0.24) continue
+    if (roll.value > 0.25) continue
     const matching = data.resourceList.filter(res => {
       if (!res.biomes.includes(tile.biome)) return false
       if (res.relief && !res.relief.includes(tile.relief)) return false
@@ -203,7 +212,7 @@ export function generateMap(
     if (!nearLand) continue
     const roll = nextRandom(rng)
     rng = roll.nextState
-    if (roll.value < 0.14 && data.resources.peixe) {
+    if (roll.value < 0.16 && data.resources.peixe) {
       tile.resource = 'peixe'
     }
   }
@@ -224,8 +233,7 @@ export function generateMap(
   const minDist = Math.max(4, Math.floor(Math.min(width, height) / Math.max(2, Math.ceil(Math.sqrt(playerCount)))))
 
   if (pool.length > 0) {
-    // Primeiro jogador próximo ao topo/norte (ou aleatório determinístico)
-    const firstIdx = nextInt(rng, 0, Math.max(0, Math.floor(pool.length * 0.25)))
+    const firstIdx = nextInt(rng, 0, Math.max(0, Math.floor(pool.length * 0.22)))
     rng = firstIdx.nextState
     starts.push(pool[firstIdx.value]!)
 
@@ -249,7 +257,6 @@ export function generateMap(
     }
   }
 
-  // Garante que casas iniciais sejam planas ou colinas fáceis e com recurso básico próximo
   for (const s of starts) {
     const st = tiles[coordKey(s)]
     if (st) {
@@ -264,5 +271,40 @@ export function generateMap(
     }
   }
 
-  return { tiles, starts, rngState: rng }
+  // Povos Livres (Aldeias Indígenas, Quilombos e Missões) em mapas M2+
+  const freePeoples: Record<string, FreePeopleState> = {}
+  const targetFpCount = scenario.maxEra >= 2 || width >= 18 ? Math.min(6, Math.max(3, Math.floor(playerCount * 0.85))) : 0
+  const fpTypes: FreePeopleType[] = ['aldeia', 'quilombo', 'missao']
+  const usedFpCoords: AxialCoord[] = []
+
+  for (let i = 0; i < targetFpCount; i += 1) {
+    const fpType = fpTypes[i % fpTypes.length]!
+    const candidates = landCoords.filter(c => {
+      const t = tiles[coordKey(c)]!
+      if (t.relief === 'serra') return false
+      if (starts.some(s => hexDistance(s, c) < 3)) return false
+      if (usedFpCoords.some(u => hexDistance(u, c) < 4)) return false
+      return true
+    })
+    if (candidates.length === 0) break
+    const pick = nextInt(rng, 0, candidates.length - 1)
+    rng = pick.nextState
+    const coord = candidates[pick.value]!
+    usedFpCoords.push(coord)
+    const names = FREE_PEOPLE_NAMES[fpType]
+    const id = `fp_${i + 1}`
+    freePeoples[id] = {
+      id,
+      name: names[i % names.length] ?? `Povo Livre ${i + 1}`,
+      type: fpType,
+      coord: { q: coord.q, r: coord.r },
+      hp: 80,
+      maxHp: 80,
+      relations: {},
+      allyId: null,
+      defeated: false,
+    }
+  }
+
+  return { tiles, starts, freePeoples, rngState: rng }
 }

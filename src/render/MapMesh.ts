@@ -215,6 +215,32 @@ export class MapMesh {
         this.resourceGroup.add(marker)
       }
 
+      // Indicador visual de melhoria de terreno construída por Trabalhador
+      if (tile.improvement && fog > 0) {
+        const impColorMap: Record<string, string> = {
+          roca: '#8ab846',
+          fazenda: '#d4b44a',
+          curral: '#9e6b3b',
+          engenho: '#d97b29',
+          mina: '#6b6f78',
+          garimpo: '#f2c12e',
+          seringal: '#397349',
+          serraria: '#7d4d25',
+          salina: '#e6ecee',
+          poco_petroleo: '#2a2a30',
+          forte_isolado: '#7c786e',
+        }
+        const impColor = impColorMap[tile.improvement] ?? '#a67c52'
+        const impMesh = new THREE.Mesh(
+          tile.improvement === 'mina' || tile.improvement === 'garimpo'
+            ? new THREE.ConeGeometry(0.18, 0.22, 5)
+            : new THREE.BoxGeometry(0.28, 0.12, 0.22),
+          new THREE.MeshStandardMaterial({ color: impColor, roughness: 0.8, flatShading: true }),
+        )
+        impMesh.position.set(x - 0.3, h + 0.08, z + 0.26)
+        this.resourceGroup.add(impMesh)
+      }
+
       // Estrada / Ferrovia
       if (tile.road > 0 && fog > 0) {
         const roadColor = tile.road === 3 ? '#3b3b42' : tile.road === 2 ? '#c2b08d' : '#a88959'

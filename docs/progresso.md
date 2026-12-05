@@ -37,5 +37,22 @@ A partida mínima completa de Era 1 com 2 tribos (`Amazonas` e `Rio Grande do Su
 | Smoke E2E (1366×768 e 390×844) | OK, 0 erros | 0 erros |
 | `docs/respostas.md` | Verificado — nenhuma pergunta aberta | Checar por marco |
 
-### Próximo passo (Marco M2 — MVP)
-Expandir o jogo para os 6 biomas brasileiros completos (Amazônia, Caatinga, Cerrado, Mata Atlântica, Pantanal e Pampa) com relevo, rios navegáveis e recursos, ativar as 6 tribos do MVP (`AM`, `PE`, `PI`, `MG`, `MS`, `RS`) com unidades únicas e heróis jogáveis, ampliar a árvore tecnológica para Eras 1–3, ativar fortificações níveis 1–2, rotas comerciais terrestres/fluviais, melhorias de terreno completas e povos livres (aldeias indígenas, quilombos e missões).
+---
+
+## Marco M2 — MVP (`m2`) — Concluído
+
+O jogo foi expandido para o MVP jogável completo de 20–30 minutos (`m2_mvp`, 60 turnos): todos os 6 biomas brasileiros ativos (`Amazônia`, `Mata Atlântica`, `Cerrado`, `Caatinga`, `Pantanal` e `Pampa`) com variação sazonal (seca/chuva na Caatinga e alagamento no Pantanal), relevo, rios navegáveis e catálogo completo de recursos básicos, de luxo e estratégicos; as 6 tribos do MVP (`AM`, `PE`, `PI`, `MG`, `MS` e `RS`), cada uma com bônus passivo próprio, unidade única, construção única e herói jogável (`Ajuricaba`, `Frei Caneca`, `Mandu Ladino`, `Tiradentes`, `Antônio João Ribeiro` e `Bento Gonçalves`) com progressão de nível 1–5, habilidade ativa no nível 3 e retorno à capital em 8 turnos; árvore tecnológica das Eras 1 a 3 (18 tecnologias com impulsos de -40% e afinidade de bioma); fortificações níveis 1 e 2 (`Paliçada` e `Muralha de Taipa` com bombardeio de alcance 2); rotas comerciais terrestres e fluviais/marítimas (`Tropa de Mulas` e `Barcaça`) com bloqueio em guerra; melhorias de terreno completas (`roça`, `fazenda`, `curral`, `engenho`, `mina`, `garimpo`, `seringal`, `serraria`, `salina`) renderizadas no mapa 3D; e Povos Livres (`Aldeias Indígenas`, `Quilombos` e `Missões`) com comércio, aliança (visão raio 3, ciência ou guarnição) e combate.
+
+| Métrica (M2) | Valor medido | Meta |
+| --- | --- | --- |
+| Testes unitários (`core-m0` + `core-m1` + `core-m2`) | 15/15 passaram (2,76 s) | 100% |
+| Partida completa MVP 6 tribos / 6 IAs até vitória | Concluída em 2,06 s (`phase: ended`) | Obrigatório |
+| Build de produção (`tsc` + `vite`) | 311 ms, 0 erros | 0 erros |
+| Pacote gzip (JS / Fontes / Total) | 0,18 MB / 1,00 MB / 1,18 MB | < 10 MB |
+| Primeira tela jogável (desktop, 6 tribos / 6 biomas) | 1.089 ms | < 5.000 ms |
+| FPS desktop (Playwright) | ~130 fps | ≥ 60 fps |
+| Smoke E2E (1366×768 e 390×844) | OK, 0 erros | 0 erros |
+| `docs/respostas.md` | Verificado — nenhuma pergunta aberta | Checar por marco |
+
+### Próximo passo (Marco M3 — Sistemas completos do jogo base)
+Ampliar para todas as 6 Eras (36 tecnologias com impulsos e afinidade de bioma), distritos com adjacência no mapa (`Centro`, `Engenho`, `Porto`, `Quartel`, `Oficina`, `Liceu`), fortificações níveis 3 e 4 (`Forte de Pedra` e `Fortaleza Abaluartada`) e fortes isolados, ciclos econômicos com aviso antecipado de 5 turnos, monopólios e bloqueio de rotas, suprimento militar, cerco completo, vassalagem de cidades conquistadas, diplomacia completa da seção 6, fenômenos naturais anunciados, maravilhas nacionais, Vitória por Hegemonia Econômica e modo Épico de 150 turnos.
