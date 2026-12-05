@@ -266,10 +266,13 @@ export interface ScenarioObjective {
     | 'survive_turns'
     | 'accumulate_gold'
     | 'build_improvement'
+    | 'build_building'
+    | 'build_district'
     | 'build_wonder'
     | 'connect_trade'
     | 'research_tech'
     | 'preserve_forest'
+    | 'win_battles'
   readonly targetCount: number
   readonly targetId?: string
 }
@@ -304,6 +307,15 @@ export interface ScenarioDef {
   readonly allowedBiomes?: readonly string[]
   readonly maxTurns: number
   readonly maxEra: EraNumber
+  readonly startingEra?: EraNumber
+  readonly startingGold?: number
+  readonly startingTechs?: readonly string[]
+  readonly startingExtraUnits?: readonly string[]
+  readonly startingHero?: boolean
+  readonly startingFortLevel?: 0 | 1 | 2 | 3 | 4
+  readonly startAtWar?: boolean
+  readonly capitalNameOverride?: string
+  readonly systemTaught?: string
   readonly playerTribeId?: string
   readonly playerChoices?: readonly string[]
   readonly aiTribeIds?: readonly string[]

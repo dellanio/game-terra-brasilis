@@ -1,0 +1,1119 @@
+[
+  {
+    "id": "camp_01_pindorama",
+    "name": "Cap. 1 — Pindorama",
+    "kind": "campanha",
+    "chapterNumber": 1,
+    "period": "Antes de 1500",
+    "systemTaught": "Explorar, fundar aldeias, biomas, povos livres e encantados (Tutorial guiado)",
+    "description": "Antes das caravelas, Ajuricaba guia seu povo pela Amazônia. Aprenda a explorar, fundar aldeias, firmar alianças com Povos Livres e respeitar os Encantados — até que velas surjam no horizonte.",
+    "openingCordel": [
+      "Antes das velas cruzarem o mar,",
+      "Pindorama pulsava em verde esplendor,",
+      "Ajuricaba chamava seu povo a remar,",
+      "Sob o canto da mata e do rio protetor."
+    ],
+    "historicalSheet": {
+      "date": "Antes de 1500",
+      "figures": ["Ajuricaba (guia narrativo)", "Povos originários Tupi, Macro-Jê, Arawak e Karib"],
+      "whatHappened": "Antes da chegada portuguesa em 1500, o território hoje chamado Brasil abrigava milhões de pessoas organizadas em centenas de povos indígenas com línguas, redes fluviais, manejo agroflorestal da Amazônia e saberes próprios. Ajuricaba, chefe Manaó do início do século XVIII, atua aqui como guia narrativo da ancestralidade amazônica."
+    },
+    "whatIfVariantId": "whatif_01_pindorama",
+    "mapType": "campanha",
+    "mapWidth": 18,
+    "mapHeight": 15,
+    "allowedBiomes": ["amazonia", "cerrado", "mata_atlantica"],
+    "maxTurns": 45,
+    "maxEra": 2,
+    "startingEra": 1,
+    "startingGold": 120,
+    "startingTechs": ["roca_mandioca", "pesca_canoagem"],
+    "startingExtraUnits": ["colono", "colono", "batedor"],
+    "startingHero": true,
+    "playerTribeId": "amazonas",
+    "aiTribeIds": ["para"],
+    "aiCount": 1,
+    "seed": "campanha-cap-01-pindorama",
+    "tutorialSteps": [
+      "1. Clique no seu Batedor ou Guerreiro e mova-o para um hexágono iluminado para revelar a mata.",
+      "2. Clique no botão de Tecnologia no topo e escolha sua primeira pesquisa.",
+      "3. Selecione um Colono e clique em Fundar Cidade a pelo menos 3 hexágonos da capital.",
+      "4. Aproxime-se de uma Aldeia ou Povo Livre (ícone de tenda) e escolha Aliar.",
+      "5. Encontre um Encantado no mapa e clique em Firmar Pacto para proteger a floresta."
+    ],
+    "objectives": [
+      {
+        "id": "c1_primary",
+        "description": "Fundar aldeias até controlar 3 cidades na floresta",
+        "primary": true,
+        "kind": "found_cities",
+        "targetCount": 3
+      },
+      {
+        "id": "c1_star2",
+        "description": "Aliar-se a 2 Povos Livres da região",
+        "primary": false,
+        "kind": "ally_free_people",
+        "targetCount": 2
+      },
+      {
+        "id": "c1_star3",
+        "description": "Firmar pacto com 1 Encantado da mata",
+        "primary": false,
+        "kind": "pact_enchanted",
+        "targetCount": 1
+      }
+    ],
+    "datedEvents": [
+      {
+        "turn": 4,
+        "id": "c1_evt_ajuricaba",
+        "title": "Conselho das Águas",
+        "description": "Batedores Manaó trazem mapas das aldeias vizinhas e provisões (+35 ouro).",
+        "effect": "gold_delta",
+        "value": 35
+      },
+      {
+        "turn": 12,
+        "id": "c1_evt_velas",
+        "title": "Velas no Horizonte (1500)",
+        "description": "Mensageiros do litoral anunciam grandes embarcações de pano branco no mar. Um novo tempo se aproxima de Pindorama.",
+        "effect": "message_only"
+      }
+    ],
+    "victoryTypes": ["cenario", "pontuacao"]
+  },
+  {
+    "id": "camp_02_guanabara",
+    "name": "Cap. 2 — A Guanabara",
+    "kind": "campanha",
+    "chapterNumber": 2,
+    "period": "1555–1567",
+    "systemTaught": "Combate tático, unidades navais e cerco simples",
+    "description": "Na Baía de Guanabara, Arariboia lidera os Temiminó em combate terrestre e naval para expulsar os invasores da baía e consolidar São Sebastião do Rio de Janeiro.",
+    "openingCordel": [
+      "Na baía de águas fundas e cerco cerrado,",
+      "Canhões estrangeiros miravam o rochedo,",
+      "Arariboia atravessou o mar agitado,",
+      "E cravou sua lança vencendo o medo."
+    ],
+    "historicalSheet": {
+      "date": "1555–1567",
+      "figures": ["Arariboia", "Estácio de Sá", "Cunhambebe", "Nicolas Durand de Villegagnon"],
+      "whatHappened": "Entre 1555 e 1567, franceses aliados aos Tupinambá estabeleceram a França Antártica na Baía de Guanabara. A expedição luso-indígena de Estácio de Sá, decisivamente apoiada por Arariboia e pelos guerreiros Temiminó, fundou o Rio de Janeiro em 1565 e expulsou os franceses em 1567."
+    },
+    "whatIfVariantId": "whatif_02_guanabara",
+    "mapType": "campanha",
+    "mapWidth": 18,
+    "mapHeight": 15,
+    "allowedBiomes": ["mata_atlantica", "cerrado"],
+    "maxTurns": 45,
+    "maxEra": 2,
+    "startingEra": 2,
+    "startingGold": 110,
+    "startingTechs": ["roca_mandioca", "pesca_canoagem", "arco_borduna", "palicada_tech", "navegacao"],
+    "startingExtraUnits": ["canoa", "lanceiro", "arqueiro", "colono"],
+    "startingHero": true,
+    "startAtWar": true,
+    "playerTribeId": "rio_de_janeiro",
+    "aiTribeIds": ["espirito_santo"],
+    "aiCount": 1,
+    "seed": "campanha-cap-02-guanabara",
+    "objectives": [
+      {
+        "id": "c2_primary",
+        "description": "Expulsar os invasores capturando 1 cidade adversária na baía",
+        "primary": true,
+        "kind": "capture_city",
+        "targetCount": 1
+      },
+      {
+        "id": "c2_star2",
+        "description": "Fundar uma nova praça costeira (controlar 2 cidades)",
+        "primary": false,
+        "kind": "found_cities",
+        "targetCount": 2
+      },
+      {
+        "id": "c2_star3",
+        "description": "Vencer 3 combates na campanha da Guanabara",
+        "primary": false,
+        "kind": "win_battles",
+        "targetCount": 3
+      }
+    ],
+    "datedEvents": [
+      {
+        "turn": 5,
+        "id": "c2_evt_reforco",
+        "title": "1565 — Desembarque no Morro Cara de Cão",
+        "description": "Chegam suprimentos marítimos para a fundação da cidade (+45 ouro).",
+        "effect": "gold_delta",
+        "value": 45
+      },
+      {
+        "turn": 11,
+        "id": "c2_evt_urucumirim",
+        "title": "1567 — Ofensiva de Uruçumirim",
+        "description": "As canoas de guerra cerram o bloqueio contra o reduto na baía (+2 estabilidade).",
+        "effect": "stability_delta",
+        "value": 2
+      }
+    ],
+    "victoryTypes": ["cenario", "dominacao", "pontuacao"]
+  },
+  {
+    "id": "camp_03_acucar_fogo",
+    "name": "Cap. 3 — Açúcar e Fogo",
+    "kind": "campanha",
+    "chapterNumber": 3,
+    "period": "1630–1654",
+    "systemTaught": "Economia de luxo, rotas de comércio e alianças",
+    "description": "Sob ocupação holandesa no litoral nordestino, Pernambuco articula engenhos, rotas comerciais e a resistência dos Guararapes junto a aliados locais.",
+    "openingCordel": [
+      "Fumaça de engenho subia no arrebol,",
+      "Enquanto a batalha rugia no chão,",
+      "Nos montes dos Guararapes, sob forte sol,",
+      "Uniu-se a resistência do sertão ao torrão."
+    ],
+    "historicalSheet": {
+      "date": "1630–1654",
+      "figures": ["André Vidal de Negreiros", "Filipe Camarão", "Henrique Dias", "Maurício de Nassau"],
+      "whatHappened": "A Companhia das Índias Ocidentais ocupou Pernambuco em 1630 visando o comércio açucareiro. Após o governo de Maurício de Nassau, a Insurreição Pernambucana uniu senhores de engenho, tropas indígenas de Filipe Camarão e o terço de homens negros de Henrique Dias nas batalhas dos Guararapes (1648 e 1649), culminando na capitulação holandesa em 1654."
+    },
+    "whatIfVariantId": "whatif_03_acucar_fogo",
+    "mapType": "campanha",
+    "mapWidth": 18,
+    "mapHeight": 15,
+    "allowedBiomes": ["mata_atlantica", "caatinga"],
+    "maxTurns": 45,
+    "maxEra": 3,
+    "startingEra": 2,
+    "startingGold": 115,
+    "startingTechs": ["roca_mandioca", "pesca_canoagem", "arco_borduna", "palicada_tech", "engenho_acucar", "polvora"],
+    "startingExtraUnits": ["trabalhador", "tropa_mulas", "lanceiro", "besteiro"],
+    "startingHero": true,
+    "startAtWar": true,
+    "playerTribeId": "pernambuco",
+    "aiTribeIds": ["paraiba", "bahia"],
+    "aiCount": 2,
+    "seed": "campanha-cap-03-acucar",
+    "objectives": [
+      {
+        "id": "c3_primary",
+        "description": "Vencer 3 combates decisivos pela resistência pernambucana",
+        "primary": true,
+        "kind": "win_battles",
+        "targetCount": 3
+      },
+      {
+        "id": "c3_star2",
+        "description": "Construir 2 engenhos de açúcar em território próprio",
+        "primary": false,
+        "kind": "build_improvement",
+        "targetCount": 2,
+        "targetId": "engenho"
+      },
+      {
+        "id": "c3_star3",
+        "description": "Manter 1 rota comercial ativa escoando produção",
+        "primary": false,
+        "kind": "connect_trade",
+        "targetCount": 1
+      }
+    ],
+    "datedEvents": [
+      {
+        "turn": 6,
+        "id": "c3_evt_guararapes1",
+        "title": "1648 — Primeira Batalha dos Guararapes",
+        "description": "As forças de Vidal de Negreiros, Camarão e Henrique Dias elevam o moral da tropa (+40 ouro e +2 estabilidade).",
+        "effect": "gold_delta",
+        "value": 40
+      },
+      {
+        "turn": 14,
+        "id": "c3_evt_guararapes2",
+        "title": "1649 — Segunda Batalha dos Guararapes",
+        "description": "A vitória nos montes consolida o cerco a Recife (+3 estabilidade).",
+        "effect": "stability_delta",
+        "value": 3
+      }
+    ],
+    "victoryTypes": ["cenario", "dominacao", "pontuacao"]
+  },
+  {
+    "id": "camp_04_palmares",
+    "name": "Cap. 4 — Palmares",
+    "kind": "campanha",
+    "chapterNumber": 4,
+    "period": "1597–1695",
+    "systemTaught": "Defesa em relevo, fortificações e resistência prolongada",
+    "description": "Na Serra da Barriga, Zumbi lidera o Quilombo dos Palmares contra expedições coloniais sucessivas. Use o relevo, fortificações e emboscadas para resistir por 30 turnos.",
+    "openingCordel": [
+      "No alto da Serra da Barriga ergueu-se um lar,",
+      "Terra de liberdade que ninguém calava,",
+      "Zumbi vigiava as trilhas ao luar,",
+      "Defendendo cada mocambo que florescia e lutava."
+    ],
+    "historicalSheet": {
+      "date": "1597–1695",
+      "figures": ["Zumbi dos Palmares", "Ganga Zumba", "Dandara"],
+      "whatHappened": "O Quilombo dos Palmares resistiu por quase um século na Serra da Barriga (atual Alagoas), reunindo milhares de pessoas que fugiam da escravidão colonial em mocambos autônomos com agricultura, metalurgia e defesa organizada. Após décadas repelindo dezenas de expedições, o mocambo do Macaco foi destruído em 1694 e Zumbi morto em 20 de novembro de 1695, data hoje celebrada como Dia da Consciência Negra."
+    },
+    "whatIfVariantId": "whatif_04_palmares",
+    "mapType": "campanha",
+    "mapWidth": 18,
+    "mapHeight": 15,
+    "allowedBiomes": ["mata_atlantica", "caatinga"],
+    "maxTurns": 35,
+    "maxEra": 3,
+    "startingEra": 2,
+    "startingGold": 110,
+    "startingTechs": ["roca_mandioca", "pesca_canoagem", "arco_borduna", "palicada_tech", "metalurgia", "fortificacao_pedra"],
+    "startingExtraUnits": ["lanceiro", "arqueiro", "trabalhador"],
+    "startingHero": true,
+    "startingFortLevel": 1,
+    "startAtWar": true,
+    "capitalNameOverride": "Macaco (Palmares)",
+    "playerTribeId": "alagoas",
+    "aiTribeIds": ["pernambuco", "sao_paulo"],
+    "aiCount": 2,
+    "seed": "campanha-cap-04-palmares",
+    "objectives": [
+      {
+        "id": "c4_primary",
+        "description": "Resistir na Serra da Barriga até o turno 30 sem perder a capital",
+        "primary": true,
+        "kind": "survive_turns",
+        "targetCount": 30
+      },
+      {
+        "id": "c4_star2",
+        "description": "Construir Muralha de Taipa para reforçar os mocambos",
+        "primary": false,
+        "kind": "build_building",
+        "targetCount": 1,
+        "targetId": "muralha_taipa"
+      },
+      {
+        "id": "c4_star3",
+        "description": "Repelir 4 forças adversárias em combate",
+        "primary": false,
+        "kind": "win_battles",
+        "targetCount": 4
+      }
+    ],
+    "datedEvents": [
+      {
+        "turn": 8,
+        "id": "c4_evt_exp1",
+        "title": "1677 — Expedição Colonial à Serra",
+        "description": "Colunas armadas avançam pelas matas próximas a Palmares.",
+        "effect": "spawn_raiders"
+      },
+      {
+        "turn": 18,
+        "id": "c4_evt_exp2",
+        "title": "1692 — Nova Investida Bandeirante",
+        "description": "Novos acampamentos hostis cercam as passagens da serra.",
+        "effect": "spawn_raiders"
+      },
+      {
+        "turn": 25,
+        "id": "c4_evt_resistencia",
+        "title": "1694 — Resistência da Serra da Barriga",
+        "description": "Os defensores fortalecem as paliçadas e mantêm viva a chama de Palmares (+3 estabilidade).",
+        "effect": "stability_delta",
+        "value": 3
+      }
+    ],
+    "victoryTypes": ["cenario", "dominacao", "pontuacao"]
+  },
+  {
+    "id": "camp_05_ouro_gerais",
+    "name": "Cap. 5 — Ouro das Gerais",
+    "kind": "campanha",
+    "chapterNumber": 5,
+    "period": "1693–1789",
+    "systemTaught": "Mineração, estradas, rotas comerciais e gestão de estabilidade",
+    "description": "Das serras de Vila Rica aos portos do Atlântico, Minas Gerais descobre jazidas de ouro enquanto lida com o peso do Quinto e os ideais da Inconfidência.",
+    "openingCordel": [
+      "Nos ribeirões de pedra brilhou o metal,",
+      "De Vila Rica ao mar rasgou-se a estrada,",
+      "Mas veio o quinto da Coroa real,",
+      "E Tiradentes sonhou terra libertada."
+    ],
+    "historicalSheet": {
+      "date": "1693–1789",
+      "figures": ["Tiradentes", "Tomás Antônio Gonzaga", "Cláudio Manuel da Costa", "Bárbara Heliodora"],
+      "whatHappened": "A descoberta de ouro em Minas Gerais no fim do século XVII transformou o interior do Brasil, originando cidades barrocas e a Estrada Real. Diante da queda da produção e da ameaça da Derrama (cobrança forçada de impostos atrasados), intelectuais, militares e mineradores organizaram a Inconfidência Mineira em 1789; o movimento foi delatado e Tiradentes executado em 1792, tornando-se símbolo republicano."
+    },
+    "whatIfVariantId": "whatif_05_ouro_gerais",
+    "mapType": "campanha",
+    "mapWidth": 20,
+    "mapHeight": 16,
+    "allowedBiomes": ["cerrado", "mata_atlantica"],
+    "maxTurns": 45,
+    "maxEra": 4,
+    "startingEra": 3,
+    "startingGold": 90,
+    "startingTechs": [
+      "roca_mandioca", "pesca_canoagem", "arco_borduna", "palicada_tech",
+      "engenho_acucar", "metalurgia", "polvora", "cartografia",
+      "mineracao", "tropeirismo", "estrada_real"
+    ],
+    "startingExtraUnits": ["trabalhador", "trabalhador", "tropa_mulas"],
+    "startingHero": true,
+    "playerTribeId": "minas_gerais",
+    "aiTribeIds": ["rio_de_janeiro", "sao_paulo"],
+    "aiCount": 2,
+    "seed": "campanha-cap-05-ouro",
+    "objectives": [
+      {
+        "id": "c5_primary",
+        "description": "Acumular 250 de ouro com a economia das Gerais",
+        "primary": true,
+        "kind": "accumulate_gold",
+        "targetCount": 250
+      },
+      {
+        "id": "c5_star2",
+        "description": "Abrir 2 minas ou garimpos nas serras",
+        "primary": false,
+        "kind": "build_improvement",
+        "targetCount": 2,
+        "targetId": "mina"
+      },
+      {
+        "id": "c5_star3",
+        "description": "Ligar o interior ao litoral com 1 rota comercial",
+        "primary": false,
+        "kind": "connect_trade",
+        "targetCount": 1
+      }
+    ],
+    "datedEvents": [
+      {
+        "turn": 8,
+        "id": "c5_evt_quinto",
+        "title": "1750 — Cobrança do Quinto Real",
+        "description": "A Casa de Fundição recolhe o tributo da Coroa (-35 ouro), gerando tensão nas vilas.",
+        "effect": "gold_delta",
+        "value": -35
+      },
+      {
+        "turn": 16,
+        "id": "c5_evt_derrama",
+        "title": "1789 — Ameaça da Derrama e Inconfidência",
+        "description": "A ameaça de cobrança forçada abala a estabilidade (-2 estabilidade), despertando debates por autonomia.",
+        "effect": "stability_delta",
+        "value": -2
+      }
+    ],
+    "victoryTypes": ["cenario", "economica", "pontuacao"]
+  },
+  {
+    "id": "camp_06_independencia",
+    "name": "Cap. 6 — Independência",
+    "kind": "campanha",
+    "chapterNumber": 6,
+    "period": "1808–1823",
+    "systemTaught": "Cerco completo, artilharia e liderança de herói em campo",
+    "description": "Da chegada da corte portuguesa em 1808 às lutas no Recôncavo, Maria Quitéria lidera a campanha baiana até a libertação de Salvador no 2 de Julho de 1823.",
+    "openingCordel": [
+      "Chegou a corte fugindo de além-mar,",
+      "Os portos se abriram num novo destino,",
+      "Na Bahia Quitéria marchou sem recuar,",
+      "E o 2 de Julho cantou o nosso hino."
+    ],
+    "historicalSheet": {
+      "date": "1808–1823",
+      "figures": ["Maria Quitéria", "Joana Angélica", "General Labatut", "Dom Pedro I"],
+      "whatHappened": "A transferência da família real portuguesa em 1808 abriu os portos e acelerou a autonomia brasileira. Após o 7 de Setembro de 1822, tropas fiéis às Cortes de Lisboa ainda ocupavam Salvador, o Maranhão e o Pará. A Guerra da Independência na Bahia, com destaque para voluntários populares e heroínas como Maria Quitéria, encerrou-se com a entrada vitoriosa em Salvador em 2 de julho de 1823."
+    },
+    "whatIfVariantId": "whatif_06_independencia",
+    "mapType": "campanha",
+    "mapWidth": 20,
+    "mapHeight": 16,
+    "allowedBiomes": ["mata_atlantica", "caatinga"],
+    "maxTurns": 45,
+    "maxEra": 4,
+    "startingEra": 4,
+    "startingGold": 140,
+    "startingTechs": [
+      "roca_mandioca", "pesca_canoagem", "arco_borduna", "palicada_tech",
+      "engenho_acucar", "metalurgia", "polvora", "navegacao",
+      "mineracao", "tropeirismo", "fortificacao_pedra", "artilharia",
+      "exercito_regular", "imprensa"
+    ],
+    "startingExtraUnits": ["fuzileiro", "fuzileiro", "canhao_campanha", "colono"],
+    "startingHero": true,
+    "startAtWar": true,
+    "playerTribeId": "bahia",
+    "aiTribeIds": ["sergipe"],
+    "aiCount": 1,
+    "seed": "campanha-cap-06-independencia",
+    "objectives": [
+      {
+        "id": "c6_primary",
+        "description": "Tomar a praça adversária consolidando o 2 de Julho (capturar 1 cidade)",
+        "primary": true,
+        "kind": "capture_city",
+        "targetCount": 1
+      },
+      {
+        "id": "c6_star2",
+        "description": "Vencer 4 combates no Recôncavo",
+        "primary": false,
+        "kind": "win_battles",
+        "targetCount": 4
+      },
+      {
+        "id": "c6_star3",
+        "description": "Expandir a província controlando 2 cidades",
+        "primary": false,
+        "kind": "found_cities",
+        "targetCount": 2
+      }
+    ],
+    "datedEvents": [
+      {
+        "turn": 3,
+        "id": "c6_evt_corte",
+        "title": "1808 — Chegada da Corte e Abertura dos Portos",
+        "description": "O comércio externo aquece os cofres baianos (+55 ouro).",
+        "effect": "gold_delta",
+        "value": 55
+      },
+      {
+        "turn": 10,
+        "id": "c6_evt_7set",
+        "title": "1822 — Proclamação da Independência",
+        "description": "A notícia do Ipiranga mobiliza batalhões voluntários em toda a província (+3 estabilidade).",
+        "effect": "stability_delta",
+        "value": 3
+      }
+    ],
+    "victoryTypes": ["cenario", "dominacao", "pontuacao"]
+  },
+  {
+    "id": "camp_07_provincias_revolta",
+    "name": "Cap. 7 — Províncias em Revolta",
+    "kind": "campanha",
+    "chapterNumber": 7,
+    "period": "1835–1845",
+    "systemTaught": "Diplomacia, suprimento militar e rivalidades regionais",
+    "description": "Escolha sua província no período regencial: Pará (Cabanagem), Rio Grande do Sul (Farroupilha) ou Maranhão (Balaiada). Sustente a autonomia provincial por 20 turnos contra a pressão imperial.",
+    "openingCordel": [
+      "Do Grão-Pará aos pampas do sul,",
+      "Passando pelo sertão do Maranhão,",
+      "As províncias ergueram seu céu azul,",
+      "Pedindo voz, respeito e autonomia no chão."
+    ],
+    "historicalSheet": {
+      "date": "1835–1845",
+      "figures": ["Eduardo Angelim (Cabanagem)", "Bento Gonçalves (Farroupilha)", "Raimundo Gomes e Cosme Bento (Balaiada)"],
+      "whatHappened": "Durante o Período Regencial, crises econômicas e centralização política detonaram grandes revoltas provinciais: a Cabanagem no Pará (1835–1840), de forte participação popular e indígena; a Guerra dos Farrapos no Rio Grande do Sul (1835–1845), encerrada pelo Tratado de Ponche Verde; e a Balaiada no Maranhão (1838–1841). Todas marcaram profundamente a formação federalista brasileira."
+    },
+    "whatIfVariantId": "whatif_07_provincias",
+    "mapType": "campanha",
+    "mapWidth": 20,
+    "mapHeight": 16,
+    "allowedBiomes": ["pampa", "amazonia", "cerrado", "caatinga"],
+    "maxTurns": 35,
+    "maxEra": 4,
+    "startingEra": 4,
+    "startingGold": 130,
+    "startingTechs": [
+      "roca_mandioca", "pesca_canoagem", "arco_borduna", "palicada_tech",
+      "engenho_acucar", "metalurgia", "polvora", "cartografia",
+      "mineracao", "tropeirismo", "fortificacao_pedra", "artilharia",
+      "exercito_regular", "imprensa"
+    ],
+    "startingExtraUnits": ["fuzileiro", "lanceiro_cavalo", "canhao_campanha"],
+    "startingHero": true,
+    "startAtWar": true,
+    "playerTribeId": "rio_grande_do_sul",
+    "playerChoices": ["para", "rio_grande_do_sul", "maranhao"],
+    "aiTribeIds": ["rio_de_janeiro", "santa_catarina"],
+    "aiCount": 2,
+    "seed": "campanha-cap-07-revoltas",
+    "objectives": [
+      {
+        "id": "c7_primary",
+        "description": "Sustentar a província por 20 turnos contra a pressão imperial",
+        "primary": true,
+        "kind": "survive_turns",
+        "targetCount": 20
+      },
+      {
+        "id": "c7_star2",
+        "description": "Vencer 3 batalhas contra as forças adversárias",
+        "primary": false,
+        "kind": "win_battles",
+        "targetCount": 3
+      },
+      {
+        "id": "c7_star3",
+        "description": "Aliar-se a 1 Povo Livre da província",
+        "primary": false,
+        "kind": "ally_free_people",
+        "targetCount": 1
+      }
+    ],
+    "datedEvents": [
+      {
+        "turn": 5,
+        "id": "c7_evt_bloqueio",
+        "title": "1837 — Bloqueio Comercial Imperial",
+        "description": "A cobrança aduaneira aperta os cofres provinciais (-25 ouro).",
+        "effect": "gold_delta",
+        "value": -25
+      },
+      {
+        "turn": 12,
+        "id": "c7_evt_ofensiva",
+        "title": "1840 — Ofensiva de Pacificação",
+        "description": "Forças irregulares tentam cortar suas linhas de suprimento.",
+        "effect": "spawn_raiders"
+      },
+      {
+        "turn": 18,
+        "id": "c7_evt_ponche_verde",
+        "title": "1845 — Abertura de Negociações",
+        "description": "A resistência prolongada força termos mais equilibrados (+3 estabilidade).",
+        "effect": "stability_delta",
+        "value": 3
+      }
+    ],
+    "victoryTypes": ["cenario", "dominacao", "pontuacao"]
+  },
+  {
+    "id": "camp_08_guerra_prata",
+    "name": "Cap. 8 — A Guerra no Prata",
+    "kind": "campanha",
+    "chapterNumber": 8,
+    "period": "1864–1870",
+    "systemTaught": "Guerra em múltiplas frentes, rios navegáveis e Pantanal alagado",
+    "description": "Na fronteira oeste, Antônio João Ribeiro defende a Colônia Militar de Dourados enquanto colunas atravessam o Pantanal e os rios do Sul para retomar o território ocupado.",
+    "openingCordel": [
+      "Nas águas do Prata e no Pantanal fechado,",
+      "Antônio João manteve o posto sem fugir,",
+      "Pelos rios extensos e terreno alagado,",
+      "A fronteira resistiu para o país prosseguir."
+    ],
+    "historicalSheet": {
+      "date": "1864–1870",
+      "figures": ["Tenente Antônio João Ribeiro", "Visconde de Taunay", "Duque de Caxias", "Almirante Tamandaré"],
+      "whatHappened": "A Guerra do Paraguai (1864–1870) foi o maior conflito armado da América do Sul. Iniciada no Mato Grosso com a defesa simbólica de Dourados por Antônio João e marcada pela duríssima Retirada da Laguna, estendeu-se pelos rios Paraná e Paraguai. O conflito deixou devastação profunda e perda trágica de grande parte da população paraguaia, além de dezenas de milhares de vidas brasileiras, argentinas e uruguaias."
+    },
+    "whatIfVariantId": "whatif_08_prata",
+    "mapType": "campanha",
+    "mapWidth": 20,
+    "mapHeight": 16,
+    "allowedBiomes": ["pantanal", "cerrado", "pampa"],
+    "maxTurns": 45,
+    "maxEra": 5,
+    "startingEra": 5,
+    "startingGold": 150,
+    "startingTechs": [
+      "roca_mandioca", "pesca_canoagem", "arco_borduna", "palicada_tech",
+      "engenho_acucar", "metalurgia", "polvora", "navegacao",
+      "mineracao", "tropeirismo", "fortificacao_pedra", "artilharia",
+      "exercito_regular", "marinha_guerra", "imprensa", "banco",
+      "telegrafo", "artilharia_moderna"
+    ],
+    "startingExtraUnits": ["voluntario_patria", "cavalaria_ligeira", "artilharia_unit", "canhoneira_fluvial"],
+    "startingHero": true,
+    "startAtWar": true,
+    "playerTribeId": "mato_grosso_do_sul",
+    "aiTribeIds": ["parana"],
+    "aiCount": 1,
+    "seed": "campanha-cap-08-prata",
+    "objectives": [
+      {
+        "id": "c8_primary",
+        "description": "Retomar o posto fronteiriço capturando 1 cidade adversária",
+        "primary": true,
+        "kind": "capture_city",
+        "targetCount": 1
+      },
+      {
+        "id": "c8_star2",
+        "description": "Vencer 4 combates terrestres ou fluviais",
+        "primary": false,
+        "kind": "win_battles",
+        "targetCount": 4
+      },
+      {
+        "id": "c8_star3",
+        "description": "Sustentar a frente por 15 turnos atravessando as cheias",
+        "primary": false,
+        "kind": "survive_turns",
+        "targetCount": 15
+      }
+    ],
+    "datedEvents": [
+      {
+        "turn": 4,
+        "id": "c8_evt_dourados",
+        "title": "1864 — Defesa de Dourados",
+        "description": "A resistência na fronteira ganha tempo para organizar o abastecimento (+45 ouro).",
+        "effect": "gold_delta",
+        "value": 45
+      },
+      {
+        "turn": 10,
+        "id": "c8_evt_laguna",
+        "title": "1867 — Retirada da Laguna",
+        "description": "Chuvas intensas e longas marchas testam a logística no Pantanal (-1 estabilidade).",
+        "effect": "stability_delta",
+        "value": -1
+      }
+    ],
+    "victoryTypes": ["cenario", "dominacao", "pontuacao"]
+  },
+  {
+    "id": "camp_09_borracha",
+    "name": "Cap. 9 — Borracha",
+    "kind": "campanha",
+    "chapterNumber": 9,
+    "period": "1879–1903",
+    "systemTaught": "Ciclos econômicos, ferrovia e preservação da floresta em pé",
+    "description": "No auge do ciclo da borracha, Plácido de Castro fortalece os seringais amazônicos enquanto a Lei Áurea (1888) e a República (1889) transformam o país até o Tratado de Petrópolis.",
+    "openingCordel": [
+      "Da seringueira corria o ouro branco da mata,",
+      "Navios subiam o rio trazendo modernidade,",
+      "Abolição e República mudavam toda a pauta,",
+      "E o Acre firmou seu lugar com dignidade."
+    ],
+    "historicalSheet": {
+      "date": "1879–1903",
+      "figures": ["Plácido de Castro", "Barão do Rio Branco", "Seringueiros nordestinos e povos amazônicos"],
+      "whatHappened": "O primeiro ciclo da borracha impulsionou Manaus, Belém e os seringais do Acre, atraindo milhares de migrantes nordestinos. O período coincidiu com a abolição da escravidão pela Lei Áurea (1888) e a Proclamação da República (1889). Após a Revolução Acreana liderada por Plácido de Castro, a diplomacia do Barão do Rio Branco selou o Tratado de Petrópolis (1903), integrando o Acre ao Brasil."
+    },
+    "whatIfVariantId": "whatif_09_borracha",
+    "mapType": "campanha",
+    "mapWidth": 20,
+    "mapHeight": 16,
+    "allowedBiomes": ["amazonia", "cerrado"],
+    "maxTurns": 45,
+    "maxEra": 5,
+    "startingEra": 5,
+    "startingGold": 150,
+    "startingTechs": [
+      "roca_mandioca", "pesca_canoagem", "arco_borduna", "palicada_tech",
+      "engenho_acucar", "metalurgia", "polvora", "cartografia",
+      "mineracao", "tropeirismo", "fortificacao_pedra", "estrada_real",
+      "cafeicultura", "banco", "imprensa", "jardim_botanico",
+      "borracha_tech", "industrializacao"
+    ],
+    "startingExtraUnits": ["trabalhador", "trabalhador", "barcaca"],
+    "startingHero": true,
+    "playerTribeId": "acre",
+    "aiTribeIds": ["amazonas", "rondonia"],
+    "aiCount": 2,
+    "seed": "campanha-cap-09-borracha",
+    "objectives": [
+      {
+        "id": "c9_primary",
+        "description": "Enriquecer com os seringais alcançando 350 de ouro",
+        "primary": true,
+        "kind": "accumulate_gold",
+        "targetCount": 350
+      },
+      {
+        "id": "c9_star2",
+        "description": "Preservar pelo menos 5 hexágonos de floresta amazônica em pé",
+        "primary": false,
+        "kind": "preserve_forest",
+        "targetCount": 5
+      },
+      {
+        "id": "c9_star3",
+        "description": "Pesquisar a tecnologia Ferrovia",
+        "primary": false,
+        "kind": "research_tech",
+        "targetCount": 1,
+        "targetId": "ferrovia"
+      }
+    ],
+    "datedEvents": [
+      {
+        "turn": 6,
+        "id": "c9_evt_lei_aurea",
+        "title": "1888 — Lei Áurea",
+        "description": "A abolição oficial da escravidão encerra séculos de trabalho forçado e reorganiza o país (+3 estabilidade).",
+        "effect": "stability_delta",
+        "value": 3
+      },
+      {
+        "turn": 9,
+        "id": "c9_evt_republica",
+        "title": "1889 — Proclamação da República",
+        "description": "O novo regime acelera o ciclo da borracha e o crédito amazônico (+50 ouro).",
+        "effect": "gold_delta",
+        "value": 50
+      },
+      {
+        "turn": 16,
+        "id": "c9_evt_petropolis",
+        "title": "1903 — Tratado de Petrópolis",
+        "description": "O acordo diplomático reconhece o Acre e garante investimentos ferroviários (+60 ouro).",
+        "effect": "gold_delta",
+        "value": 60
+      }
+    ],
+    "victoryTypes": ["cenario", "guardiao", "economica", "pontuacao"]
+  },
+  {
+    "id": "camp_10_marcha_oeste",
+    "name": "Cap. 10 — Marcha para o Oeste",
+    "kind": "campanha",
+    "chapterNumber": 10,
+    "period": "1930–1960",
+    "systemTaught": "Distritos modernos, Maravilhas Nacionais e integração do interior",
+    "description": "Das expedições integradoras de Rondon às obras de Juscelino Kubitschek no Planalto Central: industrialize o Cerrado e erga a Maravilha Plano Piloto de Brasília antes de 1960.",
+    "openingCordel": [
+      "No coração do Cerrado traçou-se o avião,",
+      "De Rondon a Juscelino o Brasil interiorizou,",
+      "Concreto, distritos e suor de cada irmão,",
+      "E em sessenta Brasília ao mundo se mostrou."
+    ],
+    "historicalSheet": {
+      "date": "1930–1960",
+      "figures": ["Marechal Cândido Rondon", "Juscelino Kubitschek", "Lúcio Costa", "Oscar Niemeyer", "Candangos"],
+      "whatHappened": "A integração do Centro-Oeste ganhou força com as linhas telegráficas e expedições de Cândido Rondon e a política da Marcha para o Oeste. Entre 1956 e 21 de abril de 1960, o projeto urbanístico de Lúcio Costa e a arquitetura de Oscar Niemeyer, construídos por dezenas de milhares de trabalhadores candangos vindos de todo o país, inauguraram Brasília no Cerrado."
+    },
+    "whatIfVariantId": "whatif_10_marcha_oeste",
+    "mapType": "campanha",
+    "mapWidth": 22,
+    "mapHeight": 18,
+    "allowedBiomes": ["cerrado", "pantanal", "amazonia", "mata_atlantica"],
+    "maxTurns": 50,
+    "maxEra": 6,
+    "startingEra": 6,
+    "startingGold": 220,
+    "startingTechs": [
+      "roca_mandioca", "pesca_canoagem", "arco_borduna", "palicada_tech",
+      "engenho_acucar", "metalurgia", "polvora", "cartografia",
+      "mineracao", "tropeirismo", "fortificacao_pedra", "estrada_real",
+      "cafeicultura", "banco", "exercito_regular", "imprensa",
+      "borracha_tech", "industrializacao", "telegrafo", "ferrovia",
+      "motorizacao", "hidreletrica", "pesquisa_cientifica"
+    ],
+    "startingExtraUnits": ["trabalhador", "trabalhador", "colono"],
+    "startingHero": true,
+    "playerTribeId": "distrito_federal",
+    "playerChoices": ["distrito_federal", "mato_grosso"],
+    "aiTribeIds": ["goias", "sao_paulo", "minas_gerais"],
+    "aiCount": 3,
+    "seed": "campanha-cap-10-brasilia",
+    "objectives": [
+      {
+        "id": "c10_primary",
+        "description": "Erguer a Maravilha Nacional Plano Piloto (Brasília) antes do prazo",
+        "primary": true,
+        "kind": "build_wonder",
+        "targetCount": 1,
+        "targetId": "plano_piloto"
+      },
+      {
+        "id": "c10_star2",
+        "description": "Construir 2 distritos de integração moderna",
+        "primary": false,
+        "kind": "build_district",
+        "targetCount": 2
+      },
+      {
+        "id": "c10_star3",
+        "description": "Acumular 400 de ouro para financiar o desenvolvimento interiorano",
+        "primary": false,
+        "kind": "accumulate_gold",
+        "targetCount": 400
+      }
+    ],
+    "datedEvents": [
+      {
+        "turn": 5,
+        "id": "c10_evt_roncador",
+        "title": "1943 — Expedição Roncador-Xingu",
+        "description": "A abertura de estradas e pistas pelo Brasil Central fortalece a logística (+50 ouro).",
+        "effect": "gold_delta",
+        "value": 50
+      },
+      {
+        "turn": 12,
+        "id": "c10_evt_novacap",
+        "title": "1956 — Criação da Novacap",
+        "description": "Candangos de todos os estados chegam ao Planalto Central acelerando a construção (+75 ouro).",
+        "effect": "gold_delta",
+        "value": 75
+      }
+    ],
+    "victoryTypes": ["cenario", "economica", "pontuacao"]
+  },
+
+  {
+    "id": "whatif_01_pindorama",
+    "name": "E se? — Confederação de Pindorama",
+    "kind": "e_se",
+    "period": "Variante Cap. 1 (1500+)",
+    "description": "E se os povos originários tivessem formado uma confederação continental antes da chegada europeia? Partida curta de final aberto.",
+    "historicalSheet": {
+      "date": "Século XVI (História Alternativa)",
+      "figures": ["Ajuricaba", "Confederações Tamoio e Manaó"],
+      "whatHappened": "Na história real, alianças regionais como a Confederação dos Tamoios (1554–1567) existiram, mas a fragmentação entre etnias e as epidemias impediram uma frente continental única."
+    },
+    "mapType": "aleatorio",
+    "mapWidth": 18,
+    "mapHeight": 15,
+    "allowedBiomes": ["amazonia", "mata_atlantica", "cerrado"],
+    "maxTurns": 40,
+    "maxEra": 3,
+    "startingEra": 1,
+    "startingGold": 100,
+    "startingHero": true,
+    "playerTribeId": "amazonas",
+    "aiTribeIds": ["para", "bahia", "rio_de_janeiro"],
+    "aiCount": 3,
+    "seed": "whatif-01-pindorama",
+    "victoryTypes": ["dominacao", "guardiao", "pontuacao"]
+  },
+  {
+    "id": "whatif_02_guanabara",
+    "name": "E se? — A Baía Disputada",
+    "kind": "e_se",
+    "period": "Variante Cap. 2 (1567+)",
+    "description": "E se a Baía de Guanabara tivesse permanecido dividida entre potências marítimas? Dispute o litoral sudeste em 40 turnos.",
+    "historicalSheet": {
+      "date": "1567 (História Alternativa)",
+      "figures": ["Arariboia", "Estácio de Sá", "Villegagnon"],
+      "whatHappened": "Na história real, os franceses foram definitivamente expulsos da Guanabara em 1567, consolidando o Rio de Janeiro como praça portuguesa."
+    },
+    "mapType": "aleatorio",
+    "mapWidth": 18,
+    "mapHeight": 15,
+    "allowedBiomes": ["mata_atlantica", "cerrado"],
+    "maxTurns": 40,
+    "maxEra": 4,
+    "startingEra": 2,
+    "startingGold": 120,
+    "startingHero": true,
+    "playerTribeId": "rio_de_janeiro",
+    "aiTribeIds": ["sao_paulo", "espirito_santo", "minas_gerais"],
+    "aiCount": 3,
+    "seed": "whatif-02-guanabara",
+    "victoryTypes": ["dominacao", "economica", "pontuacao"]
+  },
+  {
+    "id": "whatif_03_acucar_fogo",
+    "name": "E se? — Holandeses no Recife",
+    "kind": "e_se",
+    "period": "Variante Cap. 3 (1654+)",
+    "description": "E se o Brasil Holandês tivesse sobrevivido em Pernambuco competindo em rotas açucareiras com o resto do Nordeste?",
+    "historicalSheet": {
+      "date": "1654 (História Alternativa)",
+      "figures": ["Maurício de Nassau", "Vidal de Negreiros", "Filipe Camarão"],
+      "whatHappened": "Na história real, a capitulação da Campina do Taborda (1654) encerrou o domínio neerlandês no Nordeste e levou a técnica açucareira para as Antilhas."
+    },
+    "mapType": "aleatorio",
+    "mapWidth": 18,
+    "mapHeight": 15,
+    "allowedBiomes": ["mata_atlantica", "caatinga"],
+    "maxTurns": 40,
+    "maxEra": 4,
+    "startingEra": 2,
+    "startingGold": 130,
+    "startingHero": true,
+    "playerTribeId": "pernambuco",
+    "aiTribeIds": ["bahia", "ceara", "paraiba"],
+    "aiCount": 3,
+    "seed": "whatif-03-holandeses",
+    "victoryTypes": ["dominacao", "economica", "pontuacao"]
+  },
+  {
+    "id": "whatif_04_palmares",
+    "name": "E se? — Palmares Livre",
+    "kind": "e_se",
+    "period": "Variante Cap. 4 (1695+)",
+    "description": "E se o Quilombo dos Palmares tivesse resistido e se tornado um Estado soberano no coração do Nordeste?",
+    "historicalSheet": {
+      "date": "1695 (História Alternativa)",
+      "figures": ["Zumbi dos Palmares", "Dandara"],
+      "whatHappened": "Na história real, após quase 100 anos de resistência, o mocambo principal caiu em 1694 sob forças bandeirantes e coloniais combinadas."
+    },
+    "mapType": "aleatorio",
+    "mapWidth": 18,
+    "mapHeight": 15,
+    "allowedBiomes": ["mata_atlantica", "caatinga"],
+    "maxTurns": 40,
+    "maxEra": 4,
+    "startingEra": 2,
+    "startingGold": 120,
+    "startingHero": true,
+    "capitalNameOverride": "Macaco (Palmares)",
+    "playerTribeId": "alagoas",
+    "aiTribeIds": ["pernambuco", "bahia", "sergipe"],
+    "aiCount": 3,
+    "seed": "whatif-04-palmares",
+    "victoryTypes": ["dominacao", "guardiao", "pontuacao"]
+  },
+  {
+    "id": "whatif_05_ouro_gerais",
+    "name": "E se? — República das Minas (1789)",
+    "kind": "e_se",
+    "period": "Variante Cap. 5 (1789+)",
+    "description": "E se a Inconfidência Mineira tivesse triunfado em 1789 proclamando uma república independente nas Gerais?",
+    "historicalSheet": {
+      "date": "1789 (História Alternativa)",
+      "figures": ["Tiradentes", "Cláudio Manuel da Costa"],
+      "whatHappened": "Na história real, a conspiração foi denunciada antes de ir às ruas e a independência brasileira só ocorreria 33 anos depois."
+    },
+    "mapType": "aleatorio",
+    "mapWidth": 20,
+    "mapHeight": 16,
+    "allowedBiomes": ["cerrado", "mata_atlantica"],
+    "maxTurns": 40,
+    "maxEra": 5,
+    "startingEra": 3,
+    "startingGold": 140,
+    "startingHero": true,
+    "playerTribeId": "minas_gerais",
+    "aiTribeIds": ["rio_de_janeiro", "sao_paulo", "bahia"],
+    "aiCount": 3,
+    "seed": "whatif-05-inconfidencia",
+    "victoryTypes": ["dominacao", "economica", "pontuacao"]
+  },
+  {
+    "id": "whatif_06_independencia",
+    "name": "E se? — Confederação do Equador",
+    "kind": "e_se",
+    "period": "Variante Cap. 6 (1824+)",
+    "description": "E se a Confederação do Equador tivesse vencido em 1824 unindo as províncias do Norte e Nordeste em uma república federal?",
+    "historicalSheet": {
+      "date": "1824 (História Alternativa)",
+      "figures": ["Frei Caneca", "Maria Quitéria", "Cipriano Barata"],
+      "whatHappened": "Na história real, a Confederação do Equador foi sufocada pelas forças imperiais em 1824, consolidando o Império unitário sob a Constituição outorgada."
+    },
+    "mapType": "aleatorio",
+    "mapWidth": 20,
+    "mapHeight": 16,
+    "allowedBiomes": ["mata_atlantica", "caatinga", "cerrado"],
+    "maxTurns": 40,
+    "maxEra": 5,
+    "startingEra": 4,
+    "startingGold": 140,
+    "startingHero": true,
+    "playerTribeId": "pernambuco",
+    "aiTribeIds": ["rio_de_janeiro", "bahia", "ceara"],
+    "aiCount": 3,
+    "seed": "whatif-06-equador",
+    "victoryTypes": ["dominacao", "economica", "pontuacao"]
+  },
+  {
+    "id": "whatif_07_provincias",
+    "name": "E se? — República Rio-Grandense",
+    "kind": "e_se",
+    "period": "Variante Cap. 7 (1845+)",
+    "description": "E se a República Rio-Grandense (Piratini) tivesse sobrevivido como potência do Cone Sul após 1845?",
+    "historicalSheet": {
+      "date": "1845 (História Alternativa)",
+      "figures": ["Bento Gonçalves", "Anita Garibaldi", "Giuseppe Garibaldi"],
+      "whatHappened": "Na história real, o Tratado de Ponche Verde (1845) reintegrou o Rio Grande do Sul ao Império com anistia e tarifas protetoras ao charque."
+    },
+    "mapType": "aleatorio",
+    "mapWidth": 20,
+    "mapHeight": 16,
+    "allowedBiomes": ["pampa", "mata_atlantica"],
+    "maxTurns": 40,
+    "maxEra": 5,
+    "startingEra": 4,
+    "startingGold": 140,
+    "startingHero": true,
+    "playerTribeId": "rio_grande_do_sul",
+    "aiTribeIds": ["santa_catarina", "parana", "rio_de_janeiro"],
+    "aiCount": 3,
+    "seed": "whatif-07-piratini",
+    "victoryTypes": ["dominacao", "economica", "pontuacao"]
+  },
+  {
+    "id": "whatif_08_prata",
+    "name": "E se? — Liga Fluvial do Prata",
+    "kind": "e_se",
+    "period": "Variante Cap. 8 (1870+)",
+    "description": "E se a bacia do Prata e o Pantanal tivessem construído uma rede comercial fluvial integrada em vez de fronteiras isoladas?",
+    "historicalSheet": {
+      "date": "1870 (História Alternativa)",
+      "figures": ["Antônio João Ribeiro", "Visconde de Mauá"],
+      "whatHappened": "Na história real, o pós-guerra deixou o Mato Grosso longamente dependente de rotas fluviais internacionais até a chegada da Estrada de Ferro Noroeste do Brasil no século XX."
+    },
+    "mapType": "aleatorio",
+    "mapWidth": 20,
+    "mapHeight": 16,
+    "allowedBiomes": ["pantanal", "cerrado", "pampa"],
+    "maxTurns": 40,
+    "maxEra": 6,
+    "startingEra": 5,
+    "startingGold": 150,
+    "startingHero": true,
+    "playerTribeId": "mato_grosso_do_sul",
+    "aiTribeIds": ["mato_grosso", "parana", "sao_paulo"],
+    "aiCount": 3,
+    "seed": "whatif-08-prata",
+    "victoryTypes": ["dominacao", "economica", "guardiao", "pontuacao"]
+  },
+  {
+    "id": "whatif_09_borracha",
+    "name": "E se? — Floresta Rica da Amazônia",
+    "kind": "e_se",
+    "period": "Variante Cap. 9 (1903+)",
+    "description": "E se a riqueza da borracha tivesse financiado uma economia amazônica sustentável baseada em ciência e floresta em pé?",
+    "historicalSheet": {
+      "date": "1903 (História Alternativa)",
+      "figures": ["Plácido de Castro", "Barão do Rio Branco"],
+      "whatHappened": "Na história real, a concorrência das plantações asiáticas derrubou o ciclo da borracha na década de 1910, estagnando a economia regional por décadas."
+    },
+    "mapType": "aleatorio",
+    "mapWidth": 20,
+    "mapHeight": 16,
+    "allowedBiomes": ["amazonia", "cerrado"],
+    "maxTurns": 40,
+    "maxEra": 6,
+    "startingEra": 5,
+    "startingGold": 160,
+    "startingHero": true,
+    "playerTribeId": "acre",
+    "aiTribeIds": ["amazonas", "para", "rondonia"],
+    "aiCount": 3,
+    "seed": "whatif-09-borracha",
+    "victoryTypes": ["guardiao", "economica", "dominacao", "pontuacao"]
+  },
+  {
+    "id": "whatif_10_marcha_oeste",
+    "name": "E se? — Metrópole do Planalto",
+    "kind": "e_se",
+    "period": "Variante Cap. 10 (1960+)",
+    "description": "E se todos os estados disputassem a liderança econômica e arquitetônica na corrida pelas Maravilhas Nacionais após 1960?",
+    "historicalSheet": {
+      "date": "1960 (História Alternativa)",
+      "figures": ["Juscelino Kubitschek", "Marechal Rondon", "Lúcio Costa", "Oscar Niemeyer"],
+      "whatHappened": "Na história real, a inauguração de Brasília acelerou a ocupação do Cerrado e a ligação rodoviária entre as regiões brasileiras."
+    },
+    "mapType": "brasil_historico",
+    "mapWidth": 26,
+    "mapHeight": 28,
+    "allowedBiomes": ["amazonia", "mata_atlantica", "cerrado", "caatinga", "pantanal", "pampa"],
+    "maxTurns": 45,
+    "maxEra": 6,
+    "startingEra": 6,
+    "startingGold": 200,
+    "startingHero": true,
+    "playerTribeId": "distrito_federal",
+    "aiTribeIds": ["sao_paulo", "rio_de_janeiro", "minas_gerais", "bahia", "rio_grande_do_sul"],
+    "aiCount": 5,
+    "seed": "whatif-10-brasilia",
+    "victoryTypes": ["dominacao", "economica", "guardiao", "pontuacao"]
+  }
+]

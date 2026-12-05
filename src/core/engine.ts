@@ -35,6 +35,7 @@ import {
   narrateFestival,
   narrateUnitBattle,
 } from './chronicle'
+import { evaluateScenarioObjectives, processScenarioDatedEvents } from './campaign'
 import type {
   CityState,
   Command,
@@ -110,9 +111,13 @@ export function createGameFromScenario(
     for (let j = 0; j < allTribeIds.length; j += 1) {
       if (j === idx) continue
       // Em M0, já começam em guerra para testar combate imediatamente; em M1+ começam em paz
-      const initialStatus = scenario.id === 'm0_nucleo' ? 'guerra' : 'paz'
+      const initialStatus = scenario.id === 'm0_nucleo' || scenario.startAtWar ? 'guerra' : 'paz'
       diplomacy[`p${j}`] = { status: initialStatus, warTurns: 0, peaceCooldown: 0 }
     }
+    const startEra = idx === 0 && scenario.startingEra ? scenario.startingEra : 1
+    const startTechs = idx === 0 && scenario.startingTechs ? [...scenario.startingTechs] : []
+    const firstAvailTech =
+      data.techList.find(t => !startTechs.includes(t.id) && t.era <= scenario.maxEra && t.prerequisites.every(pr => startTechs.includes(pr)))?.id ?? null
     return {
       id: `p${idx}`,
       tribeId,
@@ -120,12 +125,12 @@ export function createGameFromScenario(
       isHuman: idx === 0,
       difficulty,
       alive: true,
-      gold: 40,
+      gold: idx === 0 && scenario.startingGold !== undefined ? scenario.startingGold : 40,
       scienceStored: 0,
-      currentTechId: data.techList[0]?.id ?? null,
-      completedTechs: [],
+      currentTechId: firstAvailTech,
+      completedTechs: startTechs,
       techImpulses: [],
-      era: 1,
+      era: startEra,
       score: 10,
       feats: {
         battlesWon: 0,
@@ -204,6 +209,32 @@ export function createGameFromScenario(
       }
     }
     const city = createCityInternal(state, player, start, tribe.capitalName, true, data)
+    if (idx === 0 && scenario.capitalNameOverride) {
+      city.name = scenario.capitalNameOverride
+    }
+    if (idx === 0 && scenario.startingFortLevel && scenario.startingFortLevel > 0) {
+      city.fortificationLevel = scenario.startingFortLevel
+      city.maxWallHp = scenario.startingFortLevel * 40
+      city.wallHp = city.maxWallHp
+      if (scenario.startingFortLevel >= 1 && !city.buildings.includes('palicada')) {
+        city.buildings.push('palicada')
+      }
+    }
+    // Garante condições de bioma para objetivos históricos específicos (ex: Cerrado para Brasília no Cap. 10)
+    if (idx === 0 && scenario.id === 'camp_10_marcha_oeste') {
+      const capTile = state.tiles[coordKey(start)]
+      if (capTile) capTile.biome = 'cerrado'
+    }
+    if (idx === 0 && scenario.id === 'camp_09_borracha') {
+      for (const tk of city.territory) {
+        const t = state.tiles[tk]
+        if (t && t.biome !== 'agua') {
+          t.biome = 'amazonia'
+          t.nativeForest = true
+          t.deforested = false
+        }
+      }
+    }
     // Define produção inicial padrão
     const warriorDef = data.units.guerreiro_borduna ?? data.unitList[0]!
     city.currentProduction = {
@@ -222,6 +253,26 @@ export function createGameFromScenario(
     if (freeNeighbor) {
       const scoutId = data.units.batedor ? 'batedor' : warriorDef.id
       spawnUnitInternal(state, player.id, scoutId, freeNeighbor, data)
+    }
+    // Unidades extras e herói inicial configurados pelo capítulo da campanha
+    if (idx === 0 && scenario.startingExtraUnits) {
+      for (const uid of scenario.startingExtraUnits) {
+        const uDef = data.units[uid]
+        if (!uDef) continue
+        const spot = uDef.naval
+          ? hexInRadius(start, 3).find(c => {
+              const t = state.tiles[coordKey(c)]
+              return Boolean(t && (t.biome === 'agua' || t.navigableRiver) && !getMilitaryUnitAt(state, c))
+            })
+          : findNearbyLandTile(state, start, 1, 3)
+        if (spot) {
+          spawnUnitInternal(state, player.id, uid, spot, data)
+        }
+      }
+    }
+    if (idx === 0 && scenario.startingHero) {
+      const heroSpot = findNearbyLandTile(state, start, 1, 2) ?? start
+      spawnHeroInternal(state, player, heroSpot, data)
     }
     if (scenario.id === 'm0_nucleo' && idx === 0) {
       // No M0, coloca também um guerreiro inimigo próximo para testar combate desde o turno 1-2
@@ -2437,6 +2488,8 @@ function advanceEndOfPlayerTurn(
     updateEconomicHegemonyProgress(state, data)
     // Progresso da Vitória Guardião (Floresta em Pé)
     updateGuardianVictoryProgress(state)
+    // Eventos datados de campanha/cenário
+    processScenarioDatedEvents(state, data.scenarios[state.scenarioId], data, events)
     // Evento global da Cuca (a cada 18 turnos, dura 3 turnos)
     if (state.cucaActiveTurns > 0) {
       state.cucaActiveTurns -= 1
@@ -2688,6 +2741,22 @@ function updateEconomicHegemonyProgress(state: GameState, data: GameData): void 
 
 function checkVictoryConditions(state: GameState, data: GameData, events: GameEvent[]): void {
   if (state.phase === 'ended') return
+
+  // Objetivos de campanha / cenário (vitória imediata ao concluir objetivos principais)
+  const scenario = data.scenarios[state.scenarioId]
+  if (scenario?.objectives && scenario.objectives.length > 0) {
+    const evals = evaluateScenarioObjectives(state, scenario, data)
+    const primaries = evals.filter(e => e.primary)
+    if (
+      state.victoryTypes.includes('cenario') &&
+      primaries.length > 0 &&
+      primaries.every(e => e.completed) &&
+      state.players[0]?.alive
+    ) {
+      finishGame(state, state.players[0]!.id, 'cenario', data, events)
+      return
+    }
+  }
 
   const alivePlayers = state.players.filter(p => p.alive)
   // Dominação: só um jogador vivo ou um jogador controla todas as capitais originais

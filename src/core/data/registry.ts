@@ -11,6 +11,7 @@ import enchantedJson from '../../data/enchanted.json'
 import festivalsJson from '../../data/festivals.json'
 import recipesJson from '../../data/recipes.json'
 import scenariosJson from '../../data/scenarios.json'
+import campaignJson from '../../data/campaign.json'
 import stringsJson from '../../data/strings.pt-BR.json'
 import type { GameData } from '../types'
 import { validateGameData } from './schema'
@@ -32,7 +33,7 @@ export function loadGameData(): GameData {
     enchanted: enchantedJson,
     festivals: festivalsJson,
     recipes: recipesJson,
-    scenarios: scenariosJson,
+    scenarios: [...scenariosJson, ...campaignJson],
     strings: stringsJson,
   })
   return cachedData

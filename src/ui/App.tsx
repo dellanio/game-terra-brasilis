@@ -8,8 +8,11 @@ import {
   computeMonopolies,
   computeSupplyStatus,
   computeCityYields,
+  computeEarnedStars,
   coordKey,
   createGameFromScenario,
+  evaluateScenarioObjectives,
+  evaluateTutorialSteps,
   findBestDistrictTile,
   generateEndgameChronicle,
   getAvailablePromotionsForUnit,
@@ -26,12 +29,15 @@ import {
   t,
 } from '../core'
 import type { AxialCoord, Command, DifficultyLevel, GameData, GameState, ImprovementType, UnitState } from '../core'
+import type { ScenarioDef } from '../core'
 import type { SceneManager } from '../render/SceneManager'
 import { deleteSaveSlot, listSaveSlots, loadGameSlot, saveGameSlot } from '../storage/saveDb'
 import type { SaveSlotMeta } from '../storage/saveDb'
+import { loadCampaignProgress, recordChapterCompletion, totalCampaignStars } from '../storage/campaignProgress'
 import { Minimap } from './Minimap'
 import { CultureModal } from './CultureModal'
 import { ReplayModal } from './ReplayModal'
+import { CampaignModal } from './CampaignModal'
 
 export interface AppProps {
   scene: SceneManager
@@ -114,6 +120,9 @@ export function App({ scene, onExposeDebug }: AppProps) {
   const [showSaveModal, setShowSaveModal] = useState(false)
   const [showCultureModal, setShowCultureModal] = useState(false)
   const [showReplayModal, setShowReplayModal] = useState(false)
+  const [showCampaignModal, setShowCampaignModal] = useState(false)
+  const [openingScenario, setOpeningScenario] = useState<ScenarioDef | null>(null)
+  const [campaignProgress, setCampaignProgress] = useState(() => loadCampaignProgress())
   const [narratorBanner, setNarratorBanner] = useState<string | null>(null)
   const [saves, setSaves] = useState<SaveSlotMeta[]>([])
   const [muted, setMuted] = useState(false)
@@ -205,6 +214,41 @@ export function App({ scene, onExposeDebug }: AppProps) {
     void saveGameSlot(AUTOSAVE_ID, `Autosave · ${tribe?.name ?? playerTribeId}`, fresh, true).then(refreshSaves).catch(() => {})
   }
 
+  const launchCampaignScenario = (sc: ScenarioDef, chosenTribeId?: string) => {
+    const playerTribeId = chosenTribeId ?? sc.playerTribeId ?? data.tribeList[0]!.id
+    const fresh = createGameFromScenario(
+      sc,
+      {
+        seed: sc.seed ?? `camp-${sc.id}`,
+        playerTribeId,
+        aiTribeIds: sc.aiTribeIds ? [...sc.aiTribeIds] : undefined,
+        difficulty: setupDifficulty,
+      },
+      data,
+    )
+    setState(fresh)
+    setScreen('hud')
+    setSelectedCoord(null)
+    setSelectedUnitId(null)
+    setShowCampaignModal(false)
+    setShowTechModal(false)
+    setShowDiplomacyModal(false)
+    setShowSaveModal(false)
+    setShowCultureModal(false)
+    setShowReplayModal(false)
+    setOpeningScenario(sc.openingCordel && sc.openingCordel.length > 0 ? sc : null)
+    setToasts([`Capítulo iniciado: ${sc.name}`])
+    const tribe = data.tribes[playerTribeId]
+    audio.playSfx('city')
+    if (tribe) {
+      audio.startRegionalMusic(tribe.region)
+      speakForHuman(tribe.id, 0)
+    }
+    const cap = Object.values(fresh.cities).find(c => c.ownerId === fresh.players[0]!.id)
+    if (cap) scene.focusOnCoord(cap.coord)
+    void saveGameSlot(AUTOSAVE_ID, `Autosave · ${sc.name}`, fresh, true).then(refreshSaves).catch(() => {})
+  }
+
   const loadFromSlot = async (slotId: string): Promise<boolean> => {
     try {
       const loaded = await loadGameSlot(slotId)
@@ -285,6 +329,21 @@ export function App({ scene, onExposeDebug }: AppProps) {
       const hp = next.players.find(p => p.isHuman) ?? next.players[0]
       const tribeName = hp ? data.tribes[hp.tribeId]?.name ?? hp.name : 'Partida'
       void saveGameSlot(AUTOSAVE_ID, `Autosave · ${tribeName}`, next, true).then(refreshSaves).catch(() => {})
+    }
+    if (next.phase === 'ended' && next.winnerId === next.players[0]?.id) {
+      const sc = data.scenarios[next.scenarioId]
+      if (sc?.kind === 'campanha') {
+        const stars = Math.max(1, computeEarnedStars(next, sc, data))
+        const updated = recordChapterCompletion({
+          scenarioId: sc.id,
+          whatIfVariantId: sc.whatIfVariantId,
+          stars,
+          turn: next.turn,
+          score: next.players[0]!.score,
+          chosenTribeId: next.players[0]!.tribeId,
+        })
+        setCampaignProgress(updated)
+      }
     }
 
     return { ok: true }
@@ -431,6 +490,9 @@ export function App({ scene, onExposeDebug }: AppProps) {
             <button class="btn" data-action="setup" onClick={() => setScreen('setup')}>
               Configurar Nova Partida
             </button>
+            <button class="btn btn-gold" data-action="campaign" onClick={() => setShowCampaignModal(true)}>
+              Campanha Histórica ({totalCampaignStars(campaignProgress)}/30 ★)
+            </button>
             {hasAutoSave && (
               <button class="btn btn-gold" data-action="continue" onClick={() => void loadFromSlot(AUTOSAVE_ID)}>
                 Continuar Última Partida
@@ -443,9 +505,18 @@ export function App({ scene, onExposeDebug }: AppProps) {
             )}
           </div>
           <p style={{ marginTop: 14, fontSize: '0.78rem', color: '#6b533b' }}>
-            Marco M5 · 27 Tribos · 8 Encantados · 20 Receitas · Festas · Jeitinho · Guardião · Jornal, Cordel & Replay
+            Marco M6 · Campanha Histórica (10 Capítulos + "E se?") · 27 Tribos · 8 Encantados · 20 Receitas · Jornal, Cordel & Replay
           </p>
         </div>
+
+        {showCampaignModal && (
+          <CampaignModal
+            data={data}
+            progress={campaignProgress}
+            onLaunchScenario={launchCampaignScenario}
+            onClose={() => setShowCampaignModal(false)}
+          />
+        )}
 
         {showSaveModal && (
           <div class="modal-backdrop" onClick={() => setShowSaveModal(false)}>
@@ -491,7 +562,7 @@ export function App({ scene, onExposeDebug }: AppProps) {
             <label class="form-field">
               Cenário
               <select value={setupScenarioId} onChange={e => setSetupScenarioId((e.target as HTMLSelectElement).value)}>
-                {data.scenarioList.map(sc => (
+                {data.scenarioList.filter(sc => sc.kind === 'padrao' || sc.kind === 'epico').map(sc => (
                   <option key={sc.id} value={sc.id}>{sc.name}</option>
                 ))}
               </select>
@@ -654,6 +725,31 @@ export function App({ scene, onExposeDebug }: AppProps) {
 
       {/* Notificações */}
       <div class="toast-stack">
+        {(() => {
+          const activeScenario = data.scenarios[state.scenarioId]
+          const objectives = evaluateScenarioObjectives(state, activeScenario, data)
+          const tutSteps = evaluateTutorialSteps(state, activeScenario)
+          const activeStep = tutSteps.find(s => s.active)
+          return (
+            <>
+              {activeStep && (
+                <div class="panel-paper toast-msg" style={{ fontSize: '0.78rem', borderLeft: '4px solid #2d6a4f', color: '#1b4332' }}>
+                  <strong>Tutorial Guiado ({tutSteps.filter(s => s.done).length}/{tutSteps.length}):</strong> {activeStep.text}
+                </div>
+              )}
+              {objectives.length > 0 && (
+                <div class="panel-paper toast-msg" style={{ fontSize: '0.76rem', borderLeft: '4px solid #b57b11' }}>
+                  <strong>{activeScenario?.name} · Objetivos:</strong>
+                  {objectives.map(obj => (
+                    <div key={obj.id} style={{ color: obj.completed ? '#2d6a4f' : '#3b2818', textDecoration: obj.completed ? 'line-through' : 'none' }}>
+                      {obj.completed ? '★' : obj.primary ? '◆' : '☆'} {obj.description} ({obj.current}/{obj.target})
+                    </div>
+                  ))}
+                </div>
+              )}
+            </>
+          )
+        })()}
         {narratorBanner && (
           <div class="panel-wood toast-msg" style={{ fontSize: '0.82rem', borderLeft: '4px solid #f2c12e', color: '#fff7dd', fontWeight: 700 }}>
             {narratorBanner}
@@ -1383,9 +1479,59 @@ export function App({ scene, onExposeDebug }: AppProps) {
         <ReplayModal state={state} data={data} onClose={() => setShowReplayModal(false)} />
       )}
 
+      {/* Abertura em Cordel do Capítulo */}
+      {openingScenario && (
+        <div class="modal-backdrop" onClick={() => setOpeningScenario(null)}>
+          <div class="panel-paper modal-card" style={{ maxWidth: 620, textAlign: 'center' }} onClick={e => e.stopPropagation()}>
+            <div class="cordel-border" style={{ padding: 14, marginBottom: 12 }}>
+              <div style={{ fontSize: '0.78rem', letterSpacing: '0.1em', color: '#7a4b1b' }}>{openingScenario.period}</div>
+              <h2 style={{ fontSize: '1.55rem', margin: '4px 0 10px' }}>{openingScenario.name}</h2>
+              <div style={{ fontStyle: 'italic', lineHeight: 1.6, fontSize: '0.95rem', color: '#2b1d12' }}>
+                {openingScenario.openingCordel?.map((line, i) => <div key={i}>{line}</div>)}
+              </div>
+            </div>
+            {openingScenario.objectives && openingScenario.objectives.length > 0 && (
+              <div style={{ textAlign: 'left', fontSize: '0.82rem', marginBottom: 12 }}>
+                <strong>Objetivos do Capítulo (até 3 ★):</strong>
+                {openingScenario.objectives.map(o => (
+                  <div key={o.id} style={{ marginTop: 4 }}>
+                    {o.primary ? '★ Principal: ' : '☆ Opcional: '}
+                    {o.description}
+                  </div>
+                ))}
+              </div>
+            )}
+            <div style={{ display: 'flex', justifyContent: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <button
+                class="btn"
+                onClick={() => {
+                  if (typeof window !== 'undefined' && 'speechSynthesis' in window && openingScenario.openingCordel) {
+                    window.speechSynthesis.cancel()
+                    const utt = new SpeechSynthesisUtterance(openingScenario.openingCordel.join(' '))
+                    utt.lang = 'pt-BR'
+                    window.speechSynthesis.speak(utt)
+                  }
+                }}
+              >
+                Ouvir Cordel
+              </button>
+              <button class="btn btn-primary" onClick={() => setOpeningScenario(null)}>
+                Iniciar Capítulo
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Tela de Vitória / Derrota: Primeira Página da Gazeta de Pindorama + Cordel de 4 Estrofes + Replay */}
       {state.phase === 'ended' && (() => {
         const chronicle = generateEndgameChronicle(state, data)
+        const activeScenario = data.scenarios[state.scenarioId]
+        const earnedStars = activeScenario?.kind === 'campanha' ? computeEarnedStars(state, activeScenario, data) : 0
+        const nextChapter = activeScenario?.chapterNumber
+          ? data.scenarioList.find(s => s.kind === 'campanha' && s.chapterNumber === activeScenario.chapterNumber! + 1)
+          : undefined
+        const whatIfVariant = activeScenario?.whatIfVariantId ? data.scenarios[activeScenario.whatIfVariantId] : undefined
         return (
           <div class="modal-backdrop" data-screen="victory" data-active="true">
             <div class="panel-paper modal-card" style={{ maxWidth: 740, textAlign: 'left' }}>
@@ -1397,6 +1543,23 @@ export function App({ scene, onExposeDebug }: AppProps) {
               <h3 style={{ fontSize: '1.22rem', textAlign: 'center', marginBottom: 4, color: '#24150a' }}>{chronicle.headline}</h3>
               <p style={{ textAlign: 'center', fontSize: '0.84rem', color: '#5a432d', marginBottom: 10 }}>{chronicle.subheadline}</p>
               <p style={{ fontSize: '0.84rem', lineHeight: 1.5, marginBottom: 12 }}>{chronicle.leadParagraph}</p>
+
+              {activeScenario?.historicalSheet && (
+                <div style={{ padding: 10, marginBottom: 12, background: 'rgba(139,90,43,0.1)', borderRadius: 6, border: '1px solid rgba(76,47,25,0.35)', fontSize: '0.8rem', lineHeight: 1.48 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
+                    <strong>Ficha Histórica · {activeScenario.historicalSheet.date}</strong>
+                    {activeScenario.kind === 'campanha' && (
+                      <span style={{ color: '#b57b11', fontWeight: 700, fontSize: '0.95rem' }}>
+                        {'★'.repeat(earnedStars)}{'☆'.repeat(3 - earnedStars)}
+                      </span>
+                    )}
+                  </div>
+                  <div style={{ fontSize: '0.75rem', color: '#5a432d', marginBottom: 4 }}>
+                    <strong>Personagens históricos:</strong> {activeScenario.historicalSheet.figures.join(', ')}
+                  </div>
+                  <div><strong>O que aconteceu de fato:</strong> {activeScenario.historicalSheet.whatHappened}</div>
+                </div>
+              )}
 
               <div class="cordel-border" style={{ padding: 10, marginBottom: 12, background: 'rgba(255,248,230,0.75)' }}>
                 <div style={{ fontWeight: 700, textAlign: 'center', marginBottom: 8 }}>{chronicle.cordelTitle}</div>
@@ -1428,6 +1591,16 @@ export function App({ scene, onExposeDebug }: AppProps) {
                 <button class="btn btn-gold" data-action="open-replay" onClick={() => setShowReplayModal(true)}>
                   Assistir / Exportar Replay
                 </button>
+                {nextChapter && state.winnerId === humanPlayer.id && (
+                  <button class="btn btn-primary" onClick={() => launchCampaignScenario(nextChapter)}>
+                    Próximo: {nextChapter.name}
+                  </button>
+                )}
+                {whatIfVariant && state.winnerId === humanPlayer.id && (
+                  <button class="btn btn-gold" onClick={() => launchCampaignScenario(whatIfVariant)}>
+                    Liberado: {whatIfVariant.name}
+                  </button>
+                )}
                 <button class="btn btn-primary" onClick={() => startMatch({ seed: `pindorama-${Date.now()}` })}>
                   Nova Partida
                 </button>

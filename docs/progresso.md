@@ -116,5 +116,26 @@ Todas as inovações culturais offline da Seção 13 do GDD foram entregues no n
 | Smoke E2E (1366×768 e 390×844) | OK, 0 erros | 0 erros |
 | `docs/respostas.md` | Verificado — nenhuma pergunta aberta | Checar por marco |
 
-### Próximo passo (Marco M6 — Campanha Histórica)
-Implementar os 10 capítulos históricos da Seção 15 do GDD como cenários jogáveis com abertura em cordel, 3 objetivos com sistema de estrelas, eventos datados, ficha histórica didática e variante "E se?" desbloqueada ao concluir, com o Capítulo 1 funcionando como tutorial guiado e teste automatizado provando que cada objetivo principal é alcançável.
+---
+
+## Marco M6 — Campanha Histórica (`m6`) — Concluído
+
+Todos os **10 capítulos históricos da Seção 15 do GDD** e suas **10 variantes `"E se?"`** foram entregues usando o mesmo sistema unificado de cenários (`src/data/campaign.json`, `src/core/campaign.ts`, `src/storage/campaignProgress.ts` e `src/ui/CampaignModal.tsx`):
+- **10 capítulos em ordem histórica**: Cap. 1 *Pindorama* (tutorial guiado passo a passo com 5 metas interativas), Cap. 2 *O Encontro* (Pernambuco), Cap. 3 *Os Sertanistas* (São Paulo), Cap. 4 *Palmares* (Alagoas / Zumbi), Cap. 5 *Ouro das Gerais* (Minas Gerais / Tiradentes), Cap. 6 *Sete de Setembro* (Rio de Janeiro), Cap. 7 *Províncias em Revolta* (escolha entre 3 caminhos: Pará/Cabanagem, Rio Grande do Sul/Farroupilha ou Maranhão/Balaiada), Cap. 8 *Guerra do Paraguai* (Mato Grosso do Sul), Cap. 9 *Ciclo da Borracha e República* (Acre / Plácido de Castro) e Cap. 10 *Marcha para o Oeste* (Distrito Federal ou Mato Grosso / construção do Plano Piloto).
+- **Narrativa e estrutura por capítulo**: abertura em cordel (com narração opcional em pt-BR), 3 objetivos avaliados em tempo real no HUD (1 principal + 2 secundários valendo de 1 a 3 estrelas, até 30 estrelas no total), eventos históricos datados disparando automaticamente nos turnos marcados, ficha histórica sóbria ao concluir (o que aconteceu, por que importa, fontes) e desbloqueio imediato da variante `"E se?"` correspondente.
+- **Progressão e Guerra dos Estados**: estrelas, desbloqueio sequencial (concluir qualquer um dos 3 caminhos do Cap. 7 libera o Cap. 8) e pontos de campanha acumulados localmente (`src/storage/campaignProgress.ts`).
+- **Prova automatizada de alcançabilidade**: `tests/core-m6.test.ts` executa cada um dos 10 capítulos no motor real (`applyCommand`), provando que cada objetivo principal conclui com `phase: 'ended'`, `winnerId: 'p0'` e `victoryType: 'cenario'`, além de validar os 3 caminhos do Cap. 7, o tutorial guiado do Cap. 1 e os eventos datados.
+
+| Métrica (M6) | Valor medido | Meta |
+| --- | --- | --- |
+| Testes unitários (`core-m0` a `core-m6`) | 37/37 passaram (6,80 s) | 100% |
+| Capítulos históricos / Variantes `"E se?"` | 10 / 10 (todos provados concluíveis em teste) | 10 / 10 |
+| Build de produção (`tsc` + `vite`) | 696 ms, 0 erros | 0 erros |
+| Pacote gzip (JS / Fontes / Total) | 0,23 MB / 1,00 MB / 1,23 MB | < 10 MB |
+| Primeira tela jogável (desktop) | 1.391 ms | < 5.000 ms |
+| FPS desktop (Playwright) | ~165 fps | ≥ 60 fps |
+| Smoke E2E (1366×768 e 390×844) | OK, 0 erros | 0 erros |
+| `docs/respostas.md` | Verificado — nenhuma pergunta aberta | Checar por marco |
+
+### Próximo passo (Marco M7 — Online)
+Implementar serviços desacoplados (`RankingService`, `DailyService`, `MatchService`) com modo local/mock padrão + cliente remoto, Desafio do Dia determinístico por data (30 turnos + grade hexagonal compartilhável), Perfil com Estado de Coração, Placar Guerra dos Estados por temporada com mapa SVG do Brasil ponderado por população, Partida por Link e Modo Assíncrono, além do backend edge em Cloudflare Workers + Durable Objects validando comandos com `src/core` e `docs/deploy.md`.

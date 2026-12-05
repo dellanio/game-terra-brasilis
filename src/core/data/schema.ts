@@ -218,9 +218,24 @@ export function validateGameData(raw: RawGameDataInput): GameData {
     assertString(o.id, `scenarios[${i}].id`)
     assertString(o.name, `scenarios[${i}].name`)
     assertNumber(o.maxTurns, `scenarios[${i}].maxTurns`)
+    if (Array.isArray(o.startingTechs)) {
+      for (const tid of o.startingTechs as string[]) {
+        assert(technologies[tid], `scenarios[${i}].startingTechs "${tid}" inexistente`)
+      }
+    }
+    if (Array.isArray(o.startingExtraUnits)) {
+      for (const uid of o.startingExtraUnits as string[]) {
+        assert(units[uid], `scenarios[${i}].startingExtraUnits "${uid}" inexistente`)
+      }
+    }
   }
   const scenarioList = raw.scenarios as ScenarioDef[]
   const scenarios = indexById(scenarioList, 'scenarios')
+  for (const sc of scenarioList) {
+    if (sc.whatIfVariantId) {
+      assert(scenarios[sc.whatIfVariantId], `scenario "${sc.id}".whatIfVariantId "${sc.whatIfVariantId}" inexistente`)
+    }
+  }
 
   const stringsObj = assertObject(raw.strings, 'strings')
   const strings: Record<string, string> = {}
