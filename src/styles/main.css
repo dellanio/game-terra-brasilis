@@ -411,7 +411,8 @@ html, body {
 }
 
 .form-field select,
-.form-field input {
+.form-field input,
+.input {
   font-family: var(--font-main);
   padding: 7px 8px;
   border: 2px solid var(--wood);

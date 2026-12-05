@@ -137,5 +137,26 @@ Todos os **10 capítulos históricos da Seção 15 do GDD** e suas **10 variante
 | Smoke E2E (1366×768 e 390×844) | OK, 0 erros | 0 erros |
 | `docs/respostas.md` | Verificado — nenhuma pergunta aberta | Checar por marco |
 
-### Próximo passo (Marco M7 — Online)
-Implementar serviços desacoplados (`RankingService`, `DailyService`, `MatchService`) com modo local/mock padrão + cliente remoto, Desafio do Dia determinístico por data (30 turnos + grade hexagonal compartilhável), Perfil com Estado de Coração, Placar Guerra dos Estados por temporada com mapa SVG do Brasil ponderado por população, Partida por Link e Modo Assíncrono, além do backend edge em Cloudflare Workers + Durable Objects validando comandos com `src/core` e `docs/deploy.md`.
+---
+
+## Marco M7 — Online (`m7`) — Concluído
+
+Todos os sistemas online e de integração social foram implementados atrás de interfaces desacopladas (`RankingService`, `DailyService` e `MatchService` em `src/services/`), com modo local/mock 100% funcional por padrão (sem usar credenciais pessoais e mantendo o site estático jogável offline) e clientes remotos ativáveis via `VITE_API_BASE_URL`:
+- **Desafio do Dia (`src/core/daily.ts`)**: semente UTC determinística por data (`YYYY-MM-DD`), 30 turnos, mesma tribo e mesmo mapa para todos no mesmo dia, ranking diário e **grade hexagonal colorida 6×6 compartilhável** (botões Copiar e WhatsApp na tela de fim de partida, sem revelar a estratégia).
+- **Perfil com Estado de Coração e Guerra dos Estados (`src/ui/BrazilWarMap.tsx`, `src/ui/OnlineModal.tsx`)**: apelido sanitizado, escolha de qualquer um dos 27 estados como Estado de Coração, **mapa SVG do Brasil ao vivo na tela inicial e no placar** colorido pela posição da temporada de 4 semanas, pontuação ponderada (`pontos / √jogadores ativos`, permitindo que Roraima supere São Paulo), bônus de +50% por rivalidade histórica e destaque de Campeão, Vice e Lanterna.
+- **Partida por Link e Modo Assíncrono por Turnos**: criação de sala (2–6 humanos + IAs opcionais, modo Ao Vivo ou Assíncrono), entrada sem cadastro via link `?sala=PIN-XXXX` ou código da sala, envio direto no WhatsApp, indicador **"SUA VEZ!"** nas salas ativas e troca assíncrona offline via **Código da Rodada** copiável.
+- **Backend Edge (`server/` + [`docs/deploy.md`](deploy.md))**: Cloudflare Workers + Durable Objects (`MatchRoomDO` e `SeasonBoardDO`) importando `src/core` (`createGameFromScenario`, `applyCommand`, `runAllPendingAiTurns`) diretamente para validar cada comando no servidor, acompanhados de `server/wrangler.toml`, typecheck estrito com 0 erros e guia completo de deploy e variáveis de ambiente em `docs/deploy.md`.
+
+| Métrica (M7) | Valor medido | Meta |
+| --- | --- | --- |
+| Testes unitários (`core-m0` a `core-m7`, incl. Durable Objects) | 42/42 passaram (8,92 s) | 100% |
+| Typecheck do backend edge (`server/tsconfig.json`) | 0 erros | 0 erros |
+| Build de produção frontend (`tsc` + `vite`) | 570 ms, 0 erros | 0 erros |
+| Pacote gzip (JS / Fontes / Total) | 0,24 MB / 1,00 MB / 1,24 MB | < 10 MB |
+| Primeira tela jogável (desktop) | 1.684 ms | < 5.000 ms |
+| FPS desktop (Playwright) | ~159 fps | ≥ 60 fps |
+| Smoke E2E (1366×768 e 390×844) | OK, 0 erros | 0 erros |
+| `docs/respostas.md` | Verificado — nenhuma pergunta aberta | Checar por marco |
+
+### Próximo passo (Marco M8 — Acabamento)
+Entregar opções completas (volume de música/SFX, qualidade gráfica, velocidade de animação e modos de daltonismo), acessibilidade de teclado (navegação da câmera, atalhos e ARIA), enciclopédia do jogo gerada diretamente dos dados JSON ("Pindorama-pédia"), tela de carregamento e ErrorBoundary com fallback WebGL, revisão de textos em `strings.pt-BR.json`, documentação final (`docs/assets.md`, `docs/audio.md`, `README.md`) e verificação de todos os critérios de aceite finais (incluindo partida completa contra 5 IAs em cada modo sem erros no console e sem travar).

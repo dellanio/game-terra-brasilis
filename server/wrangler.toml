@@ -1,0 +1,22 @@
+name = "pindorama-edge"
+main = "src/index.ts"
+compatibility_date = "2026-04-01"
+compatibility_flags = ["nodejs_compat"]
+
+[vars]
+ALLOWED_ORIGIN = "*"
+SEASON_LENGTH_DAYS = "28"
+MAX_ROOM_IDLE_HOURS = "168"
+PUBLIC_GAME_URL = "https://pindorama-kcbjys7n.manus.game"
+
+[[durable_objects.bindings]]
+name = "MATCH_ROOMS"
+class_name = "MatchRoomDO"
+
+[[durable_objects.bindings]]
+name = "SEASON_BOARD"
+class_name = "SeasonBoardDO"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["MatchRoomDO", "SeasonBoardDO"]

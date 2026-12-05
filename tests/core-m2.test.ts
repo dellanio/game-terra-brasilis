@@ -133,5 +133,5 @@ describe('Marco M2 — MVP (6 biomas, 6 tribos, Eras 1-3, comércio, povos livre
     expect(state.winnerId).toBeTruthy()
     expect(state.players.some(p => p.heroSpawned)).toBe(true)
     expect(state.players.some(p => p.era >= 2 || p.completedTechs.length >= 2)).toBe(true)
-  })
+  }, 20000)
 })

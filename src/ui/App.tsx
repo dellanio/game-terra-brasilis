@@ -2,14 +2,17 @@ import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { AudioManager } from '../audio/AudioManager'
 import {
   applyCommand,
+  buildDailyShareGrid,
   canBuildWonderInCity,
   canFoundCityAt,
   computeDistrictAdjacency,
+  computeGuerraPoints,
   computeMonopolies,
   computeSupplyStatus,
   computeCityYields,
   computeEarnedStars,
   coordKey,
+  createDailyScenario,
   createGameFromScenario,
   evaluateScenarioObjectives,
   evaluateTutorialSteps,
@@ -31,6 +34,8 @@ import {
 import type { AxialCoord, Command, DifficultyLevel, GameData, GameState, ImprovementType, UnitState } from '../core'
 import type { ScenarioDef } from '../core'
 import type { SceneManager } from '../render/SceneManager'
+import { createOnlineServices } from '../services'
+import type { PlayerProfile, RoomStateSnapshot, SeasonLeaderboard } from '../services'
 import { deleteSaveSlot, listSaveSlots, loadGameSlot, saveGameSlot } from '../storage/saveDb'
 import type { SaveSlotMeta } from '../storage/saveDb'
 import { loadCampaignProgress, recordChapterCompletion, totalCampaignStars } from '../storage/campaignProgress'
@@ -38,6 +43,9 @@ import { Minimap } from './Minimap'
 import { CultureModal } from './CultureModal'
 import { ReplayModal } from './ReplayModal'
 import { CampaignModal } from './CampaignModal'
+import { BrazilWarMap } from './BrazilWarMap'
+import { OnlineModal } from './OnlineModal'
+import type { OnlineTab } from './OnlineModal'
 
 export interface AppProps {
   scene: SceneManager
@@ -127,6 +135,16 @@ export function App({ scene, onExposeDebug }: AppProps) {
   const [saves, setSaves] = useState<SaveSlotMeta[]>([])
   const [muted, setMuted] = useState(false)
 
+  // Serviços Online (Marco M7: padrão local/mock; remoto se VITE_API_BASE_URL estiver definida)
+  const services = useMemo(() => createOnlineServices(data), [data])
+  const [showOnlineModal, setShowOnlineModal] = useState(false)
+  const [onlineInitialTab, setOnlineInitialTab] = useState<OnlineTab>('guerra')
+  const [pendingJoinRoomId, setPendingJoinRoomId] = useState<string | null>(null)
+  const [profile, setProfile] = useState<PlayerProfile | null>(null)
+  const [leaderboard, setLeaderboard] = useState<SeasonLeaderboard | null>(null)
+  const [activeRoom, setActiveRoom] = useState<RoomStateSnapshot | null>(null)
+  const [lastGuerraNotice, setLastGuerraNotice] = useState<string | null>(null)
+
   // Configuração de Nova Partida (M2 MVP padrão: 6 tribos, 6 biomas, Eras 1-3)
   const [setupScenarioId, setSetupScenarioId] = useState(data.scenarios.m2_mvp ? 'm2_mvp' : (data.scenarioList[0]?.id ?? 'm1_duelo'))
   const [setupTribeId, setSetupTribeId] = useState(data.tribeList[0]?.id ?? 'amazonas')
@@ -145,8 +163,12 @@ export function App({ scene, onExposeDebug }: AppProps) {
     [],
   )
 
-  const humanPlayer = state ? state.players.find(p => p.isHuman) ?? state.players[0] : null
   const activePlayer = state ? state.players[state.activePlayerIndex] : null
+  const humanPlayer = state
+    ? activeRoom && activePlayer?.isHuman
+      ? activePlayer
+      : (state.players.find(p => p.isHuman) ?? state.players[0])
+    : null
 
   const pushToast = (msg: string) => {
     setToasts(prev => [...prev.slice(-3), msg])
@@ -163,6 +185,24 @@ export function App({ scene, onExposeDebug }: AppProps) {
 
   useEffect(() => {
     void refreshSaves()
+    void services.ranking.getProfile().then(p => setProfile(p))
+    void services.ranking.getCurrentSeason().then(lb => setLeaderboard(lb))
+
+    // Suporte a entrada direta via URL compartilhada (?sala=PIN-XXXX ou ?diario=YYYY-MM-DD)
+    if (typeof window !== 'undefined') {
+      const params = new URLSearchParams(window.location.search)
+      const salaParam = params.get('sala')
+      const diarioParam = params.get('diario')
+      if (salaParam) {
+        setPendingJoinRoomId(salaParam)
+        setOnlineInitialTab('salas')
+        setShowOnlineModal(true)
+      } else if (diarioParam) {
+        setOnlineInitialTab('diario')
+        setShowOnlineModal(true)
+      }
+    }
+
     const previewScenario = data.scenarios.m4_brasil_historico ?? data.scenarios.m2_mvp ?? data.scenarioList[0]!
     const bgState = createGameFromScenario(previewScenario, { seed: 'pindorama-capa-m2' }, data)
     const p0 = bgState.players[0]!
@@ -195,6 +235,8 @@ export function App({ scene, onExposeDebug }: AppProps) {
     )
     setState(fresh)
     setScreen('hud')
+    setActiveRoom(null)
+    setLastGuerraNotice(null)
     setSelectedCoord(null)
     setSelectedUnitId(null)
     setShowTechModal(false)
@@ -228,9 +270,12 @@ export function App({ scene, onExposeDebug }: AppProps) {
     )
     setState(fresh)
     setScreen('hud')
+    setActiveRoom(null)
+    setLastGuerraNotice(null)
     setSelectedCoord(null)
     setSelectedUnitId(null)
     setShowCampaignModal(false)
+    setShowOnlineModal(false)
     setShowTechModal(false)
     setShowDiplomacyModal(false)
     setShowSaveModal(false)
@@ -247,6 +292,53 @@ export function App({ scene, onExposeDebug }: AppProps) {
     const cap = Object.values(fresh.cities).find(c => c.ownerId === fresh.players[0]!.id)
     if (cap) scene.focusOnCoord(cap.coord)
     void saveGameSlot(AUTOSAVE_ID, `Autosave · ${sc.name}`, fresh, true).then(refreshSaves).catch(() => {})
+  }
+
+  const startDailyScenario = (dailySc: ScenarioDef) => {
+    const fresh = createGameFromScenario(
+      dailySc,
+      {
+        seed: dailySc.seed,
+        playerTribeId: dailySc.playerTribeId,
+        aiTribeIds: dailySc.aiTribeIds ? [...dailySc.aiTribeIds] : undefined,
+        difficulty: 'normal',
+      },
+      data,
+    )
+    setState(fresh)
+    setScreen('hud')
+    setActiveRoom(null)
+    setLastGuerraNotice(null)
+    setSelectedCoord(null)
+    setSelectedUnitId(null)
+    setShowOnlineModal(false)
+    setToasts([`Desafio do Dia iniciado: ${dailySc.name} (30 turnos)`])
+    const tribe = data.tribes[dailySc.playerTribeId ?? '']
+    audio.playSfx('city')
+    if (tribe) {
+      audio.startRegionalMusic(tribe.region)
+      speakForHuman(tribe.id, 0)
+    }
+    const cap = Object.values(fresh.cities).find(c => c.ownerId === fresh.players[0]!.id)
+    if (cap) scene.focusOnCoord(cap.coord)
+  }
+
+  const enterOnlineRoom = (snapshot: RoomStateSnapshot) => {
+    setActiveRoom(snapshot)
+    setState(snapshot.state)
+    setScreen('hud')
+    setLastGuerraNotice(null)
+    setSelectedCoord(null)
+    setSelectedUnitId(null)
+    setShowOnlineModal(false)
+    const activeP = snapshot.state.players[snapshot.state.activePlayerIndex] ?? snapshot.state.players[0]!
+    setToasts([
+      `Sala ${snapshot.summary.roomId} aberta — Turno ${snapshot.summary.turn} (${activeP.name})`,
+    ])
+    const cap = Object.values(snapshot.state.cities).find(c => c.ownerId === activeP.id)
+    if (cap) scene.focusOnCoord(cap.coord)
+    const tribe = data.tribes[activeP.tribeId]
+    if (tribe) audio.startRegionalMusic(tribe.region)
   }
 
   const loadFromSlot = async (slotId: string): Promise<boolean> => {
@@ -302,6 +394,18 @@ export function App({ scene, onExposeDebug }: AppProps) {
       collectedEvents.push(...aiRes.events)
     }
 
+    // Se a partida pertence a uma Sala Online / Assíncrona, sincroniza o comando no serviço de salas
+    if (activeRoom && activeRoom.playerToken) {
+      void services.match
+        .submitCommand(activeRoom.summary.roomId, activeRoom.playerToken, cmd)
+        .then(r => {
+          if (r.ok && r.snapshot) {
+            setActiveRoom(r.snapshot)
+          }
+        })
+        .catch(() => {})
+    }
+
     for (const evt of collectedEvents) {
       if (evt.type === 'COMBAT_RESOLVED') {
         const pid = evt.payload?.attackerId as string | undefined
@@ -343,6 +447,44 @@ export function App({ scene, onExposeDebug }: AppProps) {
           chosenTribeId: next.players[0]!.tribeId,
         })
         setCampaignProgress(updated)
+      }
+    }
+    if (next.phase === 'ended' && profile) {
+      const mainHuman = next.players[0]!
+      const guerra = computeGuerraPoints(next, mainHuman.id, setupDifficulty, data)
+      setLastGuerraNotice(
+        `+${guerra.points} pts para ${data.tribes[profile.heartStateId]?.name ?? profile.heartStateId} (${guerra.breakdown})`,
+      )
+      void services.ranking
+        .submitMatchResult({
+          heartStateId: profile.heartStateId,
+          playerName: profile.displayName,
+          playedTribeId: mainHuman.tribeId,
+          points: guerra.points,
+          won: next.winnerId === mainHuman.id,
+          rivalryBonus: guerra.rivalryBonus,
+          mode: next.mode,
+        })
+        .then(async lb => {
+          setLeaderboard(lb)
+          setProfile(await services.ranking.getProfile())
+        })
+        .catch(() => {})
+
+      if (next.mode === 'desafio_dia') {
+        const shareGrid = buildDailyShareGrid(next, mainHuman.id, data)
+        void services.daily
+          .submitDailyScore({
+            dateKey: shareGrid.dateKey,
+            playerName: profile.displayName,
+            heartStateId: profile.heartStateId,
+            tribeId: mainHuman.tribeId,
+            score: mainHuman.score,
+            turnsUsed: next.turn,
+            won: next.winnerId === mainHuman.id,
+            gridPreview: shareGrid.rows[0]?.join('') ?? '',
+          })
+          .catch(() => {})
       }
     }
 
@@ -493,6 +635,25 @@ export function App({ scene, onExposeDebug }: AppProps) {
             <button class="btn btn-gold" data-action="campaign" onClick={() => setShowCampaignModal(true)}>
               Campanha Histórica ({totalCampaignStars(campaignProgress)}/30 ★)
             </button>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
+              <button
+                class="btn btn-primary"
+                data-action="daily-challenge"
+                onClick={() => startDailyScenario(createDailyScenario(new Date().toISOString().slice(0, 10), data))}
+              >
+                Desafio do Dia (30t)
+              </button>
+              <button
+                class="btn"
+                data-action="link-match"
+                onClick={() => {
+                  setOnlineInitialTab('salas')
+                  setShowOnlineModal(true)
+                }}
+              >
+                Partida por Link
+              </button>
+            </div>
             {hasAutoSave && (
               <button class="btn btn-gold" data-action="continue" onClick={() => void loadFromSlot(AUTOSAVE_ID)}>
                 Continuar Última Partida
@@ -504,10 +665,71 @@ export function App({ scene, onExposeDebug }: AppProps) {
               </button>
             )}
           </div>
+          {leaderboard && profile && (
+            <div
+              style={{
+                marginTop: 12,
+                padding: '8px 10px',
+                borderRadius: 8,
+                background: 'rgba(245,235,212,0.85)',
+                border: '1px solid rgba(110,75,38,0.35)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 10,
+                textAlign: 'left',
+                cursor: 'pointer',
+              }}
+              data-action="open-guerra"
+              onClick={() => {
+                setOnlineInitialTab('guerra')
+                setShowOnlineModal(true)
+              }}
+            >
+              <BrazilWarMap leaderboard={leaderboard} data={data} heartStateId={profile.heartStateId} compact />
+              <div style={{ flex: 1, fontSize: '0.78rem', lineHeight: 1.45 }}>
+                <div style={{ fontWeight: 800, color: '#3b2410', fontSize: '0.84rem' }}>
+                  Guerra dos Estados · Temporada {leaderboard.seasonNumber}
+                </div>
+                <div>
+                  Líder: <strong>1º {leaderboard.champion.stateName} ({leaderboard.champion.uf})</strong>
+                </div>
+                <div>
+                  Seu estado:{' '}
+                  <strong>
+                    #{leaderboard.standings.find(s => s.tribeId === profile.heartStateId)?.rank ?? '-'}{' '}
+                    {data.tribes[profile.heartStateId]?.name ?? profile.heartStateId}
+                  </strong>
+                </div>
+                <div style={{ color: '#6b4e2e', fontSize: '0.72rem', marginTop: 2 }}>
+                  Clique para abrir placar ao vivo, perfil e salas →
+                </div>
+              </div>
+            </div>
+          )}
           <p style={{ marginTop: 14, fontSize: '0.78rem', color: '#6b533b' }}>
-            Marco M6 · Campanha Histórica (10 Capítulos + "E se?") · 27 Tribos · 8 Encantados · 20 Receitas · Jornal, Cordel & Replay
+            Marco M7 · Guerra dos Estados · Desafio do Dia · Partida por Link · 10 Capítulos · 27 Tribos · 8 Encantados
           </p>
         </div>
+
+        {showOnlineModal && profile && leaderboard && (
+          <OnlineModal
+            initialTab={onlineInitialTab}
+            initialJoinRoomId={pendingJoinRoomId}
+            services={services}
+            data={data}
+            profile={profile}
+            leaderboard={leaderboard}
+            onProfileChange={setProfile}
+            onLeaderboardChange={setLeaderboard}
+            onStartDaily={startDailyScenario}
+            onEnterRoom={enterOnlineRoom}
+            onClose={() => {
+              setShowOnlineModal(false)
+              setPendingJoinRoomId(null)
+            }}
+          />
+        )}
 
         {showCampaignModal && (
           <CampaignModal
@@ -670,6 +892,56 @@ export function App({ scene, onExposeDebug }: AppProps) {
     <div data-screen="hud" data-active="true">
       {/* Barra Superior */}
       <div class="hud-top">
+        {activeRoom && (
+          <div
+            class="panel-paper"
+            style={{
+              padding: '4px 10px',
+              fontSize: '0.76rem',
+              display: 'flex',
+              alignItems: 'center',
+              gap: 8,
+              flexWrap: 'wrap',
+              borderColor: '#245c36',
+            }}
+          >
+            <strong>
+              Sala {activeRoom.summary.roomId} ({activeRoom.summary.turnMode === 'assincrono' ? 'Assíncrona' : 'Ao Vivo'})
+            </strong>
+            <span>Vez de: {humanPlayer.name}</span>
+            <button
+              class="btn"
+              style={{ padding: '2px 7px', fontSize: '0.72rem' }}
+              onClick={async () => {
+                try {
+                  await navigator.clipboard.writeText(activeRoom.summary.shareUrl)
+                  pushToast('Link da sala copiado!')
+                } catch {
+                  pushToast(activeRoom.summary.shareUrl)
+                }
+              }}
+            >
+              Copiar Link
+            </button>
+            <button
+              class="btn"
+              style={{ padding: '2px 7px', fontSize: '0.72rem' }}
+              onClick={async () => {
+                const code = await services.match.exportRoomShareCode(activeRoom.summary.roomId)
+                if (code) {
+                  try {
+                    await navigator.clipboard.writeText(code)
+                    pushToast('Código da rodada copiado! Envie para o próximo jogador no WhatsApp.')
+                  } catch {
+                    pushToast('Código gerado na aba Partida por Link.')
+                  }
+                }
+              }}
+            >
+              Passar Rodada
+            </button>
+          </div>
+        )}
         <div class="panel-paper yield-bar">
           <span class="yield-item" style={{ color: humanTribe.primaryColor }}>
             ● {humanTribe.name}
@@ -1543,6 +1815,82 @@ export function App({ scene, onExposeDebug }: AppProps) {
               <h3 style={{ fontSize: '1.22rem', textAlign: 'center', marginBottom: 4, color: '#24150a' }}>{chronicle.headline}</h3>
               <p style={{ textAlign: 'center', fontSize: '0.84rem', color: '#5a432d', marginBottom: 10 }}>{chronicle.subheadline}</p>
               <p style={{ fontSize: '0.84rem', lineHeight: 1.5, marginBottom: 12 }}>{chronicle.leadParagraph}</p>
+
+              {lastGuerraNotice && (
+                <div
+                  style={{
+                    padding: '7px 10px',
+                    marginBottom: 10,
+                    borderRadius: 6,
+                    background: '#e9f6ec',
+                    border: '1px solid #2b7a42',
+                    fontSize: '0.8rem',
+                    color: '#1b4f2b',
+                    fontWeight: 700,
+                  }}
+                >
+                  Guerra dos Estados: {lastGuerraNotice}
+                </div>
+              )}
+
+              {state.mode === 'desafio_dia' && (() => {
+                const shareUrl =
+                  typeof window !== 'undefined'
+                    ? `${window.location.origin}/?diario=${state.scenarioId.replace('daily_', '')}`
+                    : undefined
+                const grid = buildDailyShareGrid(state, humanPlayer.id, data, shareUrl)
+                return (
+                  <div
+                    style={{
+                      padding: 10,
+                      marginBottom: 12,
+                      borderRadius: 8,
+                      background: '#f7efe0',
+                      border: '1px solid #b5925d',
+                      textAlign: 'center',
+                    }}
+                  >
+                    <div style={{ fontWeight: 700, fontSize: '0.86rem', marginBottom: 4 }}>
+                      Resultado Compartilhável — Desafio do Dia ({grid.dateKey})
+                    </div>
+                    <pre
+                      style={{
+                        margin: '6px auto',
+                        fontSize: '0.95rem',
+                        lineHeight: 1.25,
+                        fontFamily: 'monospace',
+                        whiteSpace: 'pre-wrap',
+                      }}
+                    >
+                      {grid.rows.map((r, idx) => (idx % 2 === 1 ? ' ' : '') + r.join('')).join('\n')}
+                    </pre>
+                    <div style={{ display: 'flex', justifyContent: 'center', gap: 8, flexWrap: 'wrap', marginTop: 6 }}>
+                      <button
+                        class="btn btn-primary"
+                        onClick={async () => {
+                          try {
+                            await navigator.clipboard.writeText(grid.text)
+                            pushToast('Grade do Desafio do Dia copiada!')
+                          } catch {
+                            pushToast('Copie o resultado acima.')
+                          }
+                        }}
+                      >
+                        Copiar Grade Hexagonal
+                      </button>
+                      <a
+                        class="btn"
+                        style={{ textDecoration: 'none' }}
+                        target="_blank"
+                        rel="noreferrer"
+                        href={`https://wa.me/?text=${encodeURIComponent(grid.text)}`}
+                      >
+                        Enviar no WhatsApp
+                      </a>
+                    </div>
+                  </div>
+                )
+              })()}
 
               {activeScenario?.historicalSheet && (
                 <div style={{ padding: 10, marginBottom: 12, background: 'rgba(139,90,43,0.1)', borderRadius: 6, border: '1px solid rgba(76,47,25,0.35)', fontSize: '0.8rem', lineHeight: 1.48 }}>
