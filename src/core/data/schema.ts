@@ -170,6 +170,13 @@ export function validateGameData(raw: RawGameDataInput): GameData {
   const wonders = indexById(wonderList, 'wonders')
 
   assert(Array.isArray(raw.enchanted), 'enchanted deve ser array')
+  for (const [i, item] of raw.enchanted.entries()) {
+    const o = assertObject(item, `enchanted[${i}]`)
+    assertString(o.id, `enchanted[${i}].id`)
+    assertString(o.name, `enchanted[${i}].name`)
+    assertNumber(o.maxHp, `enchanted[${i}].maxHp`)
+    assertNumber(o.strength, `enchanted[${i}].strength`)
+  }
   const enchantedList = raw.enchanted as EnchantedDef[]
   const enchanted = indexById(enchantedList, 'enchanted')
 
@@ -178,6 +185,15 @@ export function validateGameData(raw: RawGameDataInput): GameData {
   const festivals = indexById(festivalList, 'festivals')
 
   assert(Array.isArray(raw.recipes), 'recipes deve ser array')
+  for (const [i, item] of raw.recipes.entries()) {
+    const o = assertObject(item, `recipes[${i}]`)
+    assertString(o.id, `recipes[${i}].id`)
+    assertString(o.name, `recipes[${i}].name`)
+    assert(Array.isArray(o.ingredients) && o.ingredients.length === 2, `recipes[${i}].ingredients deve ter 2 recursos`)
+    const ing = o.ingredients as string[]
+    assert(resources[ing[0]!], `recipes[${i}].ingredients[0] "${ing[0]}" inexistente`)
+    assert(resources[ing[1]!], `recipes[${i}].ingredients[1] "${ing[1]}" inexistente`)
+  }
   const recipeList = raw.recipes as RecipeDef[]
   const recipes = indexById(recipeList, 'recipes')
 

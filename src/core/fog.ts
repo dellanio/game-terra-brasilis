@@ -89,6 +89,18 @@ export function recomputeFogForPlayer(state: GameState, player: PlayerState, dat
       revealFrom(fp.coord, 3, true)
     }
   }
+
+  // Saci capturado atua como espião revelando a capital inimiga mais próxima e arredores do Saci
+  for (const enc of Object.values(state.enchanted)) {
+    if (enc.defId === 'saci' && enc.capturedBy === player.id) {
+      revealFrom(enc.coord, 2, true)
+      const enemyCap = Object.values(state.cities).find(c => c.ownerId !== player.id && c.isCapital)
+      if (enemyCap) revealFrom(enemyCap.coord, 2, true)
+    }
+    if (enc.active && enc.pactOwnerId === player.id) {
+      revealFrom(enc.coord, 2, true)
+    }
+  }
 }
 
 function isSightBlockedAtDist2(

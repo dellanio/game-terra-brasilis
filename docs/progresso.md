@@ -91,5 +91,30 @@ Todas as **27 tribos brasileiras** (26 estados + Distrito Federal) foram impleme
 | Smoke E2E (1366×768 e 390×844) | OK, 0 erros | 0 erros |
 | `docs/respostas.md` | Verificado — nenhuma pergunta aberta | Checar por marco |
 
-### Próximo passo (Marco M5 — Inovações culturais offline da Seção 13)
-Implementar os 8 Encantados do folclore com regras próprias, Vitória do Guardião (floresta em pé), Festas Regionais com barra de festividade, Cozinha Brasileira (~20 receitas combinando recursos), Jeitinho Brasileiro, Rivalidades Históricas, Narração esportiva em texto, Primeira Página de Jornal + Cordel de 4 estrofes na tela de fim de partida e Replay acelerado exportável.
+---
+
+## Marco M5 — Inovações culturais offline da Seção 13 (`m5`) — Concluído
+
+Todas as inovações culturais offline da Seção 13 do GDD foram entregues no núcleo puro (`src/core/`), nos arquivos de dados JSON validados, no renderizador 3D, no áudio e na interface:
+- **8 Encantados do folclore brasileiro** (`src/data/enchanted.json`, com notas folclóricas respeitosas): `Curupira` (desorienta desmatadores / pacto +25% defesa em florestas), `Saci-Pererê` (furto e atraso / captura na peneira como espião revelando mapa e rendendo +5 ouro/t), `Iara` (imobiliza navios / pacto defensivo naval), `Boitatá` (protege campos contra queimada e desmatamento / pacto protetor), `Mapinguari` (chefe lendário protegendo recurso raro com grande recompensa), `Boto Cor-de-Rosa` (pacto fluvial / conversão em rios), `Cuca` (evento noturno global a cada 18 turnos ameaçando cidades sem guarnição) e `Caipora` (tributo dobrando rendimento de caça), com modelos 3D estilizados distintos em `EntityRenderer.ts`.
+- **Vitória Guardião (Floresta em Pé)**: comando `DEFOREST` (+20 produção imediata com reação do Curupira/Boitatá) e rota alternativa de preservação a partir da Era 3 (≥ 5 hexágonos de floresta nativa intactos, ≥ 60% preservado, liderança nacional em preservação e meta de ouro por 3 turnos seguidos).
+- **Festas Regionais** (`START_FESTIVAL`): todas as 27 festas estaduais invocáveis na cidade (1× por Era) com luzes e bandeirinhas 3D, SFX dedicado, atração populacional de cidades vizinhas, +ouro e +estabilidade.
+- **Cozinha Regional Brasileira** (`src/data/recipes.json`): **20 receitas típicas** combinando pares de recursos disponíveis no território ou em rotas comerciais (`COOK_RECIPE`), com descoberta por experimentação e efeitos ativos por 6 turnos (cura em floresta, força de cavalaria, crescimento, ouro de portos/rotas, ciência, produção, defesa, movimento e estabilidade).
+- **Jeitinho Brasileiro** (`USE_JEITINHO`): recarga por Era e por feitos (batalhas, conquistas, pactos, receitas e festas) com os 4 modos: mover após atacar, concluir obra na hora, atravessar fronteiras fechadas e desfazer a última jogada com preservação do histórico determinístico.
+- **Rivalidades Históricas e Narração Esportiva**: 2× XP simétrico entre rivais estaduais e transmissão ao vivo estilo locutor de futebol em batalhas decisivas, capturas de capitais, festas e encontros com Encantados.
+- **Primeira Página de Jornal + Cordel de 4 Estrofes + Replay Exportável** (`src/core/chronicle.ts`, `src/ui/ReplayModal.tsx`): tela de fim de partida exibindo a edição especial da **Gazeta de Pindorama** e um folheto de cordel rimado de 4 estrofes gerado dos eventos reais da partida, além de replay acelerado em Canvas com exportação de vídeo `.webm` e replay determinístico `.json` (`exportReplayPayload` / `replayFromPayload`).
+
+| Métrica (M5) | Valor medido | Meta |
+| --- | --- | --- |
+| Testes unitários (`core-m0` a `core-m5`) | 33/33 passaram (6,87 s) | 100% |
+| Encantados / Receitas Regionais / Festas | 8 / 20 / 27 | 8 / ~20 / 27 |
+| Replay determinístico (`replayFromPayload`) | 100% estado final idêntico (`rngState`, pontos, ouro, cidades, unidades) | Exato |
+| Build de produção (`tsc` + `vite`) | 390 ms, 0 erros | 0 erros |
+| Pacote gzip (JS / Fontes / Total) | 0,22 MB / 1,00 MB / 1,22 MB | < 10 MB |
+| Primeira tela jogável (desktop) | 1.323 ms | < 5.000 ms |
+| FPS desktop (Playwright) | ~162 fps | ≥ 60 fps |
+| Smoke E2E (1366×768 e 390×844) | OK, 0 erros | 0 erros |
+| `docs/respostas.md` | Verificado — nenhuma pergunta aberta | Checar por marco |
+
+### Próximo passo (Marco M6 — Campanha Histórica)
+Implementar os 10 capítulos históricos da Seção 15 do GDD como cenários jogáveis com abertura em cordel, 3 objetivos com sistema de estrelas, eventos datados, ficha histórica didática e variante "E se?" desbloqueada ao concluir, com o Capítulo 1 funcionando como tutorial guiado e teste automatizado provando que cada objetivo principal é alcançável.

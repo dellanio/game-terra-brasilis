@@ -48,7 +48,15 @@
     "wonder_teatro_amazonas": { "source": "procedural:wonder", "scale": 1.25, "rotationY": 0 },
     "wonder_madeira_mamore": { "source": "procedural:wonder", "scale": 1.2, "rotationY": 0 },
     "wonder_itaipu": { "source": "procedural:wonder", "scale": 1.3, "rotationY": 0 },
-    "wonder_plano_piloto": { "source": "procedural:wonder", "scale": 1.3, "rotationY": 0 }
+    "wonder_plano_piloto": { "source": "procedural:wonder", "scale": 1.3, "rotationY": 0 },
+    "enc_curupira": { "source": "procedural:enc_curupira", "scale": 1.15, "rotationY": 0, "animations": { "idle": "idle", "walk": "walk", "attack": "attack", "hit": "hit", "die": "die" } },
+    "enc_saci": { "source": "procedural:enc_saci", "scale": 1.05, "rotationY": 0, "animations": { "idle": "idle", "walk": "walk", "attack": "attack", "hit": "hit", "die": "die" } },
+    "enc_iara": { "source": "procedural:enc_iara", "scale": 1.15, "rotationY": 0, "animations": { "idle": "idle", "walk": "walk", "attack": "attack", "hit": "hit", "die": "die" } },
+    "enc_boitata": { "source": "procedural:enc_boitata", "scale": 1.25, "rotationY": 0, "animations": { "idle": "idle", "walk": "walk", "attack": "attack", "hit": "hit", "die": "die" } },
+    "enc_mapinguari": { "source": "procedural:enc_mapinguari", "scale": 1.45, "rotationY": 0, "animations": { "idle": "idle", "walk": "walk", "attack": "attack", "hit": "hit", "die": "die" } },
+    "enc_boto": { "source": "procedural:enc_boto", "scale": 1.12, "rotationY": 0, "animations": { "idle": "idle", "walk": "walk", "attack": "attack", "hit": "hit", "die": "die" } },
+    "enc_cuca": { "source": "procedural:enc_cuca", "scale": 1.3, "rotationY": 0, "animations": { "idle": "idle", "walk": "walk", "attack": "attack", "hit": "hit", "die": "die" } },
+    "enc_caipora": { "source": "procedural:enc_caipora", "scale": 1.12, "rotationY": 0, "animations": { "idle": "idle", "walk": "walk", "attack": "attack", "hit": "hit", "die": "die" } }
   },
   "audio": {
     "music_norte": { "source": "procedural:carimbo", "loop": true, "volume": 0.45 },
@@ -60,6 +68,8 @@
     "sfx_move": { "source": "procedural:sfx_move", "volume": 0.5 },
     "sfx_combat": { "source": "procedural:sfx_combat", "volume": 0.65 },
     "sfx_city": { "source": "procedural:sfx_city", "volume": 0.65 },
-    "sfx_turn": { "source": "procedural:sfx_turn", "volume": 0.45 }
+    "sfx_turn": { "source": "procedural:sfx_turn", "volume": 0.45 },
+    "sfx_festival": { "source": "procedural:sfx_festival", "volume": 0.65 },
+    "sfx_enchanted": { "source": "procedural:sfx_enchanted", "volume": 0.6 }
   }
 }

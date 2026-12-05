@@ -46,6 +46,24 @@
     "description": "Madeira de lei para construções, embarcações e fortificações."
   },
   {
+    "id": "feijao",
+    "name": "Feijão",
+    "category": "basico",
+    "biomes": ["cerrado", "mata_atlantica", "caatinga"],
+    "bonusYields": { "food": 2, "production": 0, "gold": 0, "science": 0 },
+    "improvementRequired": "roca",
+    "description": "Base da mesa brasileira em roças do interior, do sertão e do litoral."
+  },
+  {
+    "id": "sal",
+    "name": "Sal",
+    "category": "basico",
+    "biomes": ["caatinga", "agua"],
+    "bonusYields": { "food": 0, "production": 0, "gold": 2, "science": 0 },
+    "improvementRequired": "salina",
+    "description": "Extraído das salinas costeiras; essencial para conservação de carnes e comércio."
+  },
+  {
     "id": "acucar",
     "name": "Açúcar",
     "category": "luxo",

@@ -157,6 +157,22 @@ export function computeTileYields(
     y.food += 1
   }
 
+  // Encantados aliados/tributados (M5)
+  if (owner) {
+    for (const enc of Object.values(state.enchanted)) {
+      if (enc.defId === 'boitata' && enc.pactOwnerId === owner.id && (tile.improvement === 'curral' || tile.improvement === 'fazenda')) {
+        y.food += 1
+        y.gold += 1
+      }
+      if (enc.defId === 'iara' && enc.pactOwnerId === owner.id && (tile.navigableRiver || tile.riverEdges.length > 0)) {
+        y.food += 1
+      }
+      if (enc.defId === 'caipora' && enc.tributePaidBy.includes(owner.id) && (tile.resource === 'gado' || tile.resource === 'peixe')) {
+        y.food *= 2
+      }
+    }
+  }
+
   return y
 }
 
@@ -359,9 +375,17 @@ export function computeCityYields(city: CityState, state: GameState, owner: Play
     const rec = data.recipes[dish.recipeId]
     if (!rec) continue
     if (rec.effectType === 'city_growth') total.food += Math.round(rec.effectValue)
-    if (rec.effectType === 'production') total.production = Math.ceil(total.production * (1 + rec.effectValue))
-    if (rec.effectType === 'science') total.science = Math.ceil(total.science * (1 + rec.effectValue))
-    if (rec.effectType === 'port_gold' && city.districts.some(d => d.type === 'porto')) total.gold += Math.round(rec.effectValue)
+    if (rec.effectType === 'production') total.production += Math.round(rec.effectValue)
+    if (rec.effectType === 'science') total.science += Math.round(rec.effectValue)
+    if (rec.effectType === 'port_gold') {
+      const isCoastal =
+        city.districts.some(d => d.type === 'porto') ||
+        hexNeighbors(city.coord).some(nb => {
+          const nt = state.tiles[coordKey(nb)]
+          return Boolean(nt && (nt.biome === 'agua' || nt.navigableRiver))
+        })
+      if (isCoastal) total.gold += Math.round(rec.effectValue)
+    }
   }
 
   // Dificuldade da IA (apenas bônus de rendimento, nunca trapaça de visão)
@@ -453,4 +477,78 @@ export function expandCityTerritory(city: CityState, state: GameState): HexTile 
   chosen.cityId = city.id
   city.territory.push(coordKey(chosen))
   return chosen
+}
+
+export function getPlayerAvailableResources(state: GameState, playerId: string): string[] {
+  const resSet = new Set<string>()
+  for (const tile of Object.values(state.tiles)) {
+    if (tile.ownerId === playerId && tile.resource) {
+      resSet.add(tile.resource)
+    }
+  }
+  // Recursos também acessíveis na cidade parceira de rotas comerciais ativas
+  for (const route of state.tradeRoutes) {
+    if (route.ownerId !== playerId || route.blocked) continue
+    const partnerCity = state.cities[route.toCityId]
+    if (!partnerCity) continue
+    for (const tk of partnerCity.territory) {
+      const r = state.tiles[tk]?.resource
+      if (r) resSet.add(r)
+    }
+  }
+  return [...resSet].sort()
+}
+
+export interface GuardianMetrics {
+  readonly preservedNativeTiles: number
+  readonly totalNativeTiles: number
+  readonly preservedRatio: number
+  readonly gold: number
+  readonly goldGoal: number
+  readonly minEra: number
+  readonly currentEra: number
+  readonly isLeader: boolean
+  readonly qualifies: boolean
+}
+
+export function computeGuardianMetrics(state: GameState, playerId: string): GuardianMetrics {
+  const countPreserved = (pid: string) => {
+    let preserved = 0
+    let totalNative = 0
+    for (const tile of Object.values(state.tiles)) {
+      if (tile.ownerId !== pid) continue
+      if (tile.nativeForest) {
+        totalNative += 1
+        if (!tile.deforested) preserved += 1
+      }
+    }
+    return { preserved, totalNative }
+  }
+
+  const mine = countPreserved(playerId)
+  let maxPreserved = mine.preserved
+  for (const p of state.players) {
+    if (!p.alive) continue
+    const c = countPreserved(p.id).preserved
+    if (c > maxPreserved) maxPreserved = c
+  }
+  const player = state.players.find(p => p.id === playerId)
+  const gold = player?.gold ?? 0
+  const currentEra = player?.era ?? 1
+  const minEra = 3
+  const goldGoal = state.maxTurns >= 120 ? 900 : 450
+  const preservedRatio = mine.totalNative > 0 ? mine.preserved / mine.totalNative : 0
+  const isLeader = mine.preserved > 0 && mine.preserved >= maxPreserved
+  const qualifies = currentEra >= minEra && mine.preserved >= 5 && preservedRatio >= 0.6 && isLeader && gold >= goldGoal
+  return {
+    preservedNativeTiles: mine.preserved,
+    totalNativeTiles: mine.totalNative,
+    preservedRatio,
+    gold,
+    goldGoal,
+    minEra,
+    currentEra,
+    isLeader,
+    qualifies,
+  }
 }

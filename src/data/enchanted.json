@@ -1,1 +1,86 @@
-[]
+[
+  {
+    "id": "curupira",
+    "name": "Curupira",
+    "biomes": ["amazonia", "mata_atlantica"],
+    "maxHp": 60,
+    "strength": 18,
+    "assetId": "enc_curupira",
+    "mechanicDescription": "Guardião das matas: desmatar perto dele desorienta unidades por 2 turnos; firmar pacto preservando a mata concede +20% de defesa em florestas.",
+    "folkloreNote": "Entidade protetora das florestas nas tradições indígenas Tupi-Guarani, conhecida pelos pés voltados para trás para despistar caçadores e desmatadores."
+  },
+  {
+    "id": "saci",
+    "name": "Saci-Pererê",
+    "biomes": ["cerrado", "mata_atlantica"],
+    "maxHp": 45,
+    "strength": 14,
+    "assetId": "enc_saci",
+    "mechanicDescription": "Travesso do redemoinho: furta ouro de rotas comerciais e embaralha a produção vizinha; se capturado, atua como espião revelando inimigos e gerando +5 ouro/turno.",
+    "folkloreNote": "Figura lendária do folclore brasileiro de raízes indígenas e afro-brasileiras, associada aos redemoinhos, às trilhas do interior e à perspicácia."
+  },
+  {
+    "id": "iara",
+    "name": "Iara",
+    "biomes": ["amazonia", "pantanal", "agua"],
+    "requiresRiver": true,
+    "maxHp": 55,
+    "strength": 16,
+    "assetId": "enc_iara",
+    "mechanicDescription": "Senhora das águas: imobiliza embarcações hostis por 1 turno; aliada por pacto, protege os rios da tribo (+20% defesa fluvial e +1 comida em rios).",
+    "folkloreNote": "Mãe-d'água das tradições amazônicas e ribeirinhas, guardiã dos rios, igarapés e peixes."
+  },
+  {
+    "id": "boitata",
+    "name": "Boitatá",
+    "biomes": ["pampa", "cerrado"],
+    "maxHp": 65,
+    "strength": 20,
+    "assetId": "enc_boitata",
+    "mechanicDescription": "Serpente de fogo protetora dos campos: queima melhorias de quem desmata próximo; aliada a quem preserva, concede +1 comida e +1 ouro em currais e campos.",
+    "folkloreNote": "Do tupi mba'etatá (coisa de fogo), protetora ancestral dos campos e matas contra incêndios predatórios, muito presente no Sul e no Centro-Oeste."
+  },
+  {
+    "id": "mapinguari",
+    "name": "Mapinguari",
+    "biomes": ["amazonia"],
+    "isBoss": true,
+    "maxHp": 95,
+    "strength": 26,
+    "assetId": "enc_mapinguari",
+    "mechanicDescription": "Chefe da mata profunda: guarda um recurso raro no coração da Amazônia; derrotá-lo exige ataque combinado e rende +80 ouro, +40 ciência e domínio da casa.",
+    "folkloreNote": "Lenda amazônica da floresta fechada, associada à memória oral de grandes guardiões da mata intocada."
+  },
+  {
+    "id": "boto",
+    "name": "Boto Encantado",
+    "biomes": ["amazonia", "pantanal"],
+    "requiresRiver": true,
+    "maxHp": 50,
+    "strength": 15,
+    "assetId": "enc_boto",
+    "mechanicDescription": "Encantado das várzeas: em pacto, uma vez por era pode seduzir e converter uma unidade inimiga adjacente a rio para o lado da tribo.",
+    "folkloreNote": "Narrativa clássica das comunidades ribeirinhas da Amazônia, celebrada nas festas noturnas às margens dos grandes rios."
+  },
+  {
+    "id": "cuca",
+    "name": "Cuca",
+    "biomes": ["amazonia", "mata_atlantica", "cerrado", "caatinga", "pantanal", "pampa"],
+    "isGlobalEvent": true,
+    "maxHp": 70,
+    "strength": 22,
+    "assetId": "enc_cuca",
+    "mechanicDescription": "Evento global noturno (3 turnos): enquanto a Cuca ronda, cidades sem guarnição militar correm risco de perder 1 de população.",
+    "folkloreNote": "Personagem do imaginário popular ibero-brasileiro eternizada nas cantigas de ninar e na literatura brasileira."
+  },
+  {
+    "id": "caipora",
+    "name": "Caipora",
+    "biomes": ["caatinga", "cerrado"],
+    "maxHp": 55,
+    "strength": 17,
+    "assetId": "enc_caipora",
+    "mechanicDescription": "Guardiã da caça: aceita tributo em comida (10) ou pacto para liberar a caça com respeito, dobrando o rendimento de gado e peixe por 8 turnos.",
+    "folkloreNote": "Do tupi ka'apora (habitante da mata), entidade indígena protetora da fauna contra caçadores gananciosos no Nordeste e no interior."
+  }
+]

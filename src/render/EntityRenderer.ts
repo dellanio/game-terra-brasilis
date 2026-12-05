@@ -209,21 +209,9 @@ export class EntityRenderer {
       const tile = state.tiles[k]
       if (!tile) continue
       const { x, z } = axialToWorld(enc.coord, HEX_RADIUS)
-      const orb = new THREE.Group()
-      const body = new THREE.Mesh(
-        new THREE.OctahedronGeometry(0.26, 0),
-        new THREE.MeshStandardMaterial({ color: '#ff6f3c', emissive: '#661a00', flatShading: true }),
-      )
-      body.position.y = 0.42
-      const halo = new THREE.Mesh(
-        new THREE.TorusGeometry(0.32, 0.04, 6, 12),
-        new THREE.MeshBasicMaterial({ color: '#ffe066' }),
-      )
-      halo.rotation.x = Math.PI / 2
-      halo.position.y = 0.2
-      orb.add(body, halo)
-      orb.position.set(x, mapMesh.getTileSurfaceY(tile), z)
-      this.extrasGroup.add(orb)
+      const mesh = this.createEnchantedMesh(enc.defId, Boolean(enc.pactOwnerId))
+      mesh.position.set(x, mapMesh.getTileSurfaceY(tile), z)
+      this.extrasGroup.add(mesh)
     }
 
     // Acampamentos de saqueadores (piratas / contrabandistas)
@@ -331,6 +319,135 @@ export class EntityRenderer {
       g.add(pole, flag)
     }
 
+    // Festa Regional ativa: anel luminoso + bandeirinhas coloridas ao redor da cidade
+    if (city.festivalTurnsRemaining > 0) {
+      const festColors = ['#e63946', '#f4a261', '#2a9d8f', '#e9c46a', '#457b9d', '#9b5de5']
+      for (let i = 0; i < 6; i += 1) {
+        const ang = (i / 6) * Math.PI * 2
+        const lantern = new THREE.Mesh(
+          new THREE.OctahedronGeometry(0.09, 0),
+          new THREE.MeshBasicMaterial({ color: festColors[i % festColors.length] }),
+        )
+        lantern.position.set(Math.cos(ang) * 0.62, 0.72 + (i % 2) * 0.08, Math.sin(ang) * 0.62)
+        g.add(lantern)
+      }
+      const festHalo = new THREE.Mesh(
+        new THREE.RingGeometry(0.76, 0.86, 12),
+        new THREE.MeshBasicMaterial({ color: '#ffd166', side: THREE.DoubleSide }),
+      )
+      festHalo.rotation.x = -Math.PI / 2
+      festHalo.position.y = 0.04
+      g.add(festHalo)
+    }
+
+    return g
+  }
+
+  private createEnchantedMesh(defId: string, allied: boolean): THREE.Group {
+    const g = new THREE.Group()
+    const haloColor = allied ? '#2ec4b6' : '#ffe066'
+    const halo = new THREE.Mesh(
+      new THREE.TorusGeometry(0.36, 0.035, 6, 14),
+      new THREE.MeshBasicMaterial({ color: haloColor }),
+    )
+    halo.rotation.x = Math.PI / 2
+    halo.position.y = 0.08
+    g.add(halo)
+
+    switch (defId) {
+      case 'curupira': {
+        const body = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.12, 0.16, 0.42, 6),
+          new THREE.MeshStandardMaterial({ color: '#2d6a4f', flatShading: true }),
+        )
+        body.position.y = 0.26
+        const flameHair = new THREE.Mesh(
+          new THREE.ConeGeometry(0.18, 0.28, 5),
+          new THREE.MeshStandardMaterial({ color: '#e63946', emissive: '#6a1208', flatShading: true }),
+        )
+        flameHair.position.y = 0.6
+        g.add(body, flameHair)
+        break
+      }
+      case 'saci': {
+        const swirl = new THREE.Mesh(
+          new THREE.ConeGeometry(0.22, 0.45, 7),
+          new THREE.MeshStandardMaterial({ color: '#a68a64', transparent: true, opacity: 0.78, flatShading: true }),
+        )
+        swirl.rotation.x = Math.PI
+        swirl.position.y = 0.24
+        const cap = new THREE.Mesh(
+          new THREE.ConeGeometry(0.14, 0.26, 6),
+          new THREE.MeshStandardMaterial({ color: '#d62828', emissive: '#4d0808', flatShading: true }),
+        )
+        cap.position.y = 0.56
+        g.add(swirl, cap)
+        break
+      }
+      case 'iara': {
+        const wave = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.14, 0.26, 0.46, 7),
+          new THREE.MeshStandardMaterial({ color: '#00a896', emissive: '#024d47', flatShading: true }),
+        )
+        wave.position.y = 0.26
+        const crown = new THREE.Mesh(
+          new THREE.OctahedronGeometry(0.14, 0),
+          new THREE.MeshStandardMaterial({ color: '#f4d35e', emissive: '#6e5607', flatShading: true }),
+        )
+        crown.position.y = 0.58
+        g.add(wave, crown)
+        break
+      }
+      case 'boitata': {
+        const coil1 = new THREE.Mesh(
+          new THREE.TorusGeometry(0.22, 0.08, 6, 10),
+          new THREE.MeshStandardMaterial({ color: '#f77f00', emissive: '#8f2d00', flatShading: true }),
+        )
+        coil1.rotation.x = Math.PI / 2
+        coil1.position.y = 0.2
+        const head = new THREE.Mesh(
+          new THREE.OctahedronGeometry(0.16, 0),
+          new THREE.MeshStandardMaterial({ color: '#fcbf49', emissive: '#aa4400', flatShading: true }),
+        )
+        head.position.set(0.16, 0.44, 0)
+        g.add(coil1, head)
+        break
+      }
+      case 'mapinguari': {
+        const torso = new THREE.Mesh(
+          new THREE.DodecahedronGeometry(0.32, 0),
+          new THREE.MeshStandardMaterial({ color: '#4a2c2a', flatShading: true }),
+        )
+        torso.position.y = 0.42
+        const eye = new THREE.Mesh(
+          new THREE.SphereGeometry(0.09, 6, 6),
+          new THREE.MeshBasicMaterial({ color: '#ff3b30' }),
+        )
+        eye.position.set(0, 0.52, 0.26)
+        g.add(torso, eye)
+        break
+      }
+      case 'boto': {
+        const arc = new THREE.Mesh(
+          new THREE.CapsuleGeometry(0.11, 0.28, 4, 6),
+          new THREE.MeshStandardMaterial({ color: '#ff8fab', emissive: '#6b1d35', flatShading: true }),
+        )
+        arc.rotation.z = Math.PI / 3
+        arc.position.y = 0.36
+        g.add(arc)
+        break
+      }
+      default: {
+        // Caipora / padrão
+        const body = new THREE.Mesh(
+          new THREE.OctahedronGeometry(0.24, 0),
+          new THREE.MeshStandardMaterial({ color: '#c9a227', emissive: '#594205', flatShading: true }),
+        )
+        body.position.y = 0.38
+        g.add(body)
+        break
+      }
+    }
     return g
   }
 

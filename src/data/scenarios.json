@@ -48,7 +48,7 @@
     "aiTribeIds": ["pernambuco", "piaui", "minas_gerais", "mato_grosso_do_sul", "rio_grande_do_sul"],
     "aiCount": 5,
     "seed": "pindorama-m2-mvp",
-    "victoryTypes": ["dominacao", "economica", "pontuacao"]
+    "victoryTypes": ["dominacao", "economica", "guardiao", "pontuacao"]
   },
   {
     "id": "m3_epico",
@@ -65,7 +65,7 @@
     "aiTribeIds": ["pernambuco", "piaui", "minas_gerais", "mato_grosso_do_sul", "rio_grande_do_sul"],
     "aiCount": 5,
     "seed": "pindorama-m3-epico",
-    "victoryTypes": ["dominacao", "economica", "pontuacao"]
+    "victoryTypes": ["dominacao", "economica", "guardiao", "pontuacao"]
   },
   {
     "id": "m4_brasil_historico",
@@ -82,7 +82,7 @@
     "aiTribeIds": ["bahia", "minas_gerais", "sao_paulo", "rio_grande_do_sul", "goias", "pernambuco"],
     "aiCount": 6,
     "seed": "pindorama-brasil-historico",
-    "victoryTypes": ["dominacao", "economica", "pontuacao"]
+    "victoryTypes": ["dominacao", "economica", "guardiao", "pontuacao"]
   },
   {
     "id": "m4_brasil_epico_27",
@@ -98,6 +98,6 @@
     "playerTribeId": "amazonas",
     "aiCount": 26,
     "seed": "pindorama-brasil-27",
-    "victoryTypes": ["dominacao", "economica", "pontuacao"]
+    "victoryTypes": ["dominacao", "economica", "guardiao", "pontuacao"]
   }
 ]

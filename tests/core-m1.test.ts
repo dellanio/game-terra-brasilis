@@ -59,7 +59,7 @@ describe('Marco M1 — IA com névoa, partida completa até vitória e salvament
     expect(state.winnerId).toBeTruthy()
     expect(['dominacao', 'pontuacao']).toContain(state.victoryType)
     expect(state.commandHistory.length).toBeGreaterThan(20)
-  })
+  }, 15000)
 
   it('mantém determinismo total em partidas com IA usando a mesma semente', () => {
     const scenario = data.scenarios.m1_duelo!

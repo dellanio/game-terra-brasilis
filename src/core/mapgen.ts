@@ -1,12 +1,13 @@
 import { coordKey, hexDirectionIndex, hexDistance, hexInRadius, hexNeighbors, offsetToAxial } from './hex'
 import type { AxialCoord, HexKey } from './hex'
 import { nextInt, nextRandom } from './rng'
-import type { FreePeopleState, FreePeopleType, GameData, HexTile, ReliefType, RiverBasin, ScenarioDef } from './types'
+import type { EnchantedState, FreePeopleState, FreePeopleType, GameData, HexTile, ReliefType, RiverBasin, ScenarioDef } from './types'
 
 export interface GeneratedMapResult {
   tiles: Record<HexKey, HexTile>
   starts: AxialCoord[]
   freePeoples: Record<string, FreePeopleState>
+  enchanted: Record<string, EnchantedState>
   rngState: number
 }
 
@@ -454,5 +455,57 @@ export function generateMap(
     }
   }
 
-  return { tiles, starts, freePeoples, rngState: rng }
+  // Encantados do folclore brasileiro (7 seres no mapa; Cuca atua como evento global)
+  const enchanted: Record<string, EnchantedState> = {}
+  const usedEncCoords: AxialCoord[] = [...usedFpCoords]
+  if (scenario.maxEra >= 2 || width >= 16) {
+    for (const encDef of data.enchantedList) {
+      if (encDef.isGlobalEvent) continue
+      const candidates = Object.values(tiles).filter(t => {
+        if (t.relief === 'serra') return false
+        if (!encDef.biomes.includes(t.biome)) return false
+        if (encDef.requiresRiver && !t.navigableRiver && t.riverEdges.length === 0) return false
+        if (!encDef.requiresRiver && t.biome === 'agua') return false
+        if (starts.some(s => hexDistance(s, t) < 2)) return false
+        if (usedEncCoords.some(u => hexDistance(u, t) < 2)) return false
+        return true
+      })
+      // Fallback suave para rios se não encontrou tile com riverEdges no bioma
+      const poolEnc =
+        candidates.length > 0
+          ? candidates
+          : Object.values(tiles).filter(
+              t =>
+                t.relief !== 'serra' &&
+                t.biome !== 'agua' &&
+                encDef.biomes.includes(t.biome) &&
+                !starts.some(s => hexDistance(s, t) < 2) &&
+                !usedEncCoords.some(u => hexDistance(u, t) < 2),
+            )
+      if (poolEnc.length === 0) continue
+      const pick = nextInt(rng, 0, poolEnc.length - 1)
+      rng = pick.nextState
+      const chosen = poolEnc[pick.value]!
+      usedEncCoords.push(chosen)
+      // Mapinguari guarda um recurso raro no coração da mata
+      if (encDef.isBoss && !chosen.resource) {
+        chosen.resource = data.resources.ouro ? 'ouro' : data.resources.borracha ? 'borracha' : data.resourceList[0]?.id
+      }
+      const id = `enc_${encDef.id}`
+      enchanted[id] = {
+        id,
+        defId: encDef.id,
+        coord: { q: chosen.q, r: chosen.r },
+        hp: encDef.maxHp,
+        maxHp: encDef.maxHp,
+        active: true,
+        pactOwnerId: null,
+        capturedBy: null,
+        tributePaidBy: [],
+        usedEraEffect: 0,
+      }
+    }
+  }
+
+  return { tiles, starts, freePeoples, enchanted, rngState: rng }
 }

@@ -105,16 +105,36 @@ export function getPlayerById(state: GameState, id: string): PlayerState | undef
   return state.players.find(p => p.id === id)
 }
 
-function getDishCombatBonus(player: PlayerState | undefined, unitClass: string, data: GameData): number {
+function getDishAttackBonus(player: PlayerState | undefined, unitClass: string, data: GameData): number {
   if (!player) return 0
   let bonus = 0
   for (const active of player.activeDishes) {
     const rec = data.recipes[active.recipeId]
     if (!rec) continue
-    if (rec.effectType === 'cavalry_strength' && unitClass === 'cavalaria') bonus += rec.effectValue
-    if (rec.effectType === 'defense') bonus += rec.effectValue
+    if (rec.effectType === 'cavalry_strength' && unitClass === 'cavalaria') {
+      bonus += rec.effectValue > 1 ? rec.effectValue / 100 : rec.effectValue
+    }
   }
   return bonus
+}
+
+function getDishDefenseBonus(player: PlayerState | undefined, inOwnTerritory: boolean, data: GameData): number {
+  if (!player || !inOwnTerritory) return 0
+  let bonus = 0
+  for (const active of player.activeDishes) {
+    const rec = data.recipes[active.recipeId]
+    if (!rec) continue
+    if (rec.effectType === 'defense') {
+      bonus += rec.effectValue > 1 ? rec.effectValue / 100 : rec.effectValue
+    }
+  }
+  return bonus
+}
+
+export function areHistoricalRivals(tribeAId: string, tribeBId: string, data: GameData): boolean {
+  const ta = data.tribes[tribeAId]
+  const tb = data.tribes[tribeBId]
+  return Boolean(ta?.rivalTribeIds.includes(tribeBId) || tb?.rivalTribeIds.includes(tribeAId))
 }
 
 export function previewUnitCombat(
@@ -203,10 +223,15 @@ export function previewUnitCombat(
   }
 
   // Cozinha regional
-  const attDish = getDishCombatBonus(attPlayer, attDef?.unitClass ?? 'infantaria', data)
+  const attDish = getDishAttackBonus(attPlayer, attDef?.unitClass ?? 'infantaria', data)
   if (attDish > 0) {
     attMult += attDish
     attMods.push(`Cozinha regional +${Math.round(attDish * 100)}%`)
+  }
+  const defDish = getDishDefenseBonus(defPlayer, toTile.ownerId === defender.ownerId, data)
+  if (defDish > 0) {
+    defMult += defDish
+    defMods.push(`Cozinha regional +${Math.round(defDish * 100)}%`)
   }
 
   // Aura de herói General (+15%)
@@ -265,6 +290,19 @@ export function previewUnitCombat(
     if (enc.active && enc.defId === 'curupira' && hexDistance(enc.coord, defender.coord) <= 2 && toTile.nativeForest && !toTile.deforested) {
       defMult += 0.15
       defMods.push('Proteção do Curupira +15%')
+      break
+    }
+    if (enc.defId === 'curupira' && enc.pactOwnerId === defender.ownerId && toTile.nativeForest && !toTile.deforested) {
+      defMult += 0.2
+      defMods.push('Pacto do Curupira +20%')
+      break
+    }
+  }
+  // Iara aliada protege unidades da tribo em rios
+  for (const enc of Object.values(state.enchanted)) {
+    if (enc.defId === 'iara' && enc.pactOwnerId === defender.ownerId && (toTile.navigableRiver || toTile.riverEdges.length > 0)) {
+      defMult += 0.2
+      defMods.push('Proteção da Iara +20%')
       break
     }
   }
@@ -329,8 +367,7 @@ export function resolveUnitCombat(
   // Experiência (em dobro em rivalidade histórica)
   const attPlayer = getPlayerById(state, attacker.ownerId)
   const defPlayer = getPlayerById(state, defender.ownerId)
-  const attTribe = attPlayer ? data.tribes[attPlayer.tribeId] : undefined
-  const isRivalBattle = Boolean(attTribe && defPlayer && attTribe.rivalTribeIds.includes(defPlayer.tribeId))
+  const isRivalBattle = Boolean(attPlayer && defPlayer && areHistoricalRivals(attPlayer.tribeId, defPlayer.tribeId, data))
   const xpMult = isRivalBattle ? 2 : 1
 
   const defenderKilled = defender.hp <= 0

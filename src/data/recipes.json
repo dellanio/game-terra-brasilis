@@ -1,1 +1,202 @@
-[]
+[
+  {
+    "id": "tacaca",
+    "name": "Tacacá",
+    "ingredients": ["mandioca", "peixe"],
+    "duration": 6,
+    "effectType": "heal_forest",
+    "effectValue": 10,
+    "region": "norte",
+    "description": "Caldo de tucupi com jambu e peixe: cura +10 HP/turno para unidades em floresta."
+  },
+  {
+    "id": "churrasco",
+    "name": "Churrasco Campeiro",
+    "ingredients": ["gado", "sal"],
+    "duration": 6,
+    "effectType": "cavalry_strength",
+    "effectValue": 20,
+    "region": "sul",
+    "description": "Fogo de chão do Pampa: +20% de força de combate para toda a cavalaria."
+  },
+  {
+    "id": "pao_de_queijo",
+    "name": "Pão de Queijo",
+    "ingredients": ["gado", "mandioca"],
+    "duration": 6,
+    "effectType": "city_growth",
+    "effectValue": 3,
+    "region": "sudeste",
+    "description": "Polvilho de mandioca e queijo mineiro: +3 de comida em todas as cidades."
+  },
+  {
+    "id": "acaraje",
+    "name": "Acarajé",
+    "ingredients": ["feijao", "peixe"],
+    "duration": 6,
+    "effectType": "port_gold",
+    "effectValue": 4,
+    "region": "nordeste",
+    "description": "Patrimônio das baianas: +4 ouro por turno em cidades costeiras ou com porto."
+  },
+  {
+    "id": "feijoada",
+    "name": "Feijoada Completa",
+    "ingredients": ["feijao", "gado"],
+    "duration": 6,
+    "effectType": "stability",
+    "effectValue": 3,
+    "region": "sudeste",
+    "description": "Prato de mesa cheia: +3 de estabilidade em todas as cidades do império."
+  },
+  {
+    "id": "baiao_de_dois",
+    "name": "Baião de Dois",
+    "ingredients": ["feijao", "milho"],
+    "duration": 6,
+    "effectType": "production",
+    "effectValue": 3,
+    "region": "nordeste",
+    "description": "Sustança sertaneja: +3 de produção em todas as cidades."
+  },
+  {
+    "id": "moqueca",
+    "name": "Moqueca Capixaba e Baiana",
+    "ingredients": ["peixe", "sal"],
+    "duration": 6,
+    "effectType": "trade_gold",
+    "effectValue": 3,
+    "region": "sudeste",
+    "description": "Panela de barro à beira-mar: +3 ouro em cada rota comercial ativa."
+  },
+  {
+    "id": "pato_no_tucupi",
+    "name": "Pato no Tucupi",
+    "ingredients": ["mandioca", "guarana"],
+    "duration": 6,
+    "effectType": "science",
+    "effectValue": 4,
+    "region": "norte",
+    "description": "Sabedoria culinária amazônica: +4 de ciência por turno no império."
+  },
+  {
+    "id": "barreado",
+    "name": "Barreado Paranaense",
+    "ingredients": ["gado", "madeira"],
+    "duration": 6,
+    "effectType": "defense",
+    "effectValue": 15,
+    "region": "sul",
+    "description": "Cozimento lento em panela selada: +15% de defesa para unidades em território próprio."
+  },
+  {
+    "id": "carne_de_sol",
+    "name": "Carne de Sol com Macaxeira",
+    "ingredients": ["mandioca", "sal"],
+    "duration": 6,
+    "effectType": "movement",
+    "effectValue": 1,
+    "region": "nordeste",
+    "description": "Provisão de viagem no sertão: +1 ponto de movimento para unidades terrestres."
+  },
+  {
+    "id": "arroz_carreteiro",
+    "name": "Carreteiro de Tropeiro",
+    "ingredients": ["gado", "milho"],
+    "duration": 6,
+    "effectType": "movement",
+    "effectValue": 1,
+    "region": "sul",
+    "description": "Ração das carretas de campanha: +1 ponto de movimento para tropas e caravanas."
+  },
+  {
+    "id": "tutu_mineiro",
+    "name": "Feijão Tropeiro",
+    "ingredients": ["feijao", "mandioca"],
+    "duration": 6,
+    "effectType": "trade_gold",
+    "effectValue": 3,
+    "region": "sudeste",
+    "description": "Comida das estradas reais: +3 ouro em rotas comerciais e +1 comida."
+  },
+  {
+    "id": "peixe_na_telha",
+    "name": "Pintado na Telha",
+    "ingredients": ["peixe", "milho"],
+    "duration": 6,
+    "effectType": "city_growth",
+    "effectValue": 3,
+    "region": "centro_oeste",
+    "description": "Clássico pantaneiro: +3 de comida em todas as cidades ribeirinhas e centrais."
+  },
+  {
+    "id": "pamonha",
+    "name": "Pamonha Goiana",
+    "ingredients": ["milho", "acucar"],
+    "duration": 6,
+    "effectType": "stability",
+    "effectValue": 3,
+    "region": "centro_oeste",
+    "description": "Festa da pamonhada no Cerrado: +3 de estabilidade em todas as cidades."
+  },
+  {
+    "id": "brigadeiro",
+    "name": "Doce de Cacau e Açúcar",
+    "ingredients": ["cacau", "acucar"],
+    "duration": 6,
+    "effectType": "stability",
+    "effectValue": 4,
+    "region": "nordeste",
+    "description": "Confeitaria do cacau baiano: +4 de estabilidade no império."
+  },
+  {
+    "id": "cafe_com_bolo",
+    "name": "Café Coado com Bolo de Fubá",
+    "ingredients": ["cafe", "milho"],
+    "duration": 6,
+    "effectType": "science",
+    "effectValue": 5,
+    "region": "sudeste",
+    "description": "Energia das mesas de estudo: +5 de ciência por turno."
+  },
+  {
+    "id": "terere_pantaneiro",
+    "name": "Tereré Pantaneiro",
+    "ingredients": ["erva_mate", "peixe"],
+    "duration": 6,
+    "effectType": "heal_forest",
+    "effectValue": 12,
+    "region": "centro_oeste",
+    "description": "Roda fresca nas fronteiras do Oeste: cura +12 HP/turno em áreas naturais."
+  },
+  {
+    "id": "chimarrao_campeiro",
+    "name": "Chimarrão da Estância",
+    "ingredients": ["erva_mate", "gado"],
+    "duration": 6,
+    "effectType": "cavalry_strength",
+    "effectValue": 15,
+    "region": "sul",
+    "description": "Roda de mate ao amanhecer: +15% de força para cavalaria e +2 estabilidade."
+  },
+  {
+    "id": "guaranada_norte",
+    "name": "Elixir de Guaraná e Cacau",
+    "ingredients": ["guarana", "cacau"],
+    "duration": 6,
+    "effectType": "production",
+    "effectValue": 4,
+    "region": "norte",
+    "description": "Vigor da floresta: +4 de produção em todas as cidades."
+  },
+  {
+    "id": "farofa_tropeira",
+    "name": "Farofa de Soja e Mandioca",
+    "ingredients": ["soja", "mandioca"],
+    "duration": 6,
+    "effectType": "port_gold",
+    "effectValue": 5,
+    "region": "centro_oeste",
+    "description": "Exportação agroindustrial do Cerrado: +5 ouro por turno em portos e entrepostos."
+  }
+]

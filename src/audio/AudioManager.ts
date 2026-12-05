@@ -1,6 +1,6 @@
 import type { RegionId } from '../core/types'
 
-export type SfxKind = 'click' | 'move' | 'attack' | 'city' | 'tech' | 'turn' | 'victory' | 'festival'
+export type SfxKind = 'click' | 'move' | 'attack' | 'city' | 'tech' | 'turn' | 'victory' | 'festival' | 'enchanted'
 
 const REGION_SCALES: Record<RegionId, number[]> = {
   norte: [261.63, 293.66, 329.63, 392.0, 440.0, 523.25],
@@ -111,6 +111,11 @@ export class AudioManager {
       case 'turn':
         this.playTone(ctx, 329.63, 0.1, 'triangle', v * 0.75)
         this.playTone(ctx, 392.0, 0.14, 'triangle', v * 0.75, 0.08)
+        break
+      case 'enchanted':
+        this.playTone(ctx, 440, 0.14, 'sine', v * 0.9)
+        this.playTone(ctx, 554.37, 0.16, 'sine', v * 0.85, 0.09)
+        this.playTone(ctx, 659.25, 0.28, 'triangle', v * 0.8, 0.18)
         break
       case 'festival':
       case 'victory':

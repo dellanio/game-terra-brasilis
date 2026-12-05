@@ -7,6 +7,7 @@ import {
 } from './hex'
 import type { AxialCoord, HexKey } from './hex'
 import { hashSeed } from './rng'
+import { nextInt } from './rng'
 import {
   getAvailablePromotionsForUnit,
   getCityDefenseStrength,
@@ -19,13 +20,21 @@ import {
 import {
   computeDistrictAdjacency,
   computeCityYields,
+  computeGuardianMetrics,
   computeMonopolies,
   computeSupplyStatus,
   emptyYields,
   expandCityTerritory,
+  getPlayerAvailableResources,
 } from './economy'
 import { countExploredTiles, recomputeAllFog, recomputeFogForPlayer } from './fog'
 import { generateMap } from './mapgen'
+import {
+  narrateCityCapture,
+  narrateEnchanted,
+  narrateFestival,
+  narrateUnitBattle,
+} from './chronicle'
 import type {
   CityState,
   Command,
@@ -163,7 +172,7 @@ export function createGameFromScenario(
     units: {},
     tradeRoutes: [],
     freePeoples: map.freePeoples,
-    enchanted: {},
+    enchanted: map.enchanted,
     raiderCamps: {},
     economicCycle: {
       activeEra: 1,
@@ -570,6 +579,8 @@ export function applyCommand(prevState: GameState, cmd: Command, data: GameData)
   if (player.isHuman && cmd.type !== 'USE_JEITINHO' && cmd.type !== 'END_TURN') {
     const snapCopy = cloneState(prevState)
     delete snapCopy.undoSnapshotJson
+    snapCopy.replay = []
+    snapCopy.commandHistory = []
     state.undoSnapshotJson = JSON.stringify(snapCopy)
   }
 
@@ -583,12 +594,25 @@ export function applyCommand(prevState: GameState, cmd: Command, data: GameData)
         return { state: prevState, events: [], error: 'Unidade imobilizada neste turno.' }
       }
       const reachable = getUnitReachableMap(state, unit, data)
-      const targetKey = coordKey(cmd.to)
-      const reach = reachable.get(targetKey)
+      let actualCoord = { q: cmd.to.q, r: cmd.to.r }
+      let targetKey = coordKey(actualCoord)
+      let reach = reachable.get(targetKey)
       if (!reach) {
         return { state: prevState, events: [], error: 'Hexágono fora do alcance de movimento.' }
       }
-      unit.coord = { q: cmd.to.q, r: cmd.to.r }
+      // Curupira: unidade desorientada segue para vizinho aleatório determinístico
+      if (unit.confusedTurns && unit.confusedTurns > 0) {
+        const keys = [...reachable.keys()]
+        if (keys.length > 0) {
+          const pick = nextInt(state.rngState, 0, keys.length - 1)
+          state.rngState = pick.nextState
+          targetKey = keys[pick.value]!
+          reach = reachable.get(targetKey)!
+          const t = state.tiles[targetKey]
+          if (t) actualCoord = { q: t.q, r: t.r }
+        }
+      }
+      unit.coord = actualCoord
       unit.movement = Math.max(0, Math.round((unit.movement - reach.cost) * 100) / 100)
       unit.fortified = false
       const destTile = state.tiles[targetKey]
@@ -602,17 +626,20 @@ export function applyCommand(prevState: GameState, cmd: Command, data: GameData)
         player.feats.battlesWon += 1
         grantUnitXp(unit, 15)
         const msg = `${getUnitName(unit, data)} destruiu um acampamento de ${campHere.kind === 'pirata' ? 'piratas' : 'contrabandistas'} (+30 ouro)!`
-        events.push({ type: 'COMBAT_RESOLVED', message: msg, coord: cmd.to })
-        state.log.push({ turn: state.turn, kind: 'battle', text: msg, playerId: player.id, coord: cmd.to })
+        events.push({ type: 'COMBAT_RESOLVED', message: msg, coord: actualCoord })
+        state.log.push({ turn: state.turn, kind: 'battle', text: msg, playerId: player.id, coord: actualCoord })
       }
 
       recomputeFogForPlayer(state, player, data)
       checkTechImpulses(state, player, data)
       events.push({
         type: 'UNIT_MOVED',
-        message: `${getUnitName(unit, data)} moveu-se para (${cmd.to.q}, ${cmd.to.r}).`,
-        coord: cmd.to,
-        payload: { unitId: unit.id, to: cmd.to },
+        message:
+          unit.confusedTurns && unit.confusedTurns > 0
+            ? `${getUnitName(unit, data)} desorientou-se na mata pelo Curupira e foi para (${actualCoord.q}, ${actualCoord.r})!`
+            : `${getUnitName(unit, data)} moveu-se para (${actualCoord.q}, ${actualCoord.r}).`,
+        coord: actualCoord,
+        payload: { unitId: unit.id, to: actualCoord },
       })
       break
     }
@@ -653,7 +680,7 @@ export function applyCommand(prevState: GameState, cmd: Command, data: GameData)
       if (res.defenderKilled) {
         handleUnitDeath(state, defender, data)
         player.feats.battlesWon += 1
-        player.jeitinhoFeatProgress += 1
+        addJeitinhoFeatProgress(player, 1)
         // Avança para o hexágono se combate corpo a corpo e atacante sobreviveu
         const attDef = attacker.isHero ? null : data.units[attacker.defId]
         if (!res.attackerKilled && (attacker.isHero || (attDef?.range ?? 1) === 1)) {
@@ -675,9 +702,23 @@ export function applyCommand(prevState: GameState, cmd: Command, data: GameData)
       const defPlayer = state.players.find(p => p.id === defender.ownerId)
       if (defPlayer) recomputeFogForPlayer(state, defPlayer, data)
 
+      const narratorText =
+        res.defenderKilled || res.isRivalBattle
+          ? narrateUnitBattle({
+              attackerTribe: player.name,
+              defenderTribe: defPlayer?.name ?? 'adversário',
+              attackerUnit: attName,
+              defenderUnit: defName,
+              defenderKilled: res.defenderKilled,
+              isRival: res.isRivalBattle,
+              turn: state.turn,
+            })
+          : undefined
+
       const evt: GameEvent = {
         type: 'COMBAT_RESOLVED',
         message: msg,
+        narratorText,
         coord: defCoord,
         payload: {
           attackerId: attacker.id,
@@ -690,7 +731,7 @@ export function applyCommand(prevState: GameState, cmd: Command, data: GameData)
         },
       }
       events.push(evt)
-      state.log.push({ turn: state.turn, kind: 'battle', text: msg, playerId: player.id, coord: defCoord })
+      state.log.push({ turn: state.turn, kind: 'battle', text: msg, narratorText, playerId: player.id, coord: defCoord })
       break
     }
 
@@ -1443,14 +1484,295 @@ export function applyCommand(prevState: GameState, cmd: Command, data: GameData)
       break
     }
 
+    case 'DEFOREST': {
+      const unit = state.units[cmd.unitId]
+      if (!unit || unit.ownerId !== player.id) {
+        return { state: prevState, events: [], error: 'Unidade inválida.' }
+      }
+      const tile = state.tiles[coordKey(unit.coord)]
+      if (!tile || !tile.nativeForest || tile.deforested) {
+        return { state: prevState, events: [], error: 'Não há floresta nativa preservada neste hexágono.' }
+      }
+      tile.deforested = true
+      unit.movement = 0
+      const targetCity =
+        (tile.cityId ? state.cities[tile.cityId] : undefined) ??
+        Object.values(state.cities)
+          .filter(c => c.ownerId === player.id)
+          .sort((a, b) => hexDistance(a.coord, unit.coord) - hexDistance(b.coord, unit.coord))[0]
+      if (targetCity && targetCity.currentProduction) {
+        targetCity.currentProduction.progress += 20
+        if (targetCity.currentProduction.progress >= targetCity.currentProduction.totalCost) {
+          completeCityProduction(state, targetCity, player, data, events)
+        }
+      }
+      let msg = `${player.name} desmatou (${unit.coord.q}, ${unit.coord.r}) para +20 produção imediata.`
+      // Reação do Curupira e do Boitatá próximos ao desmatamento
+      for (const enc of Object.values(state.enchanted)) {
+        if (!enc.active) continue
+        if (enc.defId === 'curupira' && hexDistance(enc.coord, unit.coord) <= 4) {
+          if (enc.pactOwnerId === player.id) enc.pactOwnerId = null
+          for (const u of Object.values(state.units)) {
+            if (u.ownerId === player.id && hexDistance(u.coord, unit.coord) <= 2) {
+              u.confusedTurns = 2
+            }
+          }
+          const cMsg = 'Curupira enfurecido! Tropas próximas ao desmatamento ficaram desorientadas por 2 turnos!'
+          events.push({ type: 'ENCHANTED_TRIGGERED', message: cMsg, coord: enc.coord })
+          state.log.push({ turn: state.turn, kind: 'enchanted', text: cMsg, playerId: player.id, coord: enc.coord })
+          msg += ' O Curupira desorientou as unidades próximas!'
+        }
+        if (enc.defId === 'boitata' && hexDistance(enc.coord, unit.coord) <= 4) {
+          if (enc.pactOwnerId === player.id) enc.pactOwnerId = null
+          const burned = Object.values(state.tiles).find(
+            t => t.ownerId === player.id && t.improvement && hexDistance(t, unit.coord) <= 3,
+          )
+          if (burned) {
+            burned.improvement = undefined
+            const bMsg = `Boitatá protegeu os campos e queimou a melhoria em (${burned.q}, ${burned.r})!`
+            events.push({ type: 'ENCHANTED_TRIGGERED', message: bMsg, coord: burned })
+            state.log.push({ turn: state.turn, kind: 'enchanted', text: bMsg, playerId: player.id, coord: burned })
+          }
+        }
+      }
+      events.push({ type: 'SCENARIO_EVENT', message: msg, coord: unit.coord })
+      state.log.push({ turn: state.turn, kind: 'event', text: msg, playerId: player.id, coord: unit.coord })
+      break
+    }
+
+    case 'START_FESTIVAL': {
+      const city = state.cities[cmd.cityId]
+      if (!city || city.ownerId !== player.id || city.isVassal) {
+        return { state: prevState, events: [], error: 'Cidade inválida para convocar festa.' }
+      }
+      if (city.festivalUsedInEra >= player.era) {
+        return { state: prevState, events: [], error: `Esta cidade já celebrou uma festa na Era ${player.era}.` }
+      }
+      const tribe = data.tribes[player.tribeId]
+      const fest = tribe ? data.festivals[tribe.festivalId] : undefined
+      if (!fest) {
+        return { state: prevState, events: [], error: 'Festa regional não encontrada.' }
+      }
+      city.festivalTurnsRemaining = fest.duration
+      city.festivalUsedInEra = player.era
+      addJeitinhoFeatProgress(player, 1)
+      const narratorText = narrateFestival(player.name, fest.name, city.name)
+      const msg = `${city.name} iniciou ${fest.name} (${fest.duration} turnos: +${fest.stabilityBonus} estabilidade, +${fest.goldBonus} ouro/t)!`
+      events.push({ type: 'FESTIVAL_STARTED', message: msg, narratorText, coord: city.coord, payload: { cityId: city.id, festivalId: fest.id } })
+      state.log.push({ turn: state.turn, kind: 'festival', text: msg, narratorText, playerId: player.id, coord: city.coord })
+      break
+    }
+
+    case 'INTERACT_ENCHANTED': {
+      const enc = state.enchanted[cmd.enchantedId]
+      if (!enc || !enc.active) {
+        return { state: prevState, events: [], error: 'Encantado não está ativo no mapa.' }
+      }
+      const encDef = data.enchanted[enc.defId]
+      if (!encDef) {
+        return { state: prevState, events: [], error: 'Definição do Encantado inválida.' }
+      }
+      const unit = cmd.unitId ? state.units[cmd.unitId] : Object.values(state.units).find(u => u.ownerId === player.id && hexDistance(u.coord, enc.coord) <= 2)
+      if (!unit || unit.ownerId !== player.id || hexDistance(unit.coord, enc.coord) > 2) {
+        return { state: prevState, events: [], error: 'Aproxime uma unidade (distância até 2) para interagir com o Encantado.' }
+      }
+
+      if (cmd.action === 'atacar') {
+        if (unit.hasAttacked) {
+          return { state: prevState, events: [], error: 'Esta unidade já atacou neste turno.' }
+        }
+        const unitStr = unit.isHero ? (data.heroes[unit.heroId ?? '']?.strength ?? 20) + (unit.level - 1) * 3 : (data.units[unit.defId]?.strength ?? 12)
+        const dmgToEnc = Math.max(10, Math.round(28 * Math.exp(0.04 * (unitStr - encDef.strength))))
+        const dmgToUnit = Math.max(6, Math.round(22 * Math.exp(0.04 * (encDef.strength - unitStr))))
+        enc.hp = Math.max(0, enc.hp - dmgToEnc)
+        unit.hp = Math.max(0, unit.hp - dmgToUnit)
+        unit.hasAttacked = true
+        unit.movement = 0
+        let msg = `${getUnitName(unit, data)} enfrentou ${encDef.name} (dano: ${dmgToEnc}, revide: ${dmgToUnit}).`
+        if (unit.hp <= 0) handleUnitDeath(state, unit, data)
+        if (enc.hp <= 0) {
+          enc.active = false
+          player.gold += encDef.isBoss ? 80 : 35
+          player.scienceStored += encDef.isBoss ? 40 : 15
+          player.feats.battlesWon += 1
+          addJeitinhoFeatProgress(player, 2)
+          if (unit.hp > 0) grantUnitXp(unit, 25)
+          msg = `${player.name} derrotou ${encDef.name}! (+${encDef.isBoss ? '80 ouro e +40 ciência' : '35 ouro e +15 ciência'})`
+        }
+        const narratorText = enc.hp <= 0 ? narrateEnchanted(encDef.name, player.name, 'venceu o desafio') : undefined
+        events.push({ type: 'ENCHANTED_TRIGGERED', message: msg, narratorText, coord: enc.coord })
+        state.log.push({ turn: state.turn, kind: 'enchanted', text: msg, narratorText, playerId: player.id, coord: enc.coord })
+      } else if (cmd.action === 'capturar') {
+        if (enc.defId !== 'saci') {
+          return { state: prevState, events: [], error: 'Apenas o Saci-Pererê pode ser capturado na peneira como espião.' }
+        }
+        if (enc.capturedBy) {
+          return { state: prevState, events: [], error: 'O Saci já foi capturado.' }
+        }
+        enc.capturedBy = player.id
+        enc.active = false
+        player.feats.pactsMade += 1
+        addJeitinhoFeatProgress(player, 1)
+        recomputeFogForPlayer(state, player, data)
+        const msg = `${player.name} capturou o Saci-Pererê! Agora ele espiona rivais e rende +5 ouro/turno.`
+        const narratorText = narrateEnchanted(encDef.name, player.name, 'capturou o redemoinho')
+        events.push({ type: 'ENCHANTED_TRIGGERED', message: msg, narratorText, coord: enc.coord })
+        state.log.push({ turn: state.turn, kind: 'enchanted', text: msg, narratorText, playerId: player.id, coord: enc.coord })
+      } else if (cmd.action === 'tributo') {
+        if (enc.defId !== 'caipora') {
+          return { state: prevState, events: [], error: 'Tributo de caça se aplica à Caipora.' }
+        }
+        const cap = Object.values(state.cities).find(c => c.ownerId === player.id)
+        if (player.gold < 15 && (!cap || cap.foodStored < 10)) {
+          return { state: prevState, events: [], error: 'Requer 10 comida estocada ou 15 ouro de oferenda.' }
+        }
+        if (cap && cap.foodStored >= 10) cap.foodStored -= 10
+        else player.gold -= 15
+        if (!enc.tributePaidBy.includes(player.id)) enc.tributePaidBy.push(player.id)
+        enc.pactOwnerId = player.id
+        enc.turnsRemaining = 8
+        player.feats.pactsMade += 1
+        addJeitinhoFeatProgress(player, 1)
+        const msg = `${player.name} ofereceu tributo à Caipora! Caça (gado/peixe) dobrada por 8 turnos.`
+        events.push({ type: 'ENCHANTED_TRIGGERED', message: msg, coord: enc.coord })
+        state.log.push({ turn: state.turn, kind: 'enchanted', text: msg, playerId: player.id, coord: enc.coord })
+      } else if (cmd.action === 'pacto') {
+        if (encDef.isBoss) {
+          return { state: prevState, events: [], error: 'Mapinguari não aceita pactos — enfrente-o com força combinada.' }
+        }
+        if ((enc.defId === 'curupira' || enc.defId === 'boitata') && Object.values(state.tiles).some(t => t.ownerId === player.id && t.deforested)) {
+          return { state: prevState, events: [], error: `${encDef.name} recusa pacto com quem desmatou território próprio.` }
+        }
+        enc.pactOwnerId = player.id
+        player.feats.pactsMade += 1
+        addJeitinhoFeatProgress(player, 1)
+        let extraMsg = ''
+        // Boto: converte uma unidade inimiga adjacente a rio uma vez por era!
+        if (enc.defId === 'boto' && enc.usedEraEffect < player.era) {
+          const victim = Object.values(state.units).find(u => {
+            if (u.ownerId === player.id || u.isHero) return false
+            const ut = state.tiles[coordKey(u.coord)]
+            return Boolean(ut && (ut.navigableRiver || ut.riverEdges.length > 0))
+          })
+          if (victim) {
+            victim.ownerId = player.id
+            enc.usedEraEffect = player.era
+            extraMsg = ` O Boto encantou ${getUnitName(victim, data)} à beira do rio para o seu lado!`
+          }
+        }
+        recomputeFogForPlayer(state, player, data)
+        const msg = `${player.name} firmou pacto de respeito com ${encDef.name}!${extraMsg}`
+        const narratorText = narrateEnchanted(encDef.name, player.name, 'selou pacto')
+        events.push({ type: 'ENCHANTED_TRIGGERED', message: msg, narratorText, coord: enc.coord })
+        state.log.push({ turn: state.turn, kind: 'enchanted', text: msg, narratorText, playerId: player.id, coord: enc.coord })
+      }
+      break
+    }
+
+    case 'COOK_RECIPE': {
+      const [ingA, ingB] = cmd.ingredients
+      const avail = getPlayerAvailableResources(state, player.id)
+      if (!avail.includes(ingA) || !avail.includes(ingB)) {
+        return { state: prevState, events: [], error: 'Sua tribo precisa ter acesso aos dois ingredientes (no território ou via rota comercial).' }
+      }
+      const recipe = data.recipeList.find(
+        r =>
+          (r.ingredients[0] === ingA && r.ingredients[1] === ingB) ||
+          (r.ingredients[0] === ingB && r.ingredients[1] === ingA),
+      )
+      if (!recipe) {
+        return { state: prevState, events: [], error: 'Essa combinação ainda não forma um prato regional conhecido — experimente outros dois recursos!' }
+      }
+      const isNew = !player.discoveredRecipes.includes(recipe.id)
+      if (isNew) {
+        player.discoveredRecipes.push(recipe.id)
+        addJeitinhoFeatProgress(player, 1)
+      }
+      // Ativa ou renova o prato (máx. 2 pratos simultâneos)
+      player.activeDishes = player.activeDishes.filter(d => d.recipeId !== recipe.id)
+      if (player.activeDishes.length >= 2) player.activeDishes.shift()
+      player.activeDishes.push({ recipeId: recipe.id, turnsRemaining: recipe.duration })
+      const msg = isNew
+        ? `Receita descoberta! ${player.name} preparou ${recipe.name} (${recipe.duration} turnos): ${recipe.description}`
+        : `${player.name} serviu ${recipe.name} (${recipe.duration} turnos): ${recipe.description}`
+      events.push({ type: 'DISH_COOKED', message: msg, payload: { recipeId: recipe.id, isNew } })
+      state.log.push({ turn: state.turn, kind: 'event', text: msg, playerId: player.id })
+      break
+    }
+
+    case 'USE_JEITINHO': {
+      if (player.jeitinhoCharges <= 0) {
+        return { state: prevState, events: [], error: 'Sem cargas de Jeitinho disponíveis (recarrega com feitos ou ao avançar de Era).' }
+      }
+      if (cmd.kind === 'desfazer') {
+        if (!prevState.undoSnapshotJson) {
+          return { state: prevState, events: [], error: 'Nenhuma jogada recente neste turno para desfazer.' }
+        }
+        const restored = JSON.parse(prevState.undoSnapshotJson) as GameState
+        const rPlayer = restored.players[restored.activePlayerIndex]!
+        rPlayer.jeitinhoCharges = Math.max(0, player.jeitinhoCharges - 1)
+        rPlayer.jeitinhoUsedEra = rPlayer.era
+        const msg = `${rPlayer.name} usou Jeitinho Brasileiro: desfez a última jogada!`
+        events.push({ type: 'JEITINHO_USED', message: msg, payload: { kind: cmd.kind } })
+        restored.log.push({ turn: restored.turn, kind: 'event', text: msg, playerId: rPlayer.id })
+        restored.replay = prevState.replay
+        restored.commandHistory = [...prevState.commandHistory, cmd]
+        return { state: restored, events }
+      }
+      if (cmd.kind === 'mover_apos_ataque') {
+        const unit = cmd.targetId ? state.units[cmd.targetId] : Object.values(state.units).find(u => u.ownerId === player.id)
+        if (!unit || unit.ownerId !== player.id) {
+          return { state: prevState, events: [], error: 'Selecione uma unidade sua para o Jeitinho.' }
+        }
+        unit.moveAfterAttack = true
+        unit.movement = Math.max(unit.movement, 2)
+        player.jeitinhoCharges -= 1
+        player.jeitinhoUsedEra = player.era
+        const msg = `Jeitinho Brasileiro! ${getUnitName(unit, data)} ganhou mobilidade extra após ataque.`
+        events.push({ type: 'JEITINHO_USED', message: msg, coord: unit.coord, payload: { kind: cmd.kind } })
+        state.log.push({ turn: state.turn, kind: 'event', text: msg, playerId: player.id, coord: unit.coord })
+      } else if (cmd.kind === 'concluir_producao') {
+        const city = cmd.targetId
+          ? state.cities[cmd.targetId]
+          : Object.values(state.cities).find(c => c.ownerId === player.id && c.currentProduction)
+        if (!city || city.ownerId !== player.id || !city.currentProduction) {
+          return { state: prevState, events: [], error: 'Selecione uma cidade com obra em andamento.' }
+        }
+        if (city.currentProduction.kind === 'wonder') {
+          city.currentProduction.progress += 60
+        } else {
+          city.currentProduction.progress = city.currentProduction.totalCost
+        }
+        if (city.currentProduction.progress >= city.currentProduction.totalCost) {
+          completeCityProduction(state, city, player, data, events)
+        }
+        player.jeitinhoCharges -= 1
+        player.jeitinhoUsedEra = player.era
+        const msg = `Jeitinho Brasileiro! Obra acelerada imediatamente em ${city.name}!`
+        events.push({ type: 'JEITINHO_USED', message: msg, coord: city.coord, payload: { kind: cmd.kind } })
+        state.log.push({ turn: state.turn, kind: 'event', text: msg, playerId: player.id, coord: city.coord })
+      } else if (cmd.kind === 'atravessar_fronteira') {
+        for (const u of Object.values(state.units)) {
+          if (u.ownerId === player.id) u.ignoreClosedBorders = true
+        }
+        player.jeitinhoCharges -= 1
+        player.jeitinhoUsedEra = player.era
+        const msg = `Jeitinho Brasileiro! Suas unidades podem atravessar fronteiras fechadas neste turno.`
+        events.push({ type: 'JEITINHO_USED', message: msg, payload: { kind: cmd.kind } })
+        state.log.push({ turn: state.turn, kind: 'event', text: msg, playerId: player.id })
+      }
+      break
+    }
+
     case 'END_TURN': {
       advanceEndOfPlayerTurn(state, player, data, events)
       break
     }
 
-    default:
-      // Demais comandos avançados serão ativados progressivamente nos marcos M2–M5
-      return { state: prevState, events: [], error: `Comando "${cmd.type}" ainda não disponível neste marco.` }
+    default: {
+      const _exhaustive: never = cmd
+      return { state: prevState, events: [], error: `Comando desconhecido: ${String((_exhaustive as { type?: string }).type)}` }
+    }
   }
 
   recomputeAllScores(state, data)
@@ -1592,6 +1914,7 @@ function captureCityInternal(
   }
   capturer.coord = { ...city.coord }
   newOwner.feats.citiesCaptured += 1
+  addJeitinhoFeatProgress(newOwner, 2)
 
   // Verifica se o antigo dono perdeu todas as cidades
   const prevOwner = state.players.find(p => p.id === prevOwnerId)
@@ -1603,8 +1926,15 @@ function captureCityInternal(
   }
 
   const msg = `${newOwner.name} conquistou ${city.name}!`
-  events.push({ type: 'CITY_CAPTURED', message: msg, coord: city.coord, payload: { cityId: city.id } })
-  state.log.push({ turn: state.turn, kind: 'city', text: msg, playerId: newOwner.id, coord: city.coord })
+  const narratorText = narrateCityCapture({
+    capturerTribe: newOwner.name,
+    cityName: city.name,
+    formerOwner: prevOwner?.name ?? 'adversário',
+    isCapital: city.isCapital,
+    turn: state.turn,
+  })
+  events.push({ type: 'CITY_CAPTURED', message: msg, narratorText, coord: city.coord, payload: { cityId: city.id } })
+  state.log.push({ turn: state.turn, kind: 'city', text: msg, narratorText, playerId: newOwner.id, coord: city.coord })
 }
 
 function declareWarInternal(state: GameState, aId: string, bId: string, events: GameEvent[]): void {
@@ -1778,13 +2108,27 @@ function advanceEndOfPlayerTurn(
 
       // Produção
       if (city.currentProduction) {
-        city.currentProduction.progress += y.production
-        if (city.currentProduction.progress >= city.currentProduction.totalCost) {
-          completeCityProduction(state, city, player, data, events)
+        // Durante Festa Regional a cidade pausa treinamento de unidades, mas mantém obras civis
+        const pausedByFestival = city.festivalTurnsRemaining > 0 && city.currentProduction.kind === 'unit'
+        if (!pausedByFestival) {
+          city.currentProduction.progress += y.production
+          if (city.currentProduction.progress >= city.currentProduction.totalCost) {
+            completeCityProduction(state, city, player, data, events)
+          }
         }
       }
 
-      if (city.festivalTurnsRemaining > 0) city.festivalTurnsRemaining -= 1
+      if (city.festivalTurnsRemaining > 0) {
+        // Festa atrai população das cidades vizinhas (inclusive inimigas!)
+        city.foodStored += 6
+        for (const neighborCity of Object.values(state.cities)) {
+          if (neighborCity.id === city.id || neighborCity.isVassal) continue
+          if (hexDistance(neighborCity.coord, city.coord) <= 6) {
+            neighborCity.foodStored = Math.max(0, neighborCity.foodStored - 2)
+          }
+        }
+        city.festivalTurnsRemaining -= 1
+      }
     }
 
     // Cura da cidade (cortada se cercada!)
@@ -1817,6 +2161,11 @@ function advanceEndOfPlayerTurn(
     route.blocked = atWar || enemyNearFrom
     if (!route.blocked) {
       tradeGold += route.goldPerTurn
+      // Prato da cozinha regional com bônus de comércio (Moqueca / Feijão Tropeiro)
+      for (const dish of player.activeDishes) {
+        const rec = data.recipes[dish.recipeId]
+        if (rec?.effectType === 'trade_gold') tradeGold += Math.round(rec.effectValue)
+      }
       if (route.foodPerTurn > 0 && !fromCity.isVassal) fromCity.foodStored += route.foodPerTurn
       if (route.productionPerTurn > 0 && fromCity.currentProduction) {
         fromCity.currentProduction.progress += route.productionPerTurn
@@ -1846,8 +2195,11 @@ function advanceEndOfPlayerTurn(
   }
 
   const netGold = totalGold + tradeGold + monopolyGold + pactGold - supply.upkeep
-  player.gold = Math.max(0, player.gold + netGold)
-  player.lastYields = { food: totalFood, production: totalProd, gold: netGold, science: totalSci }
+  // Saci capturado rende +5 ouro/turno de espionagem
+  const saciBonusGold = Object.values(state.enchanted).some(e => e.defId === 'saci' && e.capturedBy === player.id) ? 5 : 0
+  const finalNetGold = netGold + saciBonusGold
+  player.gold = Math.max(0, player.gold + finalNetGold)
+  player.lastYields = { food: totalFood, production: totalProd, gold: finalNetGold, science: totalSci }
 
   // 3. Ciência e pesquisa de tecnologia
   if (player.currentTechId) {
@@ -1917,9 +2269,24 @@ function advanceEndOfPlayerTurn(
       if (hasSupplyTrainNear) {
         unit.hp = Math.min(unit.maxHp, unit.hp + 10)
       }
+      // Prato regional de cura em floresta (Tacacá / Tereré)
+      const uTile = state.tiles[coordKey(unit.coord)]
+      if (uTile?.nativeForest && !uTile.deforested) {
+        for (const dish of player.activeDishes) {
+          const rec = data.recipes[dish.recipeId]
+          if (rec?.effectType === 'heal_forest') {
+            unit.hp = Math.min(unit.maxHp, unit.hp + Math.round(rec.effectValue))
+          }
+        }
+      }
     }
 
-    unit.movement = unit.maxMovement
+    // Prato regional de movimento extra (Carne de Sol / Carreteiro)
+    const dishMoveBonus = player.activeDishes.reduce((sum, d) => {
+      const rec = data.recipes[d.recipeId]
+      return sum + (rec?.effectType === 'movement' ? Math.round(rec.effectValue) : 0)
+    }, 0)
+    unit.movement = unit.maxMovement + (data.units[unit.defId]?.naval ? 0 : dishMoveBonus)
     unit.hasAttacked = false
     unit.extraAttackAvailable = false
     unit.moveAfterAttack = false
@@ -1934,6 +2301,58 @@ function advanceEndOfPlayerTurn(
   for (const rel of Object.values(player.diplomacy)) {
     if (rel.status === 'guerra') rel.warTurns += 1
     if (rel.peaceCooldown > 0) rel.peaceCooldown -= 1
+  }
+
+  // Decrementa duração dos pratos ativos da Cozinha Regional
+  player.activeDishes = player.activeDishes
+    .map(d => ({ ...d, turnsRemaining: d.turnsRemaining - 1 }))
+    .filter(d => d.turnsRemaining > 0)
+
+  // Cuca ativa: cidades sem guarnição militar correm risco de perder 1 pop
+  if (state.cucaActiveTurns > 0) {
+    for (const city of Object.values(state.cities)) {
+      if (city.ownerId !== player.id || city.population <= 1) continue
+      const garrisoned = Object.values(state.units).some(
+        u => u.ownerId === player.id && coordKey(u.coord) === coordKey(city.coord),
+      )
+      if (!garrisoned) {
+        city.population = Math.max(1, city.population - 1)
+        const msg = `A Cuca rondou ${city.name} sem guarnição! A cidade perdeu 1 de população.`
+        events.push({ type: 'ENCHANTED_TRIGGERED', message: msg, coord: city.coord })
+        state.log.push({ turn: state.turn, kind: 'enchanted', text: msg, playerId: player.id, coord: city.coord })
+      }
+    }
+  }
+
+  // Saci solto e Iara livre: efeitos passivos de mapa
+  for (const enc of Object.values(state.enchanted)) {
+    if (!enc.active) continue
+    if (enc.defId === 'saci' && !enc.capturedBy) {
+      const nearCity = Object.values(state.cities).find(
+        c => c.ownerId === player.id && hexDistance(c.coord, enc.coord) <= 3,
+      )
+      if (nearCity && player.gold >= 4) {
+        player.gold -= 4
+        if (nearCity.currentProduction && nearCity.currentProduction.progress > 2) {
+          nearCity.currentProduction.progress -= 2
+        }
+      }
+    }
+    if (enc.defId === 'iara' && enc.pactOwnerId !== player.id) {
+      for (const u of Object.values(state.units)) {
+        if (u.ownerId === player.id && data.units[u.defId]?.naval && hexDistance(u.coord, enc.coord) <= 1) {
+          u.immobilizedTurns = 1
+          const msg = `O canto da Iara imobilizou ${getUnitName(u, data)} neste turno!`
+          events.push({ type: 'ENCHANTED_TRIGGERED', message: msg, coord: u.coord })
+        }
+      }
+    }
+    if (enc.defId === 'caipora' && enc.turnsRemaining !== undefined && enc.turnsRemaining > 0) {
+      enc.turnsRemaining -= 1
+      if (enc.turnsRemaining === 0) {
+        enc.tributePaidBy = []
+      }
+    }
   }
 
   // Surgimento ou retorno (8 turnos) do Herói na capital
@@ -2016,6 +2435,17 @@ function advanceEndOfPlayerTurn(
 
     // Progresso da Vitória por Hegemonia Econômica
     updateEconomicHegemonyProgress(state, data)
+    // Progresso da Vitória Guardião (Floresta em Pé)
+    updateGuardianVictoryProgress(state)
+    // Evento global da Cuca (a cada 18 turnos, dura 3 turnos)
+    if (state.cucaActiveTurns > 0) {
+      state.cucaActiveTurns -= 1
+    } else if (state.maxEra >= 2 && state.turn >= 18 && state.turn % 18 === 0) {
+      state.cucaActiveTurns = 3
+      const cucaMsg = 'A Cuca chegou na calada da noite! Por 3 turnos, mantenha guarnição nas cidades para não perder população!'
+      events.push({ type: 'ENCHANTED_TRIGGERED', message: cucaMsg })
+      state.log.push({ turn: state.turn, kind: 'enchanted', text: cucaMsg })
+    }
 
     recordReplaySnapshot(state)
     events.push({ type: 'TURN_STARTED', message: `Turno ${state.turn} iniciado.` })
@@ -2285,6 +2715,15 @@ function checkVictoryConditions(state: GameState, data: GameData, events: GameEv
     }
   }
 
+  // Vitória Guardião — Floresta em Pé (3 turnos consecutivos como líder de floresta preservada + meta de ouro)
+  if (state.victoryTypes.includes('guardiao')) {
+    const guardian = alivePlayers.find(p => p.guardianTurns >= 3)
+    if (guardian) {
+      finishGame(state, guardian.id, 'guardiao', data, events)
+      return
+    }
+  }
+
   // Pontuação ao atingir o limite de turnos
   if (state.victoryTypes.includes('pontuacao') && state.turn > state.maxTurns) {
     const sorted = [...alivePlayers].sort((a, b) => b.score - a.score || a.id.localeCompare(b.id))
@@ -2308,4 +2747,25 @@ function finishGame(
   events.push({ type: 'GAME_ENDED', message: msg, payload: { winnerId, victoryType } })
   state.log.push({ turn: state.turn, kind: 'victory', text: msg, playerId: winnerId })
   recordReplaySnapshot(state, msg)
+}
+
+function addJeitinhoFeatProgress(player: PlayerState, delta: number): void {
+  player.jeitinhoFeatProgress += delta
+  while (player.jeitinhoFeatProgress >= 3) {
+    player.jeitinhoFeatProgress -= 3
+    player.jeitinhoCharges = Math.min(2, player.jeitinhoCharges + 1)
+  }
+}
+
+function updateGuardianVictoryProgress(state: GameState): void {
+  if (!state.victoryTypes.includes('guardiao')) return
+  for (const p of state.players) {
+    if (!p.alive) continue
+    const metrics = computeGuardianMetrics(state, p.id)
+    if (metrics.qualifies) {
+      p.guardianTurns += 1
+    } else if (p.guardianTurns > 0) {
+      p.guardianTurns -= 1
+    }
+  }
 }

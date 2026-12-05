@@ -11,6 +11,7 @@ import {
   coordKey,
   createGameFromScenario,
   findBestDistrictTile,
+  generateEndgameChronicle,
   getAvailablePromotionsForUnit,
   getAvailableTechsForPlayer,
   getCityAt,
@@ -29,6 +30,8 @@ import type { SceneManager } from '../render/SceneManager'
 import { deleteSaveSlot, listSaveSlots, loadGameSlot, saveGameSlot } from '../storage/saveDb'
 import type { SaveSlotMeta } from '../storage/saveDb'
 import { Minimap } from './Minimap'
+import { CultureModal } from './CultureModal'
+import { ReplayModal } from './ReplayModal'
 
 export interface AppProps {
   scene: SceneManager
@@ -109,6 +112,9 @@ export function App({ scene, onExposeDebug }: AppProps) {
   const [showTechModal, setShowTechModal] = useState(false)
   const [showDiplomacyModal, setShowDiplomacyModal] = useState(false)
   const [showSaveModal, setShowSaveModal] = useState(false)
+  const [showCultureModal, setShowCultureModal] = useState(false)
+  const [showReplayModal, setShowReplayModal] = useState(false)
+  const [narratorBanner, setNarratorBanner] = useState<string | null>(null)
   const [saves, setSaves] = useState<SaveSlotMeta[]>([])
   const [muted, setMuted] = useState(false)
 
@@ -241,6 +247,8 @@ export function App({ scene, onExposeDebug }: AppProps) {
       audio.playSfx('city')
       if (humanPlayer) speakForHuman(humanPlayer.tribeId, 2)
     } else if (cmd.type === 'SELECT_TECH' || cmd.type === 'USE_HERO_ABILITY') audio.playSfx('tech')
+    else if (cmd.type === 'START_FESTIVAL') audio.playSfx('festival')
+    else if (cmd.type === 'INTERACT_ENCHANTED') audio.playSfx('enchanted')
     else if (cmd.type === 'END_TURN') audio.playSfx('turn')
     else audio.playSfx('click')
 
@@ -256,7 +264,13 @@ export function App({ scene, onExposeDebug }: AppProps) {
         if (pid) scene.entityRenderer.triggerUnitAnim(pid, 'attack')
       }
       if (evt.type === 'TECH_COMPLETED' || evt.type === 'HERO_SPAWNED') audio.playSfx('tech')
+      if (evt.type === 'FESTIVAL_STARTED') audio.playSfx('festival')
+      if (evt.type === 'ENCHANTED_TRIGGERED') audio.playSfx('enchanted')
       if (evt.type === 'GAME_ENDED') audio.playSfx('victory')
+      if (evt.narratorText) {
+        setNarratorBanner(evt.narratorText)
+        window.setTimeout(() => setNarratorBanner(prev => (prev === evt.narratorText ? null : prev)), 5500)
+      }
       if (evt.type !== 'UNIT_MOVED') {
         pushToast(evt.message)
       }
@@ -429,7 +443,7 @@ export function App({ scene, onExposeDebug }: AppProps) {
             )}
           </div>
           <p style={{ marginTop: 14, fontSize: '0.78rem', color: '#6b533b' }}>
-            Marco M4 · Todas as 27 Tribos (26 Estados + DF) · 27 Heróis · Mapa Histórico do Brasil · 6 Eras (36 Techs)
+            Marco M5 · 27 Tribos · 8 Encantados · 20 Receitas · Festas · Jeitinho · Guardião · Jornal, Cordel & Replay
           </p>
         </div>
 
@@ -618,6 +632,9 @@ export function App({ scene, onExposeDebug }: AppProps) {
           <button class="btn" style={{ padding: '4px 9px', fontSize: '0.8rem' }} onClick={() => setShowDiplomacyModal(true)}>
             Diplomacia
           </button>
+          <button class="btn" style={{ padding: '4px 9px', fontSize: '0.8rem' }} onClick={() => setShowCultureModal(true)}>
+            Cultura ({humanPlayer.jeitinhoCharges})
+          </button>
           <button class="btn" style={{ padding: '4px 9px', fontSize: '0.8rem' }} onClick={() => { void refreshSaves(); setShowSaveModal(true) }}>
             Salvar
           </button>
@@ -637,6 +654,16 @@ export function App({ scene, onExposeDebug }: AppProps) {
 
       {/* Notificações */}
       <div class="toast-stack">
+        {narratorBanner && (
+          <div class="panel-wood toast-msg" style={{ fontSize: '0.82rem', borderLeft: '4px solid #f2c12e', color: '#fff7dd', fontWeight: 700 }}>
+            {narratorBanner}
+          </div>
+        )}
+        {state.cucaActiveTurns > 0 && (
+          <div class="panel-paper toast-msg" style={{ fontSize: '0.78rem', borderLeft: '4px solid #6b21a8', color: '#4c1d95' }}>
+            <strong>A Cuca está à solta ({state.cucaActiveTurns}t):</strong> mantenha guarnição nas cidades para proteger a população!
+          </div>
+        )}
         {activePhenomena.map(ph => {
           const labels: Record<string, string> = {
             seca_caatinga: 'Seca na Caatinga',
@@ -857,6 +884,59 @@ export function App({ scene, onExposeDebug }: AppProps) {
               </div>
             )}
 
+            {(() => {
+              const selEnc = selectedCoord
+                ? Object.values(state.enchanted).find(
+                    e => e.active && coordKey(e.coord) === coordKey(selectedCoord) && (humanPlayer.fog[coordKey(e.coord)] ?? 0) >= 2,
+                  )
+                : undefined
+              if (!selEnc) return null
+              const encDef = data.enchanted[selEnc.defId]
+              if (!encDef) return null
+              return (
+                <div style={{ marginTop: selectedUnit ? 10 : 0, padding: 8, background: 'rgba(255,244,214,0.8)', borderRadius: 4, border: '1px solid #c28e2b' }}>
+                  <div class="context-header">
+                    <span class="context-title">Encantado: {encDef.name}</span>
+                    <span>HP {selEnc.hp}/{selEnc.maxHp}</span>
+                  </div>
+                  <div style={{ fontSize: '0.76rem', marginBottom: 4 }}>{encDef.mechanicDescription}</div>
+                  <div style={{ fontSize: '0.72rem', fontStyle: 'italic', color: '#5c4128', marginBottom: 6 }}>{encDef.folkloreNote}</div>
+                  <div class="action-grid">
+                    {!encDef.isBoss && selEnc.defId !== 'saci' && (
+                      <button
+                        class="btn btn-primary"
+                        onClick={() => dispatchCommand({ type: 'INTERACT_ENCHANTED', playerId: humanPlayer.id, enchantedId: selEnc.id, action: 'pacto', unitId: selectedUnit?.id })}
+                      >
+                        Firmar Pacto
+                      </button>
+                    )}
+                    {selEnc.defId === 'caipora' && (
+                      <button
+                        class="btn btn-gold"
+                        onClick={() => dispatchCommand({ type: 'INTERACT_ENCHANTED', playerId: humanPlayer.id, enchantedId: selEnc.id, action: 'tributo', unitId: selectedUnit?.id })}
+                      >
+                        Pagar Tributo (Caça ×2)
+                      </button>
+                    )}
+                    {selEnc.defId === 'saci' && (
+                      <button
+                        class="btn btn-gold"
+                        onClick={() => dispatchCommand({ type: 'INTERACT_ENCHANTED', playerId: humanPlayer.id, enchantedId: selEnc.id, action: 'capturar', unitId: selectedUnit?.id })}
+                      >
+                        Capturar na Peneira
+                      </button>
+                    )}
+                    <button
+                      class="btn btn-danger"
+                      onClick={() => dispatchCommand({ type: 'INTERACT_ENCHANTED', playerId: humanPlayer.id, enchantedId: selEnc.id, action: 'atacar', unitId: selectedUnit?.id })}
+                    >
+                      Enfrentar
+                    </button>
+                  </div>
+                </div>
+              )
+            })()}
+
             {selectedCity && selectedCity.ownerId === humanPlayer.id && (
               <div style={{ marginTop: selectedUnit ? 12 : 0 }}>
                 <div class="context-header">
@@ -867,8 +947,31 @@ export function App({ scene, onExposeDebug }: AppProps) {
                   <span>Comida: {selectedCity.foodStored}/{selectedCity.foodNeeded}</span>
                   <span>Estabilidade: {selectedCity.stability}</span>
                   {selectedCity.fortificationLevel > 0 && <span>Fortif. Nv.{selectedCity.fortificationLevel}</span>}
+                  {selectedCity.festivalTurnsRemaining > 0 && <span style={{ color: '#9c2f1b', fontWeight: 700 }}>Festa ({selectedCity.festivalTurnsRemaining}t)</span>}
                   {selectedCity.isVassal && <span style={{ color: '#8a4b10', fontWeight: 700 }}>Vassala</span>}
                 </div>
+                {!selectedCity.isVassal && (() => {
+                  const fest = data.festivals[humanTribe.festivalId]
+                  if (!fest) return null
+                  const canInvoke = selectedCity.festivalUsedInEra < humanPlayer.era && selectedCity.festivalTurnsRemaining === 0
+                  return (
+                    <div style={{ marginBottom: 6 }}>
+                      <button
+                        class="btn btn-gold"
+                        style={{ width: '100%', padding: '4px 8px', fontSize: '0.78rem' }}
+                        disabled={!canInvoke}
+                        title={fest.description}
+                        onClick={() => dispatchCommand({ type: 'START_FESTIVAL', playerId: humanPlayer.id, cityId: selectedCity.id })}
+                      >
+                        {selectedCity.festivalTurnsRemaining > 0
+                          ? `${fest.name} em festa (${selectedCity.festivalTurnsRemaining}t restantes)`
+                          : canInvoke
+                            ? `Convocar ${fest.name} (${fest.duration}t · +${fest.goldBonus}o/t · +${fest.stabilityBonus} est.)`
+                            : `${fest.name} já realizada na Era ${humanPlayer.era}`}
+                      </button>
+                    </div>
+                  )
+                })()}
                 {selectedCity.wonders.length > 0 && (
                   <div style={{ fontSize: '0.75rem', color: '#8c6111', marginBottom: 4 }}>
                     Maravilhas: {selectedCity.wonders.map(wid => data.wonders[wid]?.name ?? wid).join(', ')}
@@ -1263,42 +1366,77 @@ export function App({ scene, onExposeDebug }: AppProps) {
         </div>
       )}
 
-      {/* Tela de Vitória / Derrota */}
-      {state.phase === 'ended' && (
-        <div class="modal-backdrop" data-screen="victory" data-active="true">
-          <div class="panel-paper modal-card" style={{ textAlign: 'center' }}>
-            <div class="cordel-border">
-              <h2 style={{ fontSize: '1.8rem' }}>
-                {state.winnerId === humanPlayer.id ? 'Vitória de Pindorama!' : 'Fim de Partida'}
-              </h2>
-              <p style={{ marginTop: 6, color: '#5a432d' }}>
-                Vencedor: <strong>{state.players.find(p => p.id === state.winnerId)?.name ?? state.winnerId}</strong>
-                {' · '}Tipo: <strong>{state.victoryType}</strong> · Turno {state.turn}
-              </p>
-            </div>
-            <div class="prod-list" style={{ textAlign: 'left', marginBottom: 14 }}>
-              {[...state.players]
-                .sort((a, b) => b.score - a.score)
-                .map((p, idx) => (
-                  <div key={p.id} class="prod-item">
-                    <span>
-                      <strong>#{idx + 1} {p.name}</strong> {p.alive ? '' : '(Eliminada)'}
-                    </span>
-                    <span>
-                      Pontos: <strong>{p.score}</strong> · Era {p.era} · Techs: {p.completedTechs.length} · Batalhas: {p.feats.battlesWon}
-                    </span>
-                  </div>
-                ))}
-            </div>
-            <div style={{ display: 'flex', justifyContent: 'center', gap: 10 }}>
-              <button class="btn btn-primary" onClick={() => startMatch({ seed: `pindorama-${Date.now()}` })}>
-                Nova Partida
-              </button>
-              <button class="btn" onClick={() => setScreen('title')}>Menu Principal</button>
+      {showCultureModal && (
+        <CultureModal
+          state={state}
+          player={humanPlayer}
+          data={data}
+          selectedUnitId={selectedUnitId}
+          selectedCityId={selectedCity?.id ?? null}
+          onDispatch={dispatchCommand}
+          onFocusCoord={c => scene.focusOnCoord(c)}
+          onClose={() => setShowCultureModal(false)}
+        />
+      )}
+
+      {showReplayModal && (
+        <ReplayModal state={state} data={data} onClose={() => setShowReplayModal(false)} />
+      )}
+
+      {/* Tela de Vitória / Derrota: Primeira Página da Gazeta de Pindorama + Cordel de 4 Estrofes + Replay */}
+      {state.phase === 'ended' && (() => {
+        const chronicle = generateEndgameChronicle(state, data)
+        return (
+          <div class="modal-backdrop" data-screen="victory" data-active="true">
+            <div class="panel-paper modal-card" style={{ maxWidth: 740, textAlign: 'left' }}>
+              <div style={{ borderTop: '4px double #2b1d12', borderBottom: '2px solid #2b1d12', padding: '6px 0', textAlign: 'center', marginBottom: 10 }}>
+                <div style={{ fontSize: '0.72rem', letterSpacing: '0.16em', color: '#5c4128' }}>{chronicle.editionLabel}</div>
+                <h2 style={{ fontSize: '1.75rem', letterSpacing: '0.08em', margin: '2px 0' }}>{chronicle.paperName}</h2>
+              </div>
+
+              <h3 style={{ fontSize: '1.22rem', textAlign: 'center', marginBottom: 4, color: '#24150a' }}>{chronicle.headline}</h3>
+              <p style={{ textAlign: 'center', fontSize: '0.84rem', color: '#5a432d', marginBottom: 10 }}>{chronicle.subheadline}</p>
+              <p style={{ fontSize: '0.84rem', lineHeight: 1.5, marginBottom: 12 }}>{chronicle.leadParagraph}</p>
+
+              <div class="cordel-border" style={{ padding: 10, marginBottom: 12, background: 'rgba(255,248,230,0.75)' }}>
+                <div style={{ fontWeight: 700, textAlign: 'center', marginBottom: 8 }}>{chronicle.cordelTitle}</div>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 10, fontSize: '0.78rem', lineHeight: 1.45, fontStyle: 'italic' }}>
+                  {chronicle.cordelStanzas.map((stanza, si) => (
+                    <div key={si}>
+                      {stanza.map((line, li) => <div key={li}>{line}</div>)}
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <div class="prod-list" style={{ maxHeight: 160, marginBottom: 12 }}>
+                {[...state.players]
+                  .sort((a, b) => b.score - a.score)
+                  .map((p, idx) => (
+                    <div key={p.id} class="prod-item">
+                      <span>
+                        <strong>#{idx + 1} {p.name}</strong> {p.alive ? '' : '(Eliminada)'}
+                      </span>
+                      <span>
+                        Pontos: <strong>{p.score}</strong> · Era {p.era} · Techs: {p.completedTechs.length} · Batalhas: {p.feats.battlesWon}
+                      </span>
+                    </div>
+                  ))}
+              </div>
+
+              <div style={{ display: 'flex', justifyContent: 'center', gap: 8, flexWrap: 'wrap' }}>
+                <button class="btn btn-gold" data-action="open-replay" onClick={() => setShowReplayModal(true)}>
+                  Assistir / Exportar Replay
+                </button>
+                <button class="btn btn-primary" onClick={() => startMatch({ seed: `pindorama-${Date.now()}` })}>
+                  Nova Partida
+                </button>
+                <button class="btn" onClick={() => setScreen('title')}>Menu Principal</button>
+              </div>
             </div>
           </div>
-        </div>
-      )}
+        )
+      })()}
     </div>
   )
 }
