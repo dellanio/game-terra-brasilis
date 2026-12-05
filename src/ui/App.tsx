@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from 'preact/hooks'
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
+import { AudioManager } from '../audio/AudioManager'
 import {
   applyCommand,
   canFoundCityAt,
@@ -7,17 +8,20 @@ import {
   createGameFromScenario,
   getAvailableTechsForPlayer,
   getCityAt,
-  getMilitaryUnitAt,
   getTechCostForPlayer,
   getUnitReachableMap,
   hexDistance,
   loadGameData,
   previewCityAttack,
   previewUnitCombat,
+  runAllPendingAiTurns,
   t,
 } from '../core'
-import type { AxialCoord, Command, GameData, GameState, UnitState } from '../core'
+import type { AxialCoord, Command, DifficultyLevel, GameData, GameState, UnitState } from '../core'
 import type { SceneManager } from '../render/SceneManager'
+import { deleteSaveSlot, listSaveSlots, loadGameSlot, saveGameSlot } from '../storage/saveDb'
+import type { SaveSlotMeta } from '../storage/saveDb'
+import { Minimap } from './Minimap'
 
 export interface AppProps {
   scene: SceneManager
@@ -29,35 +33,176 @@ export interface DebugBridge {
   dispatch: (cmd: Command) => { ok: boolean; error?: string }
   getScreen: () => string
   getFps: () => number
+  saveNow: (slotId?: string, label?: string) => Promise<void>
+  loadNow: (slotId: string) => Promise<boolean>
+}
+
+const AUTOSAVE_ID = 'autosave_atual'
+
+function YieldIcon({ kind }: { kind: 'food' | 'prod' | 'gold' | 'science' | 'score' }) {
+  if (kind === 'food') {
+    return (
+      <svg class="icon-svg" viewBox="0 0 16 16" aria-hidden="true">
+        <path d="M8 14V4M8 8C5 8 3 6 3 3c3 0 5 2 5 5zm0-2c3 0 5-2 5-5-3 0-5 2-5 5z" fill="#3a8a3e" stroke="#22160c" stroke-width="1" />
+      </svg>
+    )
+  }
+  if (kind === 'prod') {
+    return (
+      <svg class="icon-svg" viewBox="0 0 16 16" aria-hidden="true">
+        <path d="M3 13l5-5M7 4l5 5-2 2-5-5 2-2z" fill="#8b5a2b" stroke="#22160c" stroke-width="1.2" />
+      </svg>
+    )
+  }
+  if (kind === 'gold') {
+    return (
+      <svg class="icon-svg" viewBox="0 0 16 16" aria-hidden="true">
+        <circle cx="8" cy="8" r="6" fill="#d9a126" stroke="#22160c" stroke-width="1.2" />
+        <circle cx="8" cy="8" r="2.5" fill="#f7da74" />
+      </svg>
+    )
+  }
+  if (kind === 'science') {
+    return (
+      <svg class="icon-svg" viewBox="0 0 16 16" aria-hidden="true">
+        <path d="M4 2h8v12l-4-2.5L4 14V2z" fill="#2c6ea3" stroke="#22160c" stroke-width="1.1" />
+      </svg>
+    )
+  }
+  return (
+    <svg class="icon-svg" viewBox="0 0 16 16" aria-hidden="true">
+      <polygon points="8,1.5 10,6 14.8,6.5 11.2,9.7 12.2,14.5 8,12 3.8,14.5 4.8,9.7 1.2,6.5 6,6" fill="#c98b1e" stroke="#22160c" stroke-width="1" />
+    </svg>
+  )
 }
 
 export function App({ scene, onExposeDebug }: AppProps) {
   const data: GameData = useMemo(() => loadGameData(), [])
-  const [screen, setScreen] = useState<'title' | 'hud'>('title')
+  const [screen, setScreen] = useState<'title' | 'setup' | 'hud'>('title')
   const [state, setState] = useState<GameState | null>(null)
   const [selectedCoord, setSelectedCoord] = useState<AxialCoord | null>(null)
   const [selectedUnitId, setSelectedUnitId] = useState<string | null>(null)
   const [hoveredCoord, setHoveredCoord] = useState<AxialCoord | null>(null)
   const [toasts, setToasts] = useState<string[]>([])
-  const [showTechModal, setShowTechModal] = useState(false)
+  const [subtitle, setSubtitle] = useState<string | null>(null)
 
-  const humanPlayer = state ? state.players[0] : null
+  const [showTechModal, setShowTechModal] = useState(false)
+  const [showDiplomacyModal, setShowDiplomacyModal] = useState(false)
+  const [showSaveModal, setShowSaveModal] = useState(false)
+  const [saves, setSaves] = useState<SaveSlotMeta[]>([])
+  const [muted, setMuted] = useState(false)
+
+  // Configuração de Nova Partida (M1)
+  const [setupTribeId, setSetupTribeId] = useState(data.tribeList[0]?.id ?? 'amazonas')
+  const [setupOpponentId, setSetupOpponentId] = useState(data.tribeList[1]?.id ?? 'rio_grande_do_sul')
+  const [setupDifficulty, setSetupDifficulty] = useState<DifficultyLevel>('normal')
+  const [setupSeed, setSetupSeed] = useState('pindorama-m1')
+
+  const subtitleTimer = useRef<number | null>(null)
+  const audio = useMemo(
+    () =>
+      new AudioManager(text => {
+        setSubtitle(text)
+        if (subtitleTimer.current !== null) clearTimeout(subtitleTimer.current)
+        subtitleTimer.current = window.setTimeout(() => setSubtitle(null), 3400)
+      }),
+    [],
+  )
+
+  const humanPlayer = state ? state.players.find(p => p.isHuman) ?? state.players[0] : null
   const activePlayer = state ? state.players[state.activePlayerIndex] : null
 
   const pushToast = (msg: string) => {
     setToasts(prev => [...prev.slice(-3), msg])
   }
 
-  const startM0Match = () => {
-    const scenario = data.scenarios.m0_nucleo ?? data.scenarioList[0]!
-    const fresh = createGameFromScenario(scenario, { seed: scenario.seed }, data)
+  const refreshSaves = async () => {
+    try {
+      const list = await listSaveSlots()
+      setSaves(list)
+    } catch {
+      setSaves([])
+    }
+  }
+
+  // Renderiza mapa diorama de fundo já na tela de título e carrega lista de saves
+  useEffect(() => {
+    void refreshSaves()
+    const previewScenario = data.scenarios.m1_duelo ?? data.scenarioList[0]!
+    const bgState = createGameFromScenario(previewScenario, { seed: 'pindorama-capa' }, data)
+    // Revela mapa na capa para mostrar o diorama 3D brasileiro por trás do menu
+    const p0 = bgState.players[0]!
+    for (const k of Object.keys(bgState.tiles)) p0.fog[k] = 2
+    scene.syncState(bgState, p0.id, data, { selected: null, reachable: new Set(), attackable: new Set() })
+    const cap = Object.values(bgState.cities)[0]
+    if (cap) scene.focusOnCoord(cap.coord)
+  }, [data, scene])
+
+  const speakForHuman = (tribeId: string, idxHint = 0) => {
+    const tribe = data.tribes[tribeId]
+    if (!tribe || tribe.voiceLines.length === 0) return
+    const line = tribe.voiceLines[idxHint % tribe.voiceLines.length]!
+    audio.speakTribeLine(`${tribe.name}: "${line}"`)
+  }
+
+  const startMatch = (opts?: { tribeId?: string; opponentId?: string; difficulty?: DifficultyLevel; seed?: string }) => {
+    const scenario = data.scenarios.m1_duelo ?? data.scenarioList[0]!
+    const playerTribeId = opts?.tribeId ?? setupTribeId
+    let oppId = opts?.opponentId ?? setupOpponentId
+    if (oppId === playerTribeId) {
+      oppId = data.tribeList.find(tr => tr.id !== playerTribeId)?.id ?? playerTribeId
+    }
+    const difficulty = opts?.difficulty ?? setupDifficulty
+    const seed = (opts?.seed ?? setupSeed).trim() || `pindorama-${Date.now()}`
+
+    const fresh = createGameFromScenario(
+      scenario,
+      { seed, playerTribeId, aiTribeIds: [oppId], difficulty },
+      data,
+    )
     setState(fresh)
     setScreen('hud')
     setSelectedCoord(null)
     setSelectedUnitId(null)
+    setShowTechModal(false)
+    setShowDiplomacyModal(false)
+    setShowSaveModal(false)
     setToasts([`Partida iniciada: ${scenario.name}`])
+
+    const tribe = data.tribes[playerTribeId]
+    audio.playSfx('city')
+    if (tribe) {
+      audio.startRegionalMusic(tribe.region)
+      speakForHuman(tribe.id, 0)
+    }
+
     const cap = Object.values(fresh.cities).find(c => c.ownerId === fresh.players[0]!.id)
     if (cap) scene.focusOnCoord(cap.coord)
+    void saveGameSlot(AUTOSAVE_ID, `Autosave · ${tribe?.name ?? playerTribeId}`, fresh, true).then(refreshSaves).catch(() => {})
+  }
+
+  const loadFromSlot = async (slotId: string): Promise<boolean> => {
+    try {
+      const loaded = await loadGameSlot(slotId)
+      if (!loaded) return false
+      setState(loaded)
+      setScreen('hud')
+      setSelectedCoord(null)
+      setSelectedUnitId(null)
+      setShowSaveModal(false)
+      pushToast(`Partida carregada (Turno ${loaded.turn}).`)
+      const p = loaded.players.find(pl => pl.isHuman) ?? loaded.players[0]
+      const cap = Object.values(loaded.cities).find(c => c.ownerId === p?.id)
+      if (cap) scene.focusOnCoord(cap.coord)
+      if (p) {
+        const tribe = data.tribes[p.tribeId]
+        if (tribe) audio.startRegionalMusic(tribe.region)
+      }
+      return true
+    } catch (err) {
+      pushToast(`Erro ao carregar: ${String(err)}`)
+      return false
+    }
   }
 
   const dispatchCommand = (cmd: Command): { ok: boolean; error?: string } => {
@@ -68,29 +213,53 @@ export function App({ scene, onExposeDebug }: AppProps) {
       return { ok: false, error: res.error }
     }
     let next = res.state
-    for (const evt of res.events) {
+    const collectedEvents = [...res.events]
+
+    if (cmd.type === 'MOVE_UNIT') audio.playSfx('move')
+    else if (cmd.type === 'ATTACK_UNIT' || cmd.type === 'ATTACK_CITY' || cmd.type === 'CITY_BOMBARD') {
+      audio.playSfx('attack')
+      if (humanPlayer) speakForHuman(humanPlayer.tribeId, next.turn)
+    } else if (cmd.type === 'FOUND_CITY') {
+      audio.playSfx('city')
+      if (humanPlayer) speakForHuman(humanPlayer.tribeId, 2)
+    } else if (cmd.type === 'SELECT_TECH') audio.playSfx('tech')
+    else if (cmd.type === 'END_TURN') audio.playSfx('turn')
+    else audio.playSfx('click')
+
+    // Executa turnos das IAs usando a mesma interface determinística Command e respeitando névoa
+    if (next.phase === 'playing' && !next.players[next.activePlayerIndex]!.isHuman) {
+      const aiRes = runAllPendingAiTurns(next, data)
+      next = aiRes.state
+      collectedEvents.push(...aiRes.events)
+    }
+
+    for (const evt of collectedEvents) {
       if (evt.type === 'COMBAT_RESOLVED') {
         const pid = evt.payload?.attackerId as string | undefined
         if (pid) scene.entityRenderer.triggerUnitAnim(pid, 'attack')
       }
-      pushToast(evt.message)
-    }
-
-    // No M0 (antes da IA do M1), passa automaticamente o turno de jogadores não humanos
-    while (next.phase === 'playing' && !next.players[next.activePlayerIndex]!.isHuman) {
-      const botId = next.players[next.activePlayerIndex]!.id
-      const botRes = applyCommand(next, { type: 'END_TURN', playerId: botId }, data)
-      next = botRes.state
+      if (evt.type === 'TECH_COMPLETED') audio.playSfx('tech')
+      if (evt.type === 'GAME_ENDED') audio.playSfx('victory')
+      if (evt.type !== 'UNIT_MOVED') {
+        pushToast(evt.message)
+      }
     }
 
     setState(next)
     if (selectedUnitId && !next.units[selectedUnitId]) {
       setSelectedUnitId(null)
     }
+
+    // Autosave a cada fim de turno
+    if (cmd.type === 'END_TURN' || next.phase === 'ended') {
+      const hp = next.players.find(p => p.isHuman) ?? next.players[0]
+      const tribeName = hp ? data.tribes[hp.tribeId]?.name ?? hp.name : 'Partida'
+      void saveGameSlot(AUTOSAVE_ID, `Autosave · ${tribeName}`, next, true).then(refreshSaves).catch(() => {})
+    }
+
     return { ok: true }
   }
 
-  // Calcula destaques de movimento e ataque para a unidade selecionada
   const highlights = useMemo(() => {
     const reachable = new Set<string>()
     const attackable = new Set<string>()
@@ -121,20 +290,17 @@ export function App({ scene, onExposeDebug }: AppProps) {
     return { selected: selectedCoord, reachable, attackable }
   }, [state, humanPlayer, selectedCoord, selectedUnitId, data])
 
-  // Sincroniza estado com o Three.js
   useEffect(() => {
-    if (!state || !humanPlayer) return
+    if (!state || !humanPlayer || screen !== 'hud') return
     scene.syncState(state, humanPlayer.id, data, highlights)
-  }, [state, humanPlayer, data, scene, highlights])
+  }, [state, humanPlayer, data, scene, highlights, screen])
 
-  // Conecta callbacks de clique/hover no mapa 3D
   useEffect(() => {
     const handleClick = (coord: AxialCoord) => {
-      if (!state || !humanPlayer || state.phase !== 'playing') return
+      if (!state || !humanPlayer || state.phase !== 'playing' || screen !== 'hud') return
       const k = coordKey(coord)
       const selectedUnit = selectedUnitId ? state.units[selectedUnitId] : undefined
 
-      // Se clicou em alvo atacável com unidade selecionada
       if (selectedUnit && selectedUnit.ownerId === humanPlayer.id && highlights.attackable.has(k)) {
         const enemyUnit = Object.values(state.units).find(u => u.ownerId !== humanPlayer.id && coordKey(u.coord) === k)
         if (enemyUnit) {
@@ -148,24 +314,25 @@ export function App({ scene, onExposeDebug }: AppProps) {
         }
       }
 
-      // Se clicou em casa alcançável com unidade selecionada
       if (selectedUnit && selectedUnit.ownerId === humanPlayer.id && highlights.reachable.has(k)) {
         const res = dispatchCommand({ type: 'MOVE_UNIT', playerId: humanPlayer.id, unitId: selectedUnit.id, to: coord })
         if (res.ok) setSelectedCoord(coord)
         return
       }
 
-      // Caso contrário, seleciona unidade própria ou casa/cidade
       setSelectedCoord(coord)
       const ownUnit = Object.values(state.units).find(u => u.ownerId === humanPlayer.id && coordKey(u.coord) === k)
       setSelectedUnitId(ownUnit ? ownUnit.id : null)
+      if (ownUnit) {
+        audio.playSfx('click')
+        speakForHuman(humanPlayer.tribeId, ownUnit.coord.q + ownUnit.coord.r)
+      }
     }
 
     ;(scene as unknown as { callbacks: { onHexClick: (c: AxialCoord) => void; onHexHover: (c: AxialCoord | null) => void } }).callbacks.onHexClick = handleClick
     ;(scene as unknown as { callbacks: { onHexHover: (c: AxialCoord | null) => void } }).callbacks.onHexHover = setHoveredCoord
   })
 
-  // Expõe ponte de depuração para smoke test Playwright
   useEffect(() => {
     if (!onExposeDebug) return
     onExposeDebug({
@@ -173,29 +340,39 @@ export function App({ scene, onExposeDebug }: AppProps) {
       dispatch: dispatchCommand,
       getScreen: () => screen,
       getFps: () => scene.getFps(),
+      saveNow: async (slotId = 'slot_manual_1', label = 'Salvamento Manual') => {
+        if (!state) return
+        await saveGameSlot(slotId, label, state, false)
+        await refreshSaves()
+      },
+      loadNow: loadFromSlot,
     })
   })
 
   const selectedUnit: UnitState | null = state && selectedUnitId ? state.units[selectedUnitId] ?? null : null
   const selectedCity = state && selectedCoord ? getCityAt(state, selectedCoord) ?? null : null
   const selectedTile = state && selectedCoord ? state.tiles[coordKey(selectedCoord)] ?? null : null
+  const hoveredTile = state && hoveredCoord && humanPlayer && (humanPlayer.fog[coordKey(hoveredCoord)] ?? 0) > 0
+    ? state.tiles[coordKey(hoveredCoord)] ?? null
+    : null
 
-  // Prévia de combate ao passar o mouse sobre inimigo
   const combatPreview = useMemo(() => {
     if (!state || !selectedUnit || !hoveredCoord || !humanPlayer) return null
     const k = coordKey(hoveredCoord)
     const enemy = Object.values(state.units).find(u => u.ownerId !== humanPlayer.id && coordKey(u.coord) === k)
-    if (enemy) {
+    if (enemy && (humanPlayer.fog[k] ?? 0) === 2) {
       return { targetName: data.units[enemy.defId]?.name ?? enemy.defId, preview: previewUnitCombat(state, selectedUnit, enemy, data) }
     }
     const enemyCity = getCityAt(state, hoveredCoord)
-    if (enemyCity && enemyCity.ownerId !== humanPlayer.id) {
+    if (enemyCity && enemyCity.ownerId !== humanPlayer.id && (humanPlayer.fog[k] ?? 0) >= 1) {
       return { targetName: enemyCity.name, preview: previewCityAttack(state, selectedUnit, enemyCity, data) }
     }
     return null
   }, [state, selectedUnit, hoveredCoord, humanPlayer, data])
 
-  if (screen === 'title' || !state || !humanPlayer) {
+  const hasAutoSave = saves.some(s => s.id === AUTOSAVE_ID)
+
+  if (screen === 'title') {
     return (
       <div class="title-overlay" data-screen="title" data-active="true">
         <div class="panel-paper title-card">
@@ -205,17 +382,112 @@ export function App({ scene, onExposeDebug }: AppProps) {
           </div>
           <p class="tagline">{t(data, 'app.tagline')}</p>
           <div class="menu-actions">
-            <button class="btn btn-primary" data-action="play" onClick={startM0Match}>
-              {t(data, 'menu.play')}
+            <button class="btn btn-primary" data-action="play" onClick={() => startMatch()}>
+              Partida Rápida (Amazonas vs Rio Grande do Sul)
             </button>
+            <button class="btn" data-action="setup" onClick={() => setScreen('setup')}>
+              Configurar Nova Partida
+            </button>
+            {hasAutoSave && (
+              <button class="btn btn-gold" data-action="continue" onClick={() => void loadFromSlot(AUTOSAVE_ID)}>
+                Continuar Última Partida
+              </button>
+            )}
+            {saves.length > 0 && (
+              <button class="btn" onClick={() => setShowSaveModal(true)}>
+                Carregar Salvamento ({saves.length})
+              </button>
+            )}
           </div>
           <p style={{ marginTop: 14, fontSize: '0.78rem', color: '#6b533b' }}>
-            Marco M0 · Núcleo Determinístico 4X · 3 Biomas (Amazônia, Cerrado, Pampa)
+            Marco M1 · Partida Completa vs IA · Era 1 · Salvamento Local & PWA Offline
           </p>
+        </div>
+
+        {showSaveModal && (
+          <div class="modal-backdrop" onClick={() => setShowSaveModal(false)}>
+            <div class="panel-paper modal-card" onClick={e => e.stopPropagation()}>
+              <div class="context-header">
+                <span class="context-title">Partidas Salvas (IndexedDB)</span>
+                <button class="btn" onClick={() => setShowSaveModal(false)}>Fechar</button>
+              </div>
+              <div class="prod-list">
+                {saves.map(slot => (
+                  <div key={slot.id} class="prod-item">
+                    <div>
+                      <strong>{slot.name}</strong>
+                      <div style={{ fontSize: '0.76rem', color: '#5a432d' }}>
+                        Turno {slot.turn} · Era {slot.era} · {new Date(slot.savedAt).toLocaleString('pt-BR')}
+                      </div>
+                    </div>
+                    <div style={{ display: 'flex', gap: 6 }}>
+                      <button class="btn btn-primary" onClick={() => void loadFromSlot(slot.id)}>Carregar</button>
+                      <button class="btn btn-danger" onClick={() => void deleteSaveSlot(slot.id).then(refreshSaves)}>Excluir</button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+    )
+  }
+
+  if (screen === 'setup') {
+    return (
+      <div class="title-overlay" data-screen="setup" data-active="true">
+        <div class="panel-paper title-card">
+          <div class="cordel-border">
+            <h2 style={{ fontSize: '1.5rem' }}>Configurar Partida</h2>
+          </div>
+          <div class="form-grid">
+            <label class="form-field">
+              Sua Tribo (Estado)
+              <select value={setupTribeId} onChange={e => setSetupTribeId((e.target as HTMLSelectElement).value)}>
+                {data.tribeList.map(tr => (
+                  <option key={tr.id} value={tr.id}>{tr.name} ({tr.code})</option>
+                ))}
+              </select>
+            </label>
+            <label class="form-field">
+              Adversário (IA)
+              <select value={setupOpponentId} onChange={e => setSetupOpponentId((e.target as HTMLSelectElement).value)}>
+                {data.tribeList.map(tr => (
+                  <option key={tr.id} value={tr.id}>{tr.name} ({tr.code})</option>
+                ))}
+              </select>
+            </label>
+            <label class="form-field">
+              Dificuldade da IA
+              <select value={setupDifficulty} onChange={e => setSetupDifficulty((e.target as HTMLSelectElement).value as DifficultyLevel)}>
+                <option value="facil">Fácil (IA -15% rendimentos)</option>
+                <option value="normal">Normal (Equilibrada)</option>
+                <option value="dificil">Difícil (IA +22% rendimentos)</option>
+              </select>
+            </label>
+            <label class="form-field">
+              Semente do Mapa
+              <input value={setupSeed} onInput={e => setSetupSeed((e.target as HTMLInputElement).value)} />
+            </label>
+          </div>
+          {data.tribes[setupTribeId] && (
+            <div style={{ textAlign: 'left', fontSize: '0.84rem', padding: '8px 10px', background: 'rgba(255,250,238,0.6)', borderRadius: 4, border: '1px solid rgba(76,47,25,0.25)' }}>
+              <strong>Bônus de {data.tribes[setupTribeId]!.name}:</strong> {data.tribes[setupTribeId]!.bonus.description}
+            </div>
+          )}
+          <div class="menu-actions">
+            <button class="btn btn-primary" data-action="start-configured" onClick={() => startMatch()}>
+              Iniciar Partida
+            </button>
+            <button class="btn" onClick={() => setScreen('title')}>Voltar</button>
+          </div>
         </div>
       </div>
     )
   }
+
+  if (!state || !humanPlayer) return null
 
   const humanTribe = data.tribes[humanPlayer.tribeId]!
   const humanCities = Object.values(state.cities).filter(c => c.ownerId === humanPlayer.id)
@@ -236,6 +508,13 @@ export function App({ scene, onExposeDebug }: AppProps) {
   const currentTechCost = currentTech ? getTechCostForPlayer(state, humanPlayer, currentTech.id, data) : 0
   const availableTechs = getAvailableTechsForPlayer(state, humanPlayer, data)
 
+  const toggleMute = () => {
+    const nextMuted = !muted
+    setMuted(nextMuted)
+    audio.setVolumes(0.25, 0.5, nextMuted)
+    if (!nextMuted) audio.startRegionalMusic(humanTribe.region)
+  }
+
   return (
     <div data-screen="hud" data-active="true">
       {/* Barra Superior */}
@@ -244,18 +523,27 @@ export function App({ scene, onExposeDebug }: AppProps) {
           <span class="yield-item" style={{ color: humanTribe.primaryColor }}>
             ● {humanTribe.name}
           </span>
-          <span class="yield-item" title="Comida por turno">🌾 +{totalYields.food}</span>
-          <span class="yield-item" title="Produção por turno">⚒ +{totalYields.production}</span>
-          <span class="yield-item" title="Ouro acumulado (+por turno)">🪙 {humanPlayer.gold} (+{totalYields.gold})</span>
-          <span class="yield-item" title="Ciência por turno">📜 +{totalYields.science}</span>
-          <span class="yield-item" title="Pontuação atual">★ {humanPlayer.score}</span>
+          <span class="yield-item" title="Comida por turno"><YieldIcon kind="food" /> +{totalYields.food}</span>
+          <span class="yield-item" title="Produção por turno"><YieldIcon kind="prod" /> +{totalYields.production}</span>
+          <span class="yield-item" title="Ouro acumulado (+por turno)"><YieldIcon kind="gold" /> {humanPlayer.gold} (+{totalYields.gold})</span>
+          <span class="yield-item" title="Ciência por turno"><YieldIcon kind="science" /> +{totalYields.science}</span>
+          <span class="yield-item" title="Pontuação atual"><YieldIcon kind="score" /> {humanPlayer.score}</span>
         </div>
 
         <div class="panel-wood hud-turn-box">
           <span>{t(data, 'hud.turn')} {state.turn}/{state.maxTurns}</span>
           <span>· {t(data, 'hud.era')} {humanPlayer.era}</span>
-          <button class="btn" style={{ padding: '4px 10px', fontSize: '0.82rem' }} onClick={() => setShowTechModal(true)}>
+          <button class="btn" style={{ padding: '4px 9px', fontSize: '0.8rem' }} onClick={() => setShowTechModal(true)}>
             {currentTech ? `${currentTech.name} (${humanPlayer.scienceStored}/${currentTechCost})` : t(data, 'hud.tech')}
+          </button>
+          <button class="btn" style={{ padding: '4px 9px', fontSize: '0.8rem' }} onClick={() => setShowDiplomacyModal(true)}>
+            Diplomacia
+          </button>
+          <button class="btn" style={{ padding: '4px 9px', fontSize: '0.8rem' }} onClick={() => { void refreshSaves(); setShowSaveModal(true) }}>
+            Salvar
+          </button>
+          <button class="btn" style={{ padding: '4px 8px', fontSize: '0.8rem' }} onClick={toggleMute} title="Alternar áudio">
+            {muted ? 'Mudo' : 'Som'}
           </button>
           <button
             class="btn btn-gold"
@@ -273,11 +561,25 @@ export function App({ scene, onExposeDebug }: AppProps) {
         {toasts.map((msg, i) => (
           <div key={i} class="panel-paper toast-msg">{msg}</div>
         ))}
+        {hoveredTile && (
+          <div class="panel-paper toast-msg" style={{ fontSize: '0.76rem', color: '#4c2f19' }}>
+            <strong>{data.biomes[hoveredTile.biome]?.name ?? hoveredTile.biome}</strong> ({hoveredTile.relief})
+            {' · '}Defesa +{Math.round(((data.biomes[hoveredTile.biome]?.defenseBonus ?? 0) + (hoveredTile.relief === 'colina' ? 0.25 : 0)) * 100)}%
+            {hoveredTile.resource ? ` · ${data.resources[hoveredTile.resource]?.name ?? hoveredTile.resource}` : ''}
+          </div>
+        )}
       </div>
 
-      {/* Painel Contextual Inferior */}
+      {/* Legenda de fala tribal */}
+      {subtitle && (
+        <div class="panel-wood subtitle-bar" role="status">
+          {subtitle}
+        </div>
+      )}
+
+      {/* Painel Contextual Inferior + Minimapa */}
       <div class="hud-bottom">
-        {(selectedUnit || selectedCity || selectedTile) && (
+        {(selectedUnit || selectedCity || selectedTile) ? (
           <div class="panel-paper context-panel">
             {selectedUnit && (
               <div>
@@ -338,25 +640,37 @@ export function App({ scene, onExposeDebug }: AppProps) {
             {selectedCity && selectedCity.ownerId === humanPlayer.id && (
               <div style={{ marginTop: selectedUnit ? 12 : 0 }}>
                 <div class="context-header">
-                  <span class="context-title">🏛 {selectedCity.name} (Pop {selectedCity.population})</span>
+                  <span class="context-title">{selectedCity.name} (Pop {selectedCity.population})</span>
                   <span>HP {selectedCity.hp}/{selectedCity.maxHp}</span>
                 </div>
                 <div class="stat-row">
                   <span>Comida: {selectedCity.foodStored}/{selectedCity.foodNeeded}</span>
                   <span>Estabilidade: {selectedCity.stability}</span>
+                  {selectedCity.fortificationLevel > 0 && <span>Fortif. Nv.{selectedCity.fortificationLevel}</span>}
                 </div>
-                <div style={{ fontSize: '0.85rem', fontWeight: 700 }}>
-                  {t(data, 'panel.production')}:{' '}
-                  {selectedCity.currentProduction
-                    ? `${selectedCity.currentProduction.id} (${selectedCity.currentProduction.progress}/${selectedCity.currentProduction.totalCost})`
-                    : 'Ociosa'}
+                <div style={{ fontSize: '0.84rem', fontWeight: 700, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+                  <span>
+                    {t(data, 'panel.production')}:{' '}
+                    {selectedCity.currentProduction
+                      ? `${selectedCity.currentProduction.id} (${selectedCity.currentProduction.progress}/${selectedCity.currentProduction.totalCost})`
+                      : 'Ociosa'}
+                  </span>
+                  {selectedCity.currentProduction && (
+                    <button
+                      class="btn btn-gold"
+                      style={{ padding: '3px 7px', fontSize: '0.75rem' }}
+                      onClick={() => dispatchCommand({ type: 'BUY_PRODUCTION', playerId: humanPlayer.id, cityId: selectedCity.id })}
+                    >
+                      Comprar Ouro
+                    </button>
+                  )}
                 </div>
                 <div class="prod-list">
                   {data.unitList
-                    .filter(u => !u.requiredTech || humanPlayer.completedTechs.includes(u.requiredTech))
+                    .filter(u => !u.naval && (!u.uniqueToTribe || u.uniqueToTribe === humanPlayer.tribeId) && (!u.requiredTech || humanPlayer.completedTechs.includes(u.requiredTech)))
                     .map(u => (
                       <div key={u.id} class="prod-item">
-                        <span>{u.name} (⚒ {u.cost})</span>
+                        <span>{u.name} (Custo {u.cost})</span>
                         <button
                           class="btn"
                           style={{ padding: '3px 8px', fontSize: '0.78rem' }}
@@ -375,10 +689,10 @@ export function App({ scene, onExposeDebug }: AppProps) {
                       </div>
                     ))}
                   {data.buildingList
-                    .filter(b => !selectedCity.buildings.includes(b.id) && (!b.requiredTech || humanPlayer.completedTechs.includes(b.requiredTech)))
+                    .filter(b => !selectedCity.buildings.includes(b.id) && (!b.uniqueToTribe || b.uniqueToTribe === humanPlayer.tribeId) && (!b.requiredTech || humanPlayer.completedTechs.includes(b.requiredTech)))
                     .map(b => (
                       <div key={b.id} class="prod-item">
-                        <span>{b.name} (⚒ {b.cost})</span>
+                        <span>{b.name} (Custo {b.cost})</span>
                         <button
                           class="btn"
                           style={{ padding: '3px 8px', fontSize: '0.78rem' }}
@@ -400,7 +714,7 @@ export function App({ scene, onExposeDebug }: AppProps) {
               </div>
             )}
 
-            {!selectedUnit && !selectedCity && selectedTile && (
+            {selectedTile && !selectedUnit && !selectedCity && (
               <div>
                 <div class="context-header">
                   <span class="context-title">{data.biomes[selectedTile.biome]?.name ?? selectedTile.biome}</span>
@@ -408,31 +722,28 @@ export function App({ scene, onExposeDebug }: AppProps) {
                 </div>
                 <div class="stat-row">
                   <span>Relevo: {selectedTile.relief}</span>
-                  {selectedTile.resource && <span>Recurso: {data.resources[selectedTile.resource]?.name}</span>}
-                  {selectedTile.navigableRiver && <span>Rio Navegável</span>}
+                  {selectedTile.resource && <span>Recurso: {data.resources[selectedTile.resource]?.name ?? selectedTile.resource}</span>}
+                  {selectedTile.improvement && <span>Melhoria: {selectedTile.improvement}</span>}
                 </div>
               </div>
             )}
           </div>
+        ) : (
+          <div style={{ display: 'flex', gap: 6 }}>
+            <button
+              class="btn"
+              onClick={() => {
+                const cap = humanCities[0]
+                if (cap) scene.focusOnCoord(cap.coord)
+              }}
+            >
+              Capital
+            </button>
+            <button class="btn" onClick={() => setScreen('title')}>Menu</button>
+          </div>
         )}
 
-        {/* Atalho rápido para focar capital */}
-        <div style={{ display: 'flex', gap: 8 }}>
-          <button
-            class="btn"
-            onClick={() => {
-              const cap = humanCities[0]
-              if (cap) {
-                scene.focusOnCoord(cap.coord)
-                setSelectedCoord(cap.coord)
-                const u = getMilitaryUnitAt(state, cap.coord)
-                setSelectedUnitId(u && u.ownerId === humanPlayer.id ? u.id : null)
-              }
-            }}
-          >
-            Capital
-          </button>
-        </div>
+        <Minimap state={state} viewerPlayerId={humanPlayer.id} data={data} onFocus={c => scene.focusOnCoord(c)} />
       </div>
 
       {/* Modal de Tecnologias */}
@@ -440,58 +751,185 @@ export function App({ scene, onExposeDebug }: AppProps) {
         <div class="modal-backdrop" onClick={() => setShowTechModal(false)}>
           <div class="panel-paper modal-card" onClick={e => e.stopPropagation()}>
             <div class="context-header">
-              <span class="context-title">📜 Árvore de Tecnologias (Era 1)</span>
+              <span class="context-title">Árvore de Tecnologias (Era {humanPlayer.era})</span>
               <button class="btn" onClick={() => setShowTechModal(false)}>Fechar</button>
             </div>
             <div class="prod-list">
-              {data.techList.map(tech => {
-                const done = humanPlayer.completedTechs.includes(tech.id)
-                const active = humanPlayer.currentTechId === tech.id
-                const avail = availableTechs.includes(tech.id)
-                const cost = getTechCostForPlayer(state, humanPlayer, tech.id, data)
-                return (
-                  <div key={tech.id} class="prod-item">
-                    <div>
-                      <strong>{tech.name}</strong> ({tech.branch}) · Custo: {cost}
-                      <div style={{ fontSize: '0.78rem', color: '#5a432d' }}>{tech.effectDescription}</div>
+              {data.techList
+                .filter(tech => tech.era <= state.maxEra)
+                .map(tech => {
+                  const done = humanPlayer.completedTechs.includes(tech.id)
+                  const active = humanPlayer.currentTechId === tech.id
+                  const avail = availableTechs.includes(tech.id)
+                  const cost = getTechCostForPlayer(state, humanPlayer, tech.id, data)
+                  const boosted = humanPlayer.techImpulses.includes(tech.id)
+                  return (
+                    <div key={tech.id} class="prod-item">
+                      <div>
+                        <strong>{tech.name}</strong> (Era {tech.era} · Custo {cost}{boosted ? ' · Impulso -40%' : ''})
+                        <div style={{ fontSize: '0.78rem', color: '#5a432d' }}>{tech.effectDescription}</div>
+                      </div>
+                      {done ? (
+                        <span class="badge-status badge-peace">Concluída</span>
+                      ) : active ? (
+                        <span class="badge-status badge-neutral">Pesquisando</span>
+                      ) : (
+                        <button
+                          class="btn btn-primary"
+                          disabled={!avail}
+                          onClick={() => {
+                            dispatchCommand({ type: 'SELECT_TECH', playerId: humanPlayer.id, techId: tech.id })
+                            setShowTechModal(false)
+                          }}
+                        >
+                          Pesquisar
+                        </button>
+                      )}
                     </div>
-                    {done ? (
-                      <span style={{ color: '#245c36', fontWeight: 700 }}>Concluída</span>
-                    ) : active ? (
-                      <span style={{ color: '#b84227', fontWeight: 700 }}>Em pesquisa</span>
-                    ) : (
-                      <button
-                        class="btn btn-primary"
-                        disabled={!avail}
-                        onClick={() => {
-                          dispatchCommand({ type: 'SELECT_TECH', playerId: humanPlayer.id, techId: tech.id })
-                          setShowTechModal(false)
-                        }}
-                      >
-                        Pesquisar
-                      </button>
-                    )}
-                  </div>
-                )
-              })}
+                  )
+                })}
             </div>
           </div>
         </div>
       )}
 
-      {/* Modal de Fim de Partida */}
+      {/* Modal de Diplomacia */}
+      {showDiplomacyModal && (
+        <div class="modal-backdrop" onClick={() => setShowDiplomacyModal(false)}>
+          <div class="panel-paper modal-card" onClick={e => e.stopPropagation()}>
+            <div class="context-header">
+              <span class="context-title">Diplomacia entre Estados</span>
+              <button class="btn" onClick={() => setShowDiplomacyModal(false)}>Fechar</button>
+            </div>
+            <div class="prod-list">
+              {state.players
+                .filter(p => p.id !== humanPlayer.id)
+                .map(other => {
+                  const rel = humanPlayer.diplomacy[other.id]?.status ?? 'neutro'
+                  const badgeClass =
+                    rel === 'guerra' ? 'badge-war' : rel === 'alianca' || rel === 'paz' || rel === 'acordo_comercial' ? 'badge-peace' : 'badge-neutral'
+                  return (
+                    <div key={other.id} class="prod-item">
+                      <div>
+                        <strong>{other.name}</strong> {!other.alive ? '(Eliminada)' : `(Pontos: ${other.score})`}
+                        <div style={{ marginTop: 4 }}>
+                          <span class={`badge-status ${badgeClass}`}>{rel.toUpperCase()}</span>
+                        </div>
+                      </div>
+                      {other.alive && (
+                        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                          {rel !== 'guerra' ? (
+                            <button
+                              class="btn btn-danger"
+                              style={{ padding: '4px 8px', fontSize: '0.78rem' }}
+                              onClick={() => dispatchCommand({ type: 'DIPLOMACY_ACTION', playerId: humanPlayer.id, targetPlayerId: other.id, action: 'guerra' })}
+                            >
+                              Declarar Guerra
+                            </button>
+                          ) : (
+                            <button
+                              class="btn btn-primary"
+                              style={{ padding: '4px 8px', fontSize: '0.78rem' }}
+                              onClick={() => dispatchCommand({ type: 'DIPLOMACY_ACTION', playerId: humanPlayer.id, targetPlayerId: other.id, action: 'paz' })}
+                            >
+                              Propor Paz
+                            </button>
+                          )}
+                          {rel !== 'guerra' && rel !== 'acordo_comercial' && (
+                            <button
+                              class="btn"
+                              style={{ padding: '4px 8px', fontSize: '0.78rem' }}
+                              onClick={() => dispatchCommand({ type: 'DIPLOMACY_ACTION', playerId: humanPlayer.id, targetPlayerId: other.id, action: 'comercio' })}
+                            >
+                              Comércio
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  )
+                })}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal de Salvar / Carregar */}
+      {showSaveModal && (
+        <div class="modal-backdrop" onClick={() => setShowSaveModal(false)}>
+          <div class="panel-paper modal-card" onClick={e => e.stopPropagation()}>
+            <div class="context-header">
+              <span class="context-title">Salvar e Carregar (IndexedDB)</span>
+              <button class="btn" onClick={() => setShowSaveModal(false)}>Fechar</button>
+            </div>
+            <div style={{ marginBottom: 12, display: 'flex', gap: 8 }}>
+              <button
+                class="btn btn-primary"
+                data-action="save-slot"
+                onClick={async () => {
+                  const id = `slot_${Date.now()}`
+                  await saveGameSlot(id, `${humanTribe.name} · Turno ${state.turn}`, state, false)
+                  await refreshSaves()
+                  pushToast('Partida salva no navegador.')
+                }}
+              >
+                Salvar Novo Slot
+              </button>
+              <button class="btn" onClick={() => setScreen('title')}>Voltar ao Menu</button>
+            </div>
+            <div class="prod-list">
+              {saves.map(slot => (
+                <div key={slot.id} class="prod-item">
+                  <div>
+                    <strong>{slot.name}</strong>
+                    <div style={{ fontSize: '0.76rem', color: '#5a432d' }}>
+                      Turno {slot.turn} · Era {slot.era} · {new Date(slot.savedAt).toLocaleString('pt-BR')}
+                    </div>
+                  </div>
+                  <div style={{ display: 'flex', gap: 6 }}>
+                    <button class="btn btn-primary" onClick={() => void loadFromSlot(slot.id)}>Carregar</button>
+                    <button class="btn btn-danger" onClick={() => void deleteSaveSlot(slot.id).then(refreshSaves)}>Excluir</button>
+                  </div>
+                </div>
+              ))}
+              {saves.length === 0 && <div style={{ fontSize: '0.84rem', color: '#5a432d' }}>Nenhum salvamento gravado ainda.</div>}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Tela de Vitória / Derrota */}
       {state.phase === 'ended' && (
-        <div class="modal-backdrop" data-screen="results">
+        <div class="modal-backdrop" data-screen="victory" data-active="true">
           <div class="panel-paper modal-card" style={{ textAlign: 'center' }}>
-            <h2 class="logo-text" style={{ fontSize: '1.8rem' }}>{t(data, 'victory.title')}</h2>
-            <p style={{ marginTop: 10, fontSize: '1.1rem', fontWeight: 700 }}>
-              {state.winnerId === humanPlayer.id ? t(data, 'victory.won') : t(data, 'victory.lost')}
-            </p>
-            <p style={{ marginTop: 6, color: '#5a432d' }}>
-              Vitória por {state.victoryType} no turno {state.turn} · Pontuação: {humanPlayer.score}
-            </p>
-            <div style={{ marginTop: 18 }}>
-              <button class="btn btn-primary" onClick={startM0Match}>{t(data, 'victory.playAgain')}</button>
+            <div class="cordel-border">
+              <h2 style={{ fontSize: '1.8rem' }}>
+                {state.winnerId === humanPlayer.id ? 'Vitória de Pindorama!' : 'Fim de Partida'}
+              </h2>
+              <p style={{ marginTop: 6, color: '#5a432d' }}>
+                Vencedor: <strong>{state.players.find(p => p.id === state.winnerId)?.name ?? state.winnerId}</strong>
+                {' · '}Tipo: <strong>{state.victoryType}</strong> · Turno {state.turn}
+              </p>
+            </div>
+            <div class="prod-list" style={{ textAlign: 'left', marginBottom: 14 }}>
+              {[...state.players]
+                .sort((a, b) => b.score - a.score)
+                .map((p, idx) => (
+                  <div key={p.id} class="prod-item">
+                    <span>
+                      <strong>#{idx + 1} {p.name}</strong> {p.alive ? '' : '(Eliminada)'}
+                    </span>
+                    <span>
+                      Pontos: <strong>{p.score}</strong> · Tecnologias: {p.completedTechs.length} · Batalhas: {p.feats.battlesWon}
+                    </span>
+                  </div>
+                ))}
+            </div>
+            <div style={{ display: 'flex', justifyContent: 'center', gap: 10 }}>
+              <button class="btn btn-primary" onClick={() => startMatch({ seed: `pindorama-${Date.now()}` })}>
+                Nova Partida
+              </button>
+              <button class="btn" onClick={() => setScreen('title')}>Menu Principal</button>
             </div>
           </div>
         </div>

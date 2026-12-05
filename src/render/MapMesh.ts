@@ -24,14 +24,16 @@ const WATER_FRAGMENT_SHADER = `
   varying vec3 vWorldPos;
   uniform float uTime;
   void main() {
-    float wave = sin(vWorldPos.x * 1.4 + uTime * 1.6) * cos(vWorldPos.z * 1.3 - uTime * 1.2);
+    float w1 = sin(vWorldPos.x * 0.55 + vWorldPos.z * 0.35 + uTime * 0.9);
+    float w2 = cos(vWorldPos.z * 0.65 - vWorldPos.x * 0.25 + uTime * 0.7);
+    float wave = (w1 + w2) * 0.5;
     float northFactor = clamp((-vWorldPos.z + 18.0) / 36.0, 0.0, 1.0);
-    vec3 deepCoast = vec3(0.08, 0.44, 0.52);
-    vec3 shallowTurq = vec3(0.16, 0.65, 0.68);
-    vec3 riverTea = vec3(0.18, 0.34, 0.36);
-    vec3 baseCol = mix(deepCoast, shallowTurq, 0.45 + 0.25 * wave);
-    baseCol = mix(baseCol, riverTea, northFactor * 0.25);
-    float sparkle = smoothstep(0.75, 1.0, wave) * 0.14;
+    vec3 deepCoast = vec3(0.08, 0.41, 0.51);
+    vec3 shallowTurq = vec3(0.14, 0.58, 0.64);
+    vec3 riverTea = vec3(0.16, 0.34, 0.38);
+    vec3 baseCol = mix(deepCoast, shallowTurq, 0.45 + 0.16 * wave);
+    baseCol = mix(baseCol, riverTea, northFactor * 0.22);
+    float sparkle = smoothstep(0.84, 0.98, w1 * w2) * 0.08;
     gl_FragColor = vec4(baseCol + vec3(sparkle), 0.94);
   }
 `

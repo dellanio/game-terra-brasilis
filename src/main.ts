@@ -34,6 +34,10 @@ async function boot(): Promise<void> {
 
   scene.start()
 
+  if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+    navigator.serviceWorker.register('./sw.js').catch(() => {})
+  }
+
   render(
     h(App, {
       scene,

@@ -15,5 +15,22 @@
     "aiCount": 1,
     "seed": "pindorama-m0",
     "victoryTypes": ["dominacao", "pontuacao"]
+  },
+  {
+    "id": "m1_duelo",
+    "name": "Duelo de Era 1 — Norte contra Sul",
+    "kind": "padrao",
+    "description": "Partida completa entre Amazonas e Rio Grande do Sul na Era 1, com IA tática, diplomacia, salvamento e vitória por dominação ou pontuação.",
+    "mapType": "duelo_m1",
+    "mapWidth": 16,
+    "mapHeight": 13,
+    "allowedBiomes": ["amazonia", "cerrado", "pampa"],
+    "maxTurns": 50,
+    "maxEra": 1,
+    "playerTribeId": "amazonas",
+    "aiTribeIds": ["rio_grande_do_sul"],
+    "aiCount": 1,
+    "seed": "pindorama-m1-duelo",
+    "victoryTypes": ["dominacao", "pontuacao"]
   }
 ]

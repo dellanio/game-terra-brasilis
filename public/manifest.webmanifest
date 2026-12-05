@@ -1,0 +1,18 @@
+{
+  "name": "Pindorama — Terra Brasilis (Guerra dos Estados)",
+  "short_name": "Pindorama",
+  "description": "Jogo brasileiro de estratégia 4X por turnos em mapa hexagonal 3D.",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#2c1e12",
+  "theme_color": "#245c36",
+  "lang": "pt-BR",
+  "icons": [
+    {
+      "src": "./favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

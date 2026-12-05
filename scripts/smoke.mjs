@@ -85,18 +85,36 @@ try {
 
   await page.click('[data-action="play"]')
   await page.waitForSelector('[data-screen="hud"]', { timeout: 15_000 })
-  await page.waitForTimeout(1000)
+  await page.waitForTimeout(900)
   await page.screenshot({ path: `${out}/02-hud-desktop.png` })
 
   const beforeTurn = await page.evaluate(() => window.__pindorama?.getState()?.turn ?? 0)
   await page.click('[data-action="end-turn"]')
-  await page.waitForTimeout(500)
+  await page.waitForTimeout(450)
+  await page.click('[data-action="end-turn"]')
+  await page.waitForTimeout(450)
   const afterTurn = await page.evaluate(() => window.__pindorama?.getState()?.turn ?? 0)
-  if (!(afterTurn > beforeTurn)) {
-    throw new Error(`Turno não avançou (antes=${beforeTurn}, depois=${afterTurn})`)
+  if (!(afterTurn >= beforeTurn + 2)) {
+    throw new Error(`Turno não avançou com IA (antes=${beforeTurn}, depois=${afterTurn})`)
   }
+
+  // Testar salvamento e carregamento exato em IndexedDB no navegador
+  const savedSnap = await page.evaluate(async () => {
+    const st = window.__pindorama?.getState()
+    await window.__pindorama?.saveNow('smoke_slot', 'Smoke Save')
+    return JSON.stringify(st)
+  })
+  const loadedSnap = await page.evaluate(async () => {
+    const ok = await window.__pindorama?.loadNow('smoke_slot')
+    if (!ok) return null
+    return JSON.stringify(window.__pindorama?.getState())
+  })
+  if (savedSnap !== loadedSnap) {
+    throw new Error('Estado carregado do IndexedDB difere do estado salvo!')
+  }
+
   const fps = await page.evaluate(() => window.__pindorama?.getFps() ?? 0)
-  console.log(`smoke: desktop OK (carga ${loadMs}ms, turno ${beforeTurn} -> ${afterTurn}, fps ~${fps})`)
+  console.log(`smoke: desktop OK (carga ${loadMs}ms, turno ${beforeTurn} -> ${afterTurn}, save/load OK, fps ~${fps})`)
   await desktop.close()
 
   // Celular vertical 390x844
