@@ -212,5 +212,15 @@
     "improvementRequired": "mina",
     "cycleEra": 6,
     "description": "Metal estratégico brasileiro para tecnologia de ponta na Era Moderna."
+  },
+  {
+    "id": "soja",
+    "name": "Soja",
+    "category": "luxo",
+    "biomes": ["cerrado", "pampa"],
+    "bonusYields": { "food": 2, "production": 1, "gold": 2, "science": 0 },
+    "improvementRequired": "fazenda",
+    "cycleEra": 6,
+    "description": "Grande cultura exportadora da Era Moderna no Cerrado e no Pampa."
   }
 ]

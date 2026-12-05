@@ -225,6 +225,34 @@ export class EntityRenderer {
       orb.position.set(x, mapMesh.getTileSurfaceY(tile), z)
       this.extrasGroup.add(orb)
     }
+
+    // Acampamentos de saqueadores (piratas / contrabandistas)
+    for (const rc of Object.values(state.raiderCamps)) {
+      const k = coordKey(rc.coord)
+      if ((fog[k] ?? 0) === 0) continue
+      const tile = state.tiles[k]
+      if (!tile) continue
+      const { x, z } = axialToWorld(rc.coord, HEX_RADIUS)
+      const camp = new THREE.Group()
+      const tent = new THREE.Mesh(
+        new THREE.ConeGeometry(0.32, 0.36, 4),
+        new THREE.MeshStandardMaterial({ color: '#7a1c1c', flatShading: true }),
+      )
+      tent.position.y = 0.18
+      const pole = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.02, 0.02, 0.55, 5),
+        new THREE.MeshStandardMaterial({ color: '#2b241d' }),
+      )
+      pole.position.set(0.18, 0.27, 0)
+      const flag = new THREE.Mesh(
+        new THREE.BoxGeometry(0.22, 0.12, 0.03),
+        new THREE.MeshBasicMaterial({ color: '#1b1b1e' }),
+      )
+      flag.position.set(0.28, 0.48, 0)
+      camp.add(tent, pole, flag)
+      camp.position.set(x, mapMesh.getTileSurfaceY(tile), z)
+      this.extrasGroup.add(camp)
+    }
   }
 
   private createCityMesh(city: CityState, primary: string, secondary: string): THREE.Group {
@@ -263,11 +291,32 @@ export class EntityRenderer {
     if (city.fortificationLevel > 0) {
       const wallCol = city.fortificationLevel >= 3 ? '#8c8982' : '#855c34'
       const wallRing = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.76, 0.78, 0.16 + city.fortificationLevel * 0.05, 6, 1, true),
+        new THREE.CylinderGeometry(0.76, 0.78, 0.16 + city.fortificationLevel * 0.06, city.fortificationLevel === 4 ? 8 : 6, 1, true),
         new THREE.MeshStandardMaterial({ color: wallCol, side: THREE.DoubleSide, flatShading: true }),
       )
-      wallRing.position.y = 0.1 + city.fortificationLevel * 0.025
+      wallRing.position.y = 0.1 + city.fortificationLevel * 0.03
       g.add(wallRing)
+      if (city.fortificationLevel >= 3) {
+        for (let b = 0; b < 4; b += 1) {
+          const ang = (b / 4) * Math.PI * 2
+          const bastion = new THREE.Mesh(
+            new THREE.BoxGeometry(0.18, 0.28 + (city.fortificationLevel - 3) * 0.1, 0.18),
+            new THREE.MeshStandardMaterial({ color: '#7a7770', flatShading: true }),
+          )
+          bastion.position.set(Math.cos(ang) * 0.72, 0.16, Math.sin(ang) * 0.72)
+          g.add(bastion)
+        }
+      }
+    }
+
+    // Monumento dourado quando a cidade ergue uma Maravilha Nacional
+    if (city.wonders.length > 0) {
+      const spire = new THREE.Mesh(
+        new THREE.OctahedronGeometry(0.22, 0),
+        new THREE.MeshStandardMaterial({ color: '#f2c12e', metalness: 0.4, roughness: 0.3, flatShading: true }),
+      )
+      spire.position.set(-0.34, 0.68, -0.3)
+      g.add(spire)
     }
 
     // Estandarte da capital ou festa

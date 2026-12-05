@@ -2,10 +2,16 @@ import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { AudioManager } from '../audio/AudioManager'
 import {
   applyCommand,
+  canBuildWonderInCity,
   canFoundCityAt,
+  computeDistrictAdjacency,
+  computeMonopolies,
+  computeSupplyStatus,
   computeCityYields,
   coordKey,
   createGameFromScenario,
+  findBestDistrictTile,
+  getAvailablePromotionsForUnit,
   getAvailableTechsForPlayer,
   getCityAt,
   getTechCostForPlayer,
@@ -50,6 +56,7 @@ const WORKER_IMPROVEMENTS: ReadonlyArray<{ id: ImprovementType; label: string; t
   { id: 'salina', label: 'Salina' },
   { id: 'mina', label: 'Mina', tech: 'mineracao' },
   { id: 'garimpo', label: 'Garimpo', tech: 'mineracao' },
+  { id: 'forte_isolado', label: 'Forte Isolado', tech: 'fortificacao_pedra' },
 ]
 
 function YieldIcon({ kind }: { kind: 'food' | 'prod' | 'gold' | 'science' | 'score' }) {
@@ -402,7 +409,10 @@ export function App({ scene, onExposeDebug }: AppProps) {
           <p class="tagline">{t(data, 'app.tagline')}</p>
           <div class="menu-actions">
             <button class="btn btn-primary" data-action="play" onClick={() => startMatch({ scenarioId: 'm2_mvp', aiCount: 5 })}>
-              Partida MVP (6 Biomas · 6 Estados · Eras 1–3)
+              Partida Padrão (6 Biomas · 6 Estados · 6 Eras)
+            </button>
+            <button class="btn btn-gold" data-action="play-epic" onClick={() => startMatch({ scenarioId: 'm3_epico', aiCount: 5 })}>
+              Modo Épico (150 Turnos · 36 Techs · 7 Maravilhas)
             </button>
             <button class="btn" data-action="setup" onClick={() => setScreen('setup')}>
               Configurar Nova Partida
@@ -419,7 +429,7 @@ export function App({ scene, onExposeDebug }: AppProps) {
             )}
           </div>
           <p style={{ marginTop: 14, fontSize: '0.78rem', color: '#6b533b' }}>
-            Marco M2 · MVP 6 Biomas · 6 Tribos (AM, PE, PI, MG, MS, RS) · Heróis, Comércio e Povos Livres
+            Marco M3 · 6 Eras (36 Techs) · Distritos · 7 Maravilhas · Fortificações 1–4 · Diplomacia · Fenômenos · Hegemonia
           </p>
         </div>
 
@@ -524,6 +534,10 @@ export function App({ scene, onExposeDebug }: AppProps) {
   const humanTribe = data.tribes[humanPlayer.tribeId]!
   const humanCities = Object.values(state.cities).filter(c => c.ownerId === humanPlayer.id)
   const myTradeRoutes = state.tradeRoutes.filter(r => r.ownerId === humanPlayer.id)
+  const supply = computeSupplyStatus(state, humanPlayer.id, data)
+  const monopolies = computeMonopolies(state, data)[humanPlayer.id] ?? []
+  const hegemonyNeeded = state.maxTurns >= 120 ? 8 : 5
+  const activePhenomena = state.phenomena.filter(p => p.active || (p.startsAtTurn >= state.turn && p.startsAtTurn - state.turn <= 3))
   const totalYields = humanCities.reduce(
     (acc, c) => {
       const y = computeCityYields(c, state, humanPlayer, data)
@@ -580,8 +594,18 @@ export function App({ scene, onExposeDebug }: AppProps) {
           <span class="yield-item" title="Ouro acumulado (+por turno)"><YieldIcon kind="gold" /> {humanPlayer.gold} (+{totalYields.gold})</span>
           <span class="yield-item" title="Ciência por turno"><YieldIcon kind="science" /> +{totalYields.science}</span>
           <span class="yield-item" title="Pontuação atual"><YieldIcon kind="score" /> {humanPlayer.score}</span>
+          <span
+            class="yield-item"
+            title="Suprimento militar (unidades / limite)"
+            style={{ fontSize: '0.78rem', color: supply.overLimit ? '#a82218' : '#3a4a24', fontWeight: supply.overLimit ? 700 : 500 }}
+          >
+            Sup: {supply.used}/{supply.limit}
+          </span>
           <span class="yield-item" title="Ciclo econômico e rotas ativas" style={{ fontSize: '0.78rem', color: '#6b4523' }}>
             Rotas: {myTradeRoutes.length} · Alta: {state.economicCycle.activeResources.map(id => data.resources[id]?.name ?? id).join(', ')}
+            {state.economicCycle.announced && ` (Próx. em ${Math.max(1, state.economicCycle.nextShiftTurn - state.turn)}t)`}
+            {monopolies.length > 0 && ` · Monop: ${monopolies.length}`}
+            {humanPlayer.hegemonyTurns > 0 && ` · Hegem: ${humanPlayer.hegemonyTurns}/${hegemonyNeeded}`}
           </span>
         </div>
 
@@ -613,6 +637,20 @@ export function App({ scene, onExposeDebug }: AppProps) {
 
       {/* Notificações */}
       <div class="toast-stack">
+        {activePhenomena.map(ph => {
+          const labels: Record<string, string> = {
+            seca_caatinga: 'Seca na Caatinga',
+            cheia_pantanal: 'Cheia no Pantanal',
+            cheia_amazonia: 'Cheia Amazônica',
+            geada_sul: 'Geada no Sul',
+          }
+          const turnsTo = Math.max(0, ph.startsAtTurn - state.turn)
+          return (
+            <div key={ph.id} class="panel-paper toast-msg" style={{ fontSize: '0.78rem', borderLeft: '4px solid #b5451b', color: '#5c1f0c' }}>
+              <strong>{ph.active ? 'Fenômeno Ativo' : `Aviso (${turnsTo}t)`}:</strong> {labels[ph.kind] ?? ph.kind} ({ph.targetBiome})
+            </div>
+          )
+        })}
         {toasts.map((msg, i) => (
           <div key={i} class="panel-paper toast-msg">{msg}</div>
         ))}
@@ -653,8 +691,14 @@ export function App({ scene, onExposeDebug }: AppProps) {
                   <span>
                     Força: {selectedUnit.isHero ? (data.heroes[selectedUnit.heroId ?? '']?.strength ?? 22) + (selectedUnit.level - 1) * 3 : (data.units[selectedUnit.defId]?.strength ?? 0)}
                   </span>
+                  <span>Nv.{selectedUnit.level} (XP {selectedUnit.xp})</span>
                   {selectedUnit.buildCharges > 0 && <span>Cargas: {selectedUnit.buildCharges}</span>}
                 </div>
+                {selectedUnit.promotions.length > 0 && (
+                  <div style={{ fontSize: '0.74rem', color: '#5b4024', marginBottom: 4 }}>
+                    Promoções: {selectedUnit.promotions.join(', ')}
+                  </div>
+                )}
                 {selectedUnit.ownerId === humanPlayer.id && (
                   <div class="action-grid">
                     <button
@@ -663,6 +707,35 @@ export function App({ scene, onExposeDebug }: AppProps) {
                     >
                       {t(data, 'action.fortify')}
                     </button>
+
+                    {!selectedUnit.isHero && getAvailablePromotionsForUnit(selectedUnit, data).map(pr => (
+                      <button
+                        key={pr.id}
+                        class="btn btn-gold"
+                        title={pr.description}
+                        onClick={() => dispatchCommand({ type: 'PROMOTE_UNIT', playerId: humanPlayer.id, unitId: selectedUnit.id, promotionId: pr.id })}
+                      >
+                        ★ {pr.name}
+                      </button>
+                    ))}
+
+                    {!selectedUnit.isHero && (() => {
+                      const uDef = data.units[selectedUnit.defId]
+                      const nextDef = uDef?.upgradesTo ? data.units[uDef.upgradesTo] : undefined
+                      if (!nextDef) return null
+                      const techOk = !nextDef.requiredTech || humanPlayer.completedTechs.includes(nextDef.requiredTech)
+                      if (!techOk) return null
+                      const goldCost = Math.max(20, Math.round((nextDef.cost - (uDef?.cost ?? 0)) * 1.8))
+                      return (
+                        <button
+                          class="btn btn-primary"
+                          disabled={humanPlayer.gold < goldCost}
+                          onClick={() => dispatchCommand({ type: 'UPGRADE_UNIT', playerId: humanPlayer.id, unitId: selectedUnit.id })}
+                        >
+                          Modernizar → {nextDef.name} ({goldCost}o)
+                        </button>
+                      )
+                    })()}
 
                     {selectedUnit.isHero && selectedUnit.heroId && data.heroes[selectedUnit.heroId] && (
                       <button
@@ -794,7 +867,31 @@ export function App({ scene, onExposeDebug }: AppProps) {
                   <span>Comida: {selectedCity.foodStored}/{selectedCity.foodNeeded}</span>
                   <span>Estabilidade: {selectedCity.stability}</span>
                   {selectedCity.fortificationLevel > 0 && <span>Fortif. Nv.{selectedCity.fortificationLevel}</span>}
+                  {selectedCity.isVassal && <span style={{ color: '#8a4b10', fontWeight: 700 }}>Vassala</span>}
                 </div>
+                {selectedCity.wonders.length > 0 && (
+                  <div style={{ fontSize: '0.75rem', color: '#8c6111', marginBottom: 4 }}>
+                    Maravilhas: {selectedCity.wonders.map(wid => data.wonders[wid]?.name ?? wid).join(', ')}
+                  </div>
+                )}
+                {!selectedCity.isCapital && selectedCity.originalOwnerId !== humanPlayer.id && (
+                  <div style={{ marginBottom: 6 }}>
+                    <button
+                      class="btn"
+                      style={{ padding: '3px 8px', fontSize: '0.76rem' }}
+                      onClick={() =>
+                        dispatchCommand({
+                          type: 'ANNEX_OR_VASSAL',
+                          playerId: humanPlayer.id,
+                          cityId: selectedCity.id,
+                          mode: selectedCity.isVassal ? 'anexar' : 'vassala',
+                        })
+                      }
+                    >
+                      {selectedCity.isVassal ? 'Anexar Cidade (controle direto)' : 'Tornar Vassala (estável, metade dos rendimentos)'}
+                    </button>
+                  </div>
+                )}
                 {cityBombardTarget && (
                   <div style={{ marginBottom: 8 }}>
                     <button
@@ -880,6 +977,80 @@ export function App({ scene, onExposeDebug }: AppProps) {
                         </button>
                       </div>
                     ))}
+                  {data.districtList
+                    .filter(
+                      d =>
+                        d.id !== 'centro' &&
+                        !selectedCity.districts.some(x => x.type === d.id) &&
+                        (!d.requiredTech || humanPlayer.completedTechs.includes(d.requiredTech)),
+                    )
+                    .map(d => {
+                      const bestTile = findBestDistrictTile(state, selectedCity, d.id, data)
+                      const adj = bestTile ? computeDistrictAdjacency(d.id, bestTile, state, data) : null
+                      const adjStr = adj
+                        ? [
+                            adj.food ? `+${adj.food}C` : '',
+                            adj.production ? `+${adj.production}P` : '',
+                            adj.gold ? `+${adj.gold}O` : '',
+                            adj.science ? `+${adj.science}Ci` : '',
+                          ].filter(Boolean).join(' ')
+                        : ''
+                      return (
+                        <div key={d.id} class="prod-item">
+                          <span>
+                            Distrito: {d.name} (Custo {d.cost}{adjStr ? ` · Adj ${adjStr}` : ''})
+                          </span>
+                          <button
+                            class="btn btn-primary"
+                            disabled={!bestTile}
+                            style={{ padding: '3px 8px', fontSize: '0.78rem' }}
+                            onClick={() =>
+                              bestTile &&
+                              dispatchCommand({
+                                type: 'SET_PRODUCTION',
+                                playerId: humanPlayer.id,
+                                cityId: selectedCity.id,
+                                kind: 'district',
+                                itemId: d.id,
+                                targetCoord: bestTile,
+                              })
+                            }
+                          >
+                            {bestTile ? 'Erguer' : 'Sem hex'}
+                          </button>
+                        </div>
+                      )
+                    })}
+                  {data.wonderList
+                    .filter(w => w.era <= state.maxEra && (!w.requiredTech || humanPlayer.completedTechs.includes(w.requiredTech)))
+                    .map(w => {
+                      const elig = canBuildWonderInCity(state, selectedCity, w.id, data)
+                      return (
+                        <div key={w.id} class="prod-item">
+                          <div>
+                            <strong>Maravilha: {w.name}</strong> (Custo {w.cost})
+                            <div style={{ fontSize: '0.72rem', color: '#5c4128' }}>{w.globalEffect}</div>
+                          </div>
+                          <button
+                            class="btn btn-gold"
+                            disabled={!elig.ok}
+                            title={elig.reason ?? w.globalEffect}
+                            style={{ padding: '3px 8px', fontSize: '0.78rem' }}
+                            onClick={() =>
+                              dispatchCommand({
+                                type: 'SET_PRODUCTION',
+                                playerId: humanPlayer.id,
+                                cityId: selectedCity.id,
+                                kind: 'wonder',
+                                itemId: w.id,
+                              })
+                            }
+                          >
+                            {elig.ok ? 'Construir' : 'Indisp.'}
+                          </button>
+                        </div>
+                      )
+                    })}
                 </div>
               </div>
             )}
@@ -984,6 +1155,11 @@ export function App({ scene, onExposeDebug }: AppProps) {
                         <strong>{other.name}</strong> {!other.alive ? '(Eliminada)' : `(Pontos: ${other.score} · Era ${other.era})`}
                         <div style={{ marginTop: 4 }}>
                           <span class={`badge-status ${badgeClass}`}>{rel.toUpperCase()}</span>
+                          {(humanPlayer.diplomacy[other.id]?.peaceCooldown ?? 0) > 0 && (
+                            <span style={{ marginLeft: 6, fontSize: '0.74rem', color: '#5c4128' }}>
+                              Trégua ({humanPlayer.diplomacy[other.id]!.peaceCooldown}t)
+                            </span>
+                          )}
                         </div>
                       </div>
                       {other.alive && (
@@ -991,6 +1167,7 @@ export function App({ scene, onExposeDebug }: AppProps) {
                           {rel !== 'guerra' ? (
                             <button
                               class="btn btn-danger"
+                              disabled={(humanPlayer.diplomacy[other.id]?.peaceCooldown ?? 0) > 0}
                               style={{ padding: '4px 8px', fontSize: '0.78rem' }}
                               onClick={() => dispatchCommand({ type: 'DIPLOMACY_ACTION', playerId: humanPlayer.id, targetPlayerId: other.id, action: 'guerra' })}
                             >
@@ -1005,13 +1182,31 @@ export function App({ scene, onExposeDebug }: AppProps) {
                               Propor Paz
                             </button>
                           )}
-                          {rel !== 'guerra' && rel !== 'acordo_comercial' && (
+                          {rel !== 'guerra' && rel !== 'fronteiras_abertas' && rel !== 'alianca' && (
+                            <button
+                              class="btn"
+                              style={{ padding: '4px 8px', fontSize: '0.78rem' }}
+                              onClick={() => dispatchCommand({ type: 'DIPLOMACY_ACTION', playerId: humanPlayer.id, targetPlayerId: other.id, action: 'fronteiras' })}
+                            >
+                              Fronteiras
+                            </button>
+                          )}
+                          {rel !== 'guerra' && rel !== 'acordo_comercial' && rel !== 'alianca' && (
                             <button
                               class="btn"
                               style={{ padding: '4px 8px', fontSize: '0.78rem' }}
                               onClick={() => dispatchCommand({ type: 'DIPLOMACY_ACTION', playerId: humanPlayer.id, targetPlayerId: other.id, action: 'comercio' })}
                             >
-                              Comércio
+                              Comércio (+2o)
+                            </button>
+                          )}
+                          {rel !== 'guerra' && rel !== 'alianca' && (
+                            <button
+                              class="btn btn-gold"
+                              style={{ padding: '4px 8px', fontSize: '0.78rem' }}
+                              onClick={() => dispatchCommand({ type: 'DIPLOMACY_ACTION', playerId: humanPlayer.id, targetPlayerId: other.id, action: 'alianca' })}
+                            >
+                              Aliança
                             </button>
                           )}
                         </div>

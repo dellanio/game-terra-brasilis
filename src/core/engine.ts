@@ -8,13 +8,16 @@ import {
 import type { AxialCoord, HexKey } from './hex'
 import { hashSeed } from './rng'
 import {
+  getAvailablePromotionsForUnit,
   getCityDefenseStrength,
+  grantUnitXp,
   isCitySurrounded,
   previewCityAttack,
   previewUnitCombat,
   resolveUnitCombat,
 } from './combat'
 import {
+  computeDistrictAdjacency,
   computeCityYields,
   computeMonopolies,
   computeSupplyStatus,
@@ -27,10 +30,12 @@ import type {
   CityState,
   Command,
   DifficultyLevel,
+  DistrictType,
   EraNumber,
   GameData,
   GameEvent,
   GameState,
+  NaturalPhenomenon,
   PlayerState,
   ScenarioDef,
   UnitState,
@@ -583,6 +588,18 @@ export function applyCommand(prevState: GameState, cmd: Command, data: GameData)
       const destTile = state.tiles[targetKey]
       unit.embarked = Boolean(destTile?.biome === 'agua' && !data.units[unit.defId]?.naval)
 
+      // Limpar acampamento de saqueadores ao entrar no hexágono com unidade militar
+      const campHere = Object.values(state.raiderCamps).find(rc => coordKey(rc.coord) === targetKey)
+      if (campHere && (unit.isHero || (data.units[unit.defId]?.strength ?? 0) > 0)) {
+        delete state.raiderCamps[campHere.id]
+        player.gold += 30
+        player.feats.battlesWon += 1
+        grantUnitXp(unit, 15)
+        const msg = `${getUnitName(unit, data)} destruiu um acampamento de ${campHere.kind === 'pirata' ? 'piratas' : 'contrabandistas'} (+30 ouro)!`
+        events.push({ type: 'COMBAT_RESOLVED', message: msg, coord: cmd.to })
+        state.log.push({ turn: state.turn, kind: 'battle', text: msg, playerId: player.id, coord: cmd.to })
+      }
+
       recomputeFogForPlayer(state, player, data)
       checkTechImpulses(state, player, data)
       events.push({
@@ -810,6 +827,9 @@ export function applyCommand(prevState: GameState, cmd: Command, data: GameData)
         return { state: prevState, events: [], error: 'Terreno inválido para melhoria.' }
       }
       if (cmd.improvement === 'forte_isolado') {
+        if (!player.completedTechs.includes('fortificacao_pedra') && unit.defId !== 'engenheiro') {
+          return { state: prevState, events: [], error: 'Forte isolado requer Fortificação de Pedra ou Engenheiro.' }
+        }
         tile.fortLevel = 2
       }
       tile.improvement = cmd.improvement
@@ -883,6 +903,79 @@ export function applyCommand(prevState: GameState, cmd: Command, data: GameData)
       break
     }
 
+    case 'PROMOTE_UNIT': {
+      const unit = state.units[cmd.unitId]
+      if (!unit || unit.ownerId !== player.id) {
+        return { state: prevState, events: [], error: 'Unidade inválida para promoção.' }
+      }
+      const availPromos = getAvailablePromotionsForUnit(unit, data)
+      const chosen = availPromos.find(p => p.id === cmd.promotionId)
+      if (!chosen) {
+        return { state: prevState, events: [], error: 'Promoção indisponível para esta unidade.' }
+      }
+      unit.promotions.push(chosen.id)
+      unit.hp = Math.min(unit.maxHp, unit.hp + 20)
+      events.push({
+        type: 'UNIT_MOVED',
+        message: `${getUnitName(unit, data)} recebeu a promoção "${chosen.name}" (+20 HP)!`,
+        coord: unit.coord,
+      })
+      break
+    }
+
+    case 'UPGRADE_UNIT': {
+      const unit = state.units[cmd.unitId]
+      if (!unit || unit.ownerId !== player.id || unit.isHero) {
+        return { state: prevState, events: [], error: 'Unidade inválida para modernização.' }
+      }
+      const def = data.units[unit.defId]
+      if (!def?.upgradesTo) {
+        return { state: prevState, events: [], error: 'Esta unidade já está no nível máximo.' }
+      }
+      const nextDef = data.units[def.upgradesTo]
+      if (!nextDef || (nextDef.requiredTech && !player.completedTechs.includes(nextDef.requiredTech))) {
+        return { state: prevState, events: [], error: 'Tecnologia necessária para modernizar ainda não pesquisada.' }
+      }
+      const tile = state.tiles[coordKey(unit.coord)]
+      if (tile?.ownerId !== player.id) {
+        return { state: prevState, events: [], error: 'Modernize unidades dentro do próprio território.' }
+      }
+      const goldCost = Math.max(20, Math.round((nextDef.cost - def.cost) * 1.8))
+      if (player.gold < goldCost) {
+        return { state: prevState, events: [], error: `Ouro insuficiente para modernizar (${goldCost} ouro).` }
+      }
+      player.gold -= goldCost
+      unit.defId = nextDef.id
+      unit.maxMovement = nextDef.movement
+      unit.movement = 0
+      events.push({
+        type: 'PRODUCTION_COMPLETED',
+        message: `${def.name} modernizado para ${nextDef.name} (-${goldCost} ouro)!`,
+        coord: unit.coord,
+      })
+      break
+    }
+
+    case 'ANNEX_OR_VASSAL': {
+      const city = state.cities[cmd.cityId]
+      if (!city || city.ownerId !== player.id) {
+        return { state: prevState, events: [], error: 'Cidade inválida.' }
+      }
+      if (city.originalOwnerId === player.id) {
+        return { state: prevState, events: [], error: 'Apenas cidades conquistadas podem ser tornadas vassalas.' }
+      }
+      city.isVassal = cmd.mode === 'vassala'
+      if (city.isVassal) {
+        city.currentProduction = null
+      }
+      const msg = city.isVassal
+        ? `${city.name} passou ao estatuto de cidade vassala (paga tributo sem reduzir estabilidade).`
+        : `${city.name} foi anexada diretamente a ${player.name}.`
+      events.push({ type: 'CITY_CAPTURED', message: msg, coord: city.coord })
+      state.log.push({ turn: state.turn, kind: 'city', text: msg, playerId: player.id, coord: city.coord })
+      break
+    }
+
     case 'SET_PRODUCTION': {
       const city = state.cities[cmd.cityId]
       if (!city || city.ownerId !== player.id || city.isVassal) {
@@ -892,10 +985,35 @@ export function applyCommand(prevState: GameState, cmd: Command, data: GameData)
       if (cost === null) {
         return { state: prevState, events: [], error: 'Item de produção inválido ou não desbloqueado.' }
       }
+      let targetCoord = cmd.targetCoord
+      if (cmd.kind === 'district') {
+        const dType = cmd.itemId as DistrictType
+        if (dType === 'centro' || city.districts.some(d => d.type === dType)) {
+          return { state: prevState, events: [], error: 'Esta cidade já possui este distrito.' }
+        }
+        if (!targetCoord) {
+          const bestTile = findBestDistrictTile(state, city, dType, data)
+          if (!bestTile) {
+            return { state: prevState, events: [], error: 'Nenhum hexágono elegível no território da cidade para este distrito.' }
+          }
+          targetCoord = bestTile
+        } else if (!isValidDistrictTile(state, city, dType, targetCoord)) {
+          return { state: prevState, events: [], error: 'Hexágono escolhido não atende aos requisitos deste distrito.' }
+        }
+      } else if (cmd.kind === 'wonder') {
+        const wCheck = canBuildWonderInCity(state, city, cmd.itemId, data)
+        if (!wCheck.ok) {
+          return { state: prevState, events: [], error: wCheck.reason }
+        }
+      } else if (cmd.kind === 'building') {
+        if (city.buildings.includes(cmd.itemId)) {
+          return { state: prevState, events: [], error: 'Construção já erguida nesta cidade.' }
+        }
+      }
       city.currentProduction = {
         kind: cmd.kind,
         id: cmd.itemId,
-        targetCoord: cmd.targetCoord,
+        targetCoord,
         progress: 0,
         totalCost: cost,
       }
@@ -968,6 +1086,10 @@ export function applyCommand(prevState: GameState, cmd: Command, data: GameData)
         return { state: prevState, events: [], error: 'Tribo alvo inválida.' }
       }
       if (cmd.action === 'guerra') {
+        const rel = player.diplomacy[target.id]
+        if (rel?.status === 'paz' && rel.peaceCooldown > 0) {
+          return { state: prevState, events: [], error: `Trégua de paz ativa por mais ${rel.peaceCooldown} turnos.` }
+        }
         declareWarInternal(state, player.id, target.id, events)
       } else if (cmd.action === 'paz') {
         setDiplomacyBoth(state, player.id, target.id, 'paz')
@@ -1004,7 +1126,9 @@ export function applyCommand(prevState: GameState, cmd: Command, data: GameData)
       }
       const myRoutes = state.tradeRoutes.filter(r => r.ownerId === player.id)
       const myCitiesCount = Object.values(state.cities).filter(c => c.ownerId === player.id && !c.isVassal).length
-      const maxRoutes = Math.max(2, myCitiesCount + 1)
+      const hasPortoSantos = Object.values(state.cities).some(c => c.ownerId === player.id && c.wonders.includes('porto_santos'))
+      const hasEstradaRealWonder = Object.values(state.cities).some(c => c.ownerId === player.id && c.wonders.includes('estrada_real_maravilha'))
+      const maxRoutes = Math.max(2, myCitiesCount + 1 + (hasPortoSantos ? 1 : 0))
       if (myRoutes.length >= maxRoutes) {
         return { state: prevState, events: [], error: `Limite de ${maxRoutes} rotas comerciais atingido.` }
       }
@@ -1012,12 +1136,17 @@ export function applyCommand(prevState: GameState, cmd: Command, data: GameData)
       const dist = hexDistance(fromCity.coord, toCity.coord)
       const isDomestic = toCity.ownerId === player.id
       const waterBonus = def.tradeType === 'agua' ? 3 : 0
+      const wonderTradeBonus =
+        (def.tradeType === 'terra' && hasEstradaRealWonder ? 2 : 0) +
+        (def.tradeType === 'agua' && hasPortoSantos ? 3 : 0)
       const luxuryCount = toCity.territory.filter(k => {
         const rId = state.tiles[k]?.resource
         return Boolean(rId && data.resources[rId]?.category === 'luxo')
       }).length
 
-      const goldPerTurn = isDomestic ? 2 + waterBonus : Math.max(4, 4 + Math.min(4, Math.floor(dist / 2)) + luxuryCount + waterBonus)
+      const goldPerTurn =
+        (isDomestic ? 2 + waterBonus : Math.max(4, 4 + Math.min(4, Math.floor(dist / 2)) + luxuryCount + waterBonus)) +
+        wonderTradeBonus
       const foodPerTurn = isDomestic ? 3 : 1
       const productionPerTurn = isDomestic ? 2 : 0
 
@@ -1379,6 +1508,17 @@ function declareWarInternal(state: GameState, aId: string, bId: string, events: 
   const msg = `Guerra declarada entre ${a.name} e ${b.name}!`
   events.push({ type: 'DIPLOMACY_CHANGED', message: msg })
   state.log.push({ turn: state.turn, kind: 'diplomacy', text: msg, playerId: aId })
+
+  // Pacto de Aliança Defensiva: aliados de B entram em guerra contra o agressor A
+  for (const ally of state.players) {
+    if (!ally.alive || ally.id === aId || ally.id === bId) continue
+    if (ally.diplomacy[bId]?.status === 'alianca' && ally.diplomacy[aId]?.status !== 'guerra') {
+      setDiplomacyBoth(state, ally.id, aId, 'guerra')
+      const allyMsg = `${ally.name} honrou a Aliança Defensiva com ${b.name} e declarou guerra a ${a.name}!`
+      events.push({ type: 'DIPLOMACY_CHANGED', message: allyMsg })
+      state.log.push({ turn: state.turn, kind: 'diplomacy', text: allyMsg, playerId: ally.id })
+    }
+  }
 }
 
 function setDiplomacyBoth(
@@ -1462,13 +1602,29 @@ function completeCityProduction(
   } else if (item.kind === 'wonder') {
     const w = data.wonders[item.id]
     if (w) {
-      city.wonders.push(w.id)
-      owner.feats.wondersBuilt += 1
-      events.push({
-        type: 'PRODUCTION_COMPLETED',
-        message: `${city.name} ergueu a maravilha ${w.name}!`,
-        coord: city.coord,
-      })
+      const alreadyBuiltAnywhere = Object.values(state.cities).some(c => c.wonders.includes(w.id))
+      if (!alreadyBuiltAnywhere) {
+        city.wonders.push(w.id)
+        const centerTile = state.tiles[coordKey(city.coord)]
+        if (centerTile) centerTile.wonderId = w.id
+        owner.feats.wondersBuilt += 1
+        // Cancela e devolve 50% em ouro nas demais cidades que construíam a mesma maravilha
+        for (const otherCity of Object.values(state.cities)) {
+          if (otherCity.id !== city.id && otherCity.currentProduction?.kind === 'wonder' && otherCity.currentProduction.id === w.id) {
+            const refund = Math.round(otherCity.currentProduction.progress * 0.5)
+            const otherOwner = state.players.find(p => p.id === otherCity.ownerId)
+            if (otherOwner) otherOwner.gold += refund
+            otherCity.currentProduction = null
+          }
+        }
+        const msg = `${city.name} ergueu a Maravilha Nacional ${w.name}!`
+        events.push({
+          type: 'PRODUCTION_COMPLETED',
+          message: msg,
+          coord: city.coord,
+        })
+        state.log.push({ turn: state.turn, kind: 'event', text: msg, playerId: owner.id, coord: city.coord })
+      }
     }
   }
 
@@ -1571,7 +1727,17 @@ function advanceEndOfPlayerTurn(
     if (fp.type === 'aldeia') totalFood += 1
   }
 
-  const netGold = totalGold + tradeGold - supply.upkeep
+  // Monopólios de luxo (+5 ouro por monopólio) e acordos comerciais (+2 ouro por parceiro)
+  const monopoliesMap = computeMonopolies(state, data)
+  const monopolyGold = (monopoliesMap[player.id]?.length ?? 0) * 5
+  let pactGold = 0
+  for (const [otherId, rel] of Object.entries(player.diplomacy)) {
+    if (rel.status === 'acordo_comercial' && state.players.some(p => p.id === otherId && p.alive)) {
+      pactGold += 2
+    }
+  }
+
+  const netGold = totalGold + tradeGold + monopolyGold + pactGold - supply.upkeep
   player.gold = Math.max(0, player.gold + netGold)
   player.lastYields = { food: totalFood, production: totalProd, gold: netGold, science: totalSci }
 
@@ -1629,7 +1795,20 @@ function advanceEndOfPlayerTurn(
       if (!inOwnCity && biome && biome.healPenaltyOutsideCity > 0 && tribe?.bonus.kind !== 'no_caatinga_heal_penalty') {
         heal = Math.max(0, heal - Math.round(unit.maxHp * biome.healPenaltyOutsideCity))
       }
+      // Sanitarismo: +10 cura em florestas
+      if (player.completedTechs.includes('sanitarismo') && tile?.nativeForest && !tile.deforested) {
+        heal += 10
+      }
       unit.hp = Math.min(unit.maxHp, unit.hp + heal)
+    }
+    // Trem de Suprimentos cura unidades aliadas adjacentes (+10 HP/turno)
+    if (unit.hp < unit.maxHp) {
+      const hasSupplyTrainNear = Object.values(state.units).some(
+        other => other.ownerId === player.id && other.defId === 'trem_suprimentos' && hexDistance(other.coord, unit.coord) <= 1,
+      )
+      if (hasSupplyTrainNear) {
+        unit.hp = Math.min(unit.maxHp, unit.hp + 10)
+      }
     }
 
     unit.movement = unit.maxMovement
@@ -1690,7 +1869,25 @@ function advanceEndOfPlayerTurn(
         tile.seasonalState = seasonPhase === 1 ? 'alagado' : 'normal'
       } else if (tile.biome === 'caatinga') {
         tile.seasonalState = seasonPhase === 1 ? 'seca' : seasonPhase === 2 ? 'chuva' : 'normal'
+      } else if (tile.seasonalState === 'geada' || tile.seasonalState === 'alagado') {
+        tile.seasonalState = 'normal'
       }
+    }
+
+    // Fenômenos naturais anunciados com 3 turnos de antecedência (M3+)
+    updateNaturalPhenomena(state, events)
+
+    // Aviso antecipado de 5 turnos antes da virada do Ciclo Econômico
+    if (
+      state.economicCycle.nextEra !== null &&
+      !state.economicCycle.announced &&
+      state.turn >= state.economicCycle.nextShiftTurn - 5
+    ) {
+      state.economicCycle.announced = true
+      const turnsLeft = Math.max(1, state.economicCycle.nextShiftTurn - state.turn)
+      const warnMsg = `Aviso de Ciclo Econômico: em ${turnsLeft} turnos entra a Era ${state.economicCycle.nextEra} (${state.economicCycle.nextResources.join(', ')} em alta)!`
+      events.push({ type: 'PHENOMENON_ANNOUNCED', message: warnMsg })
+      state.log.push({ turn: state.turn, kind: 'cycle', text: warnMsg })
     }
     if (state.turn >= state.economicCycle.nextShiftTurn && state.economicCycle.nextEra !== null) {
       const newEra = state.economicCycle.nextEra
@@ -1705,6 +1902,13 @@ function advanceEndOfPlayerTurn(
       events.push({ type: 'CYCLE_SHIFTED', message: msg })
       state.log.push({ turn: state.turn, kind: 'cycle', text: msg })
     }
+
+    // Acampamentos de saqueadores (piratas/contrabandistas) na névoa em partidas M3+
+    maybeSpawnRaiderCamp(state)
+
+    // Progresso da Vitória por Hegemonia Econômica
+    updateEconomicHegemonyProgress(state, data)
+
     recordReplaySnapshot(state)
     events.push({ type: 'TURN_STARTED', message: `Turno ${state.turn} iniciado.` })
   }
@@ -1745,6 +1949,203 @@ function checkTechImpulses(state: GameState, player: PlayerState, data: GameData
     if ((tile.relief === 'colina' || tile.relief === 'serra') && tile.resource) grant('mineracao')
   }
   if (improvedCount >= 2) grant('extrativismo')
+  if (improvedCount >= 5) grant('agronegocio')
+
+  // Impulsos das Eras 4-6 (M3)
+  if (player.gold >= 300) grant('banco')
+  if (player.feats.battlesWon >= 6) grant('exercito_regular')
+  if (player.feats.battlesWon >= 10) grant('artilharia_moderna')
+  if (myCities.some(c => c.population >= 6)) grant('jardim_botanico')
+  if (myCities.some(c => c.population >= 8)) grant('sanitarismo')
+  if (myCities.some(c => c.districts.some(d => d.type === 'porto'))) grant('marinha_guerra')
+  if (myCities.some(c => c.districts.some(d => d.type === 'liceu') || c.buildings.includes('escola'))) grant('imprensa')
+  if (myCities.some(c => c.districts.some(d => d.type === 'oficina'))) grant('industrializacao')
+  const totalDistricts = myCities.reduce((sum, c) => sum + Math.max(0, c.districts.length - 1), 0)
+  if (totalDistricts >= 3) grant('motorizacao')
+  if (state.tradeRoutes.filter(r => r.ownerId === player.id).length >= 2) grant('ferrovia')
+  if (myCities.length >= 4 || Object.values(player.diplomacy).some(d => d.status === 'alianca')) grant('telegrafo')
+  if (player.feats.monopoliesHeld >= 1) grant('petroleo_tech')
+  if (player.completedTechs.length >= 20) grant('pesquisa_cientifica')
+  if (myCities.some(c => state.tiles[coordKey(c.coord)]?.navigableRiver)) grant('hidreletrica')
+
+  const ownedLux = new Set<string>()
+  let preservedForests = 0
+  for (const tile of Object.values(state.tiles)) {
+    if (tile.ownerId !== player.id) continue
+    if (tile.biome === 'amazonia' || tile.improvement === 'seringal') grant('borracha_tech')
+    if (tile.resource === 'cafe') grant('cafeicultura')
+    if (tile.resource && data.resources[tile.resource]?.category === 'luxo') ownedLux.add(tile.resource)
+    if (tile.nativeForest && !tile.deforested) preservedForests += 1
+  }
+  if (ownedLux.size >= 2) grant('cafeicultura')
+  if (preservedForests >= 6) grant('guerra_selva')
+}
+
+export function isValidDistrictTile(
+  state: GameState,
+  city: CityState,
+  districtType: DistrictType,
+  coord: AxialCoord,
+): boolean {
+  const k = coordKey(coord)
+  if (!city.territory.includes(k)) return false
+  if (k === coordKey(city.coord)) return false
+  const tile = state.tiles[k]
+  if (!tile || tile.district || tile.relief === 'serra') return false
+  if (districtType === 'porto') {
+    const isWaterAdj =
+      tile.biome === 'agua' ||
+      tile.navigableRiver ||
+      hexNeighbors(coord).some(nb => {
+        const nt = state.tiles[coordKey(nb)]
+        return Boolean(nt && (nt.biome === 'agua' || nt.navigableRiver))
+      })
+    return isWaterAdj
+  }
+  return tile.biome !== 'agua'
+}
+
+export function findBestDistrictTile(
+  state: GameState,
+  city: CityState,
+  districtType: DistrictType,
+  data: GameData,
+): AxialCoord | null {
+  let best: { coord: AxialCoord; score: number } | null = null
+  for (const k of city.territory) {
+    const tile = state.tiles[k]
+    if (!tile) continue
+    if (!isValidDistrictTile(state, city, districtType, tile)) continue
+    const adj = computeDistrictAdjacency(districtType, tile, state, data)
+    const score = adj.food * 2 + adj.production * 2.5 + adj.gold * 1.5 + adj.science * 2.5
+    if (!best || score > best.score) {
+      best = { coord: { q: tile.q, r: tile.r }, score }
+    }
+  }
+  return best?.coord ?? null
+}
+
+export function canBuildWonderInCity(
+  state: GameState,
+  city: CityState,
+  wonderId: string,
+  data: GameData,
+): { ok: boolean; reason?: string } {
+  const w = data.wonders[wonderId]
+  if (!w) return { ok: false, reason: 'Maravilha desconhecida.' }
+  const owner = state.players.find(p => p.id === city.ownerId)
+  if (!owner) return { ok: false, reason: 'Dono inválido.' }
+  if (w.requiredTech && !owner.completedTechs.includes(w.requiredTech)) {
+    return { ok: false, reason: `Requer tecnologia ${data.technologies[w.requiredTech]?.name ?? w.requiredTech}.` }
+  }
+  if (Object.values(state.cities).some(c => c.wonders.includes(wonderId))) {
+    return { ok: false, reason: `${w.name} já foi construída por outro Estado.` }
+  }
+  const cityTiles = city.territory.map(k => state.tiles[k]).filter((t): t is NonNullable<typeof t> => Boolean(t))
+  if (w.requiredBiome && !cityTiles.some(t => t.biome === w.requiredBiome)) {
+    return { ok: false, reason: `Requer território no bioma ${data.biomes[w.requiredBiome]?.name ?? w.requiredBiome}.` }
+  }
+  if (w.requiresRiver && !cityTiles.some(t => t.navigableRiver || t.riverEdges.length > 0)) {
+    return { ok: false, reason: 'Requer rio no território da cidade.' }
+  }
+  if (w.requiresCoast) {
+    const coastal = cityTiles.some(
+      t => t.biome === 'agua' || hexNeighbors(t).some(nb => state.tiles[coordKey(nb)]?.biome === 'agua'),
+    )
+    if (!coastal) return { ok: false, reason: 'Requer acesso ao litoral.' }
+  }
+  return { ok: true }
+}
+
+function updateNaturalPhenomena(state: GameState, events: GameEvent[]): void {
+  // Atualiza fenômenos já agendados
+  for (const phen of state.phenomena) {
+    if (state.turn >= phen.startsAtTurn && state.turn < phen.endsAtTurn) {
+      phen.active = true
+      for (const tile of Object.values(state.tiles)) {
+        if (tile.biome !== phen.targetBiome) continue
+        if (phen.kind === 'seca_caatinga') tile.seasonalState = 'seca'
+        else if (phen.kind === 'cheia_pantanal' || phen.kind === 'cheia_amazonia') tile.seasonalState = 'alagado'
+        else if (phen.kind === 'geada_sul') tile.seasonalState = 'geada'
+      }
+    } else if (state.turn >= phen.endsAtTurn && phen.active) {
+      phen.active = false
+    }
+  }
+  state.phenomena = state.phenomena.filter(p => state.turn <= p.endsAtTurn)
+
+  // Agenda um novo fenômeno a cada 14 turnos (com 3 turnos de aviso prévio!)
+  if (state.maxEra >= 2 && state.turn >= 10 && (state.turn - 10) % 14 === 0) {
+    const templates: Array<{ kind: NaturalPhenomenon['kind']; biome: string; label: string }> = [
+      { kind: 'seca_caatinga', biome: 'caatinga', label: 'Grande Seca na Caatinga' },
+      { kind: 'cheia_pantanal', biome: 'pantanal', label: 'Cheia Histórica do Pantanal' },
+      { kind: 'cheia_amazonia', biome: 'amazonia', label: 'Cheia dos Rios Amazônicos' },
+      { kind: 'geada_sul', biome: 'pampa', label: 'Geada Negra no Pampa' },
+    ]
+    const present = templates.filter(tpl => Object.values(state.tiles).some(t => t.biome === tpl.biome))
+    if (present.length > 0) {
+      const picked = present[Math.floor((state.turn - 10) / 14) % present.length]!
+      const phen: NaturalPhenomenon = {
+        id: `phen_${state.nextEntityId++}`,
+        kind: picked.kind,
+        targetBiome: picked.biome,
+        announcedAtTurn: state.turn,
+        startsAtTurn: state.turn + 3,
+        endsAtTurn: state.turn + 8,
+        active: false,
+      }
+      state.phenomena.push(phen)
+      const msg = `Previsão climática: ${picked.label} começará em 3 turnos (turno ${phen.startsAtTurn}).`
+      events.push({ type: 'PHENOMENON_ANNOUNCED', message: msg })
+      state.log.push({ turn: state.turn, kind: 'phenomenon', text: msg })
+    }
+  }
+}
+
+function maybeSpawnRaiderCamp(state: GameState): void {
+  if (state.maxEra < 2) return
+  if (state.turn < 8 || state.turn % 10 !== 0) return
+  if (Object.keys(state.raiderCamps).length >= 2) return
+
+  const candidates = Object.values(state.tiles).filter(tile => {
+    if (tile.biome === 'agua' || tile.relief === 'serra' || tile.ownerId !== null) return false
+    if (getMilitaryUnitAt(state, tile) || getCityAt(state, tile)) return false
+    if (Object.values(state.freePeoples).some(fp => !fp.defeated && hexDistance(fp.coord, tile) <= 2)) return false
+    if (Object.values(state.cities).some(c => hexDistance(c.coord, tile) <= 3)) return false
+    return true
+  })
+  if (candidates.length === 0) return
+  const picked = candidates[state.turn % candidates.length]!
+  const coastal = hexNeighbors(picked).some(nb => state.tiles[coordKey(nb)]?.biome === 'agua')
+  const id = `raider_${state.nextEntityId++}`
+  state.raiderCamps[id] = {
+    id,
+    coord: { q: picked.q, r: picked.r },
+    hp: 40,
+    maxHp: 40,
+    kind: coastal ? 'pirata' : 'contrabandista',
+  }
+}
+
+function updateEconomicHegemonyProgress(state: GameState, data: GameData): void {
+  if (!state.victoryTypes.includes('economica')) return
+  const alive = state.players.filter(p => p.alive)
+  const monopolies = computeMonopolies(state, data)
+  const totalActiveRoutes = state.tradeRoutes.filter(r => !r.blocked).length
+  const maxNetGold = Math.max(1, ...alive.map(p => p.lastYields.gold))
+
+  for (const p of alive) {
+    const myMonos = monopolies[p.id]?.length ?? 0
+    const myRoutes = state.tradeRoutes.filter(r => r.ownerId === p.id && !r.blocked).length
+    const routeDominance = totalActiveRoutes >= 2 && myRoutes / totalActiveRoutes >= 0.5
+    const goldLeader = p.lastYields.gold >= maxNetGold && p.lastYields.gold >= 15
+    const qualifies = (myMonos >= 2 || routeDominance) && goldLeader
+    if (qualifies) {
+      p.hegemonyTurns += 1
+    } else if (p.hegemonyTurns > 0) {
+      p.hegemonyTurns -= 1
+    }
+  }
 }
 
 function checkVictoryConditions(state: GameState, data: GameData, events: GameEvent[]): void {
@@ -1763,6 +2164,16 @@ function checkVictoryConditions(state: GameState, data: GameData, events: GameEv
         finishGame(state, p.id, 'dominacao', data, events)
         return
       }
+    }
+  }
+
+  // Hegemonia Econômica (5 turnos consecutivos no modo padrão, 8 no épico)
+  if (state.victoryTypes.includes('economica')) {
+    const requiredHegemonyTurns = state.maxTurns >= 120 ? 8 : 5
+    const hegemon = alivePlayers.find(p => p.hegemonyTurns >= requiredHegemonyTurns)
+    if (hegemon) {
+      finishGame(state, hegemon.id, 'economica', data, events)
+      return
     }
   }
 

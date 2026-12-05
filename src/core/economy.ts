@@ -230,6 +230,13 @@ export function computeCityStability(city: CityState, state: GameState, owner: P
   for (const bId of city.buildings) {
     stability += data.buildings[bId]?.stabilityBonus ?? 0
   }
+  if (city.wonders.includes('elevador_lacerda')) stability += 3
+  if (Object.values(state.cities).some(c => c.ownerId === owner.id && c.wonders.includes('plano_piloto'))) {
+    stability += 2
+  }
+  if (owner.completedTechs.includes('sanitarismo') && city.population >= 5) {
+    stability += 2
+  }
 
   // Guerra prolongada reduz estabilidade (Pernambuco atenua)
   const tribe = data.tribes[owner.tribeId]
@@ -291,6 +298,12 @@ export function computeCityYields(city: CityState, state: GameState, owner: Play
     const w = data.wonders[wId]
     if (w) total = addYields(total, w.yields)
   }
+  // Efeitos globais de Maravilhas Nacionais possuídas pelo jogador
+  const playerHasWonder = (wId: string) =>
+    Object.values(state.cities).some(c => c.ownerId === owner.id && c.wonders.includes(wId))
+  if (playerHasWonder('usina_itaipu')) total.production += 3
+  if (playerHasWonder('plano_piloto')) total.science += 2
+  if (city.wonders.includes('elevador_lacerda')) total.gold += 2
 
   // Herói Governador estacionado na cidade (+25% em todos os rendimentos)
   const stationedGov = Object.values(state.units).find(u => {
@@ -325,7 +338,8 @@ export function computeCityYields(city: CityState, state: GameState, owner: Play
   // Festa ativa gera ouro extra
   if (city.festivalTurnsRemaining > 0) {
     const fest = tribe ? data.festivals[tribe.festivalId] : undefined
-    total.gold += fest?.goldBonus ?? 6
+    const festGold = fest?.goldBonus ?? 6
+    total.gold += playerHasWonder('teatro_amazonas') ? festGold * 3 : festGold
   }
 
   // Pratos da cozinha regional
@@ -365,8 +379,9 @@ export function computeSupplyStatus(state: GameState, playerId: string, data: Ga
   overLimit: boolean
 } {
   const cities = Object.values(state.cities).filter(c => c.ownerId === playerId)
-  const limit = 4 + cities.length * 3
   const units = Object.values(state.units).filter(u => u.ownerId === playerId && !u.isHero)
+  const supplyTrains = units.filter(u => u.defId === 'trem_suprimentos').length
+  const limit = 4 + cities.length * 3 + supplyTrains * 2
   const used = units.length
   let upkeep = 0
   for (const u of units) {

@@ -44,3 +44,8 @@ Este documento registra decisões tomadas onde o GDD é omisso, ambíguo ou perm
 - A unidade única de São Paulo adota o nome **Monção** (expedição fluvial), seguindo a recomendação de cuidado da seção 4 ("a unidade Bandeira de São Paulo pode ser renomeada para Monção se gerar rejeição").
 - Escravidão aparece apenas em contexto histórico nas aberturas, eventos datados (Lei Áurea) e fichas históricas da campanha — nunca como recurso ou mecânica otimizável; no capítulo 4 (Palmares) o jogador comanda a resistência de Zumbi.
 - Encantados, expressões regionais e festas são apresentados com respeito cultural, notas folclóricas e sem caricatura.
+
+## D09 — Regras de Maravilhas, Distritos, Promoções e Hegemonia (Marco M3)
+- **Maravilhas Nacionais**: cada uma das 7 maravilhas só pode ser concluída uma única vez por partida. Quando outra tribo conclui antes, a produção em andamento é cancelada e 50% do progresso acumulado é reembolsado em ouro.
+- **Promoções e Modernização**: unidades acumulam XP em combate e escolhem promoções em 2 ramificações por classe (`combat.ts: UNIT_PROMOTIONS`). A modernização (`UPGRADE_UNIT`) exige estar no próprio território, ter a tecnologia desbloqueada e pagar `max(20, round((custoNovo - custoAtual) * 1.8))` em ouro, preservando XP, nível e promoções.
+- **Vitória por Hegemonia Econômica**: exige controlar ≥ 40% do ouro global com pelo menos 5 rotas comerciais ativas por 5 turnos seguidos no Modo Padrão (ou 8 turnos no Modo Épico de 150 turnos).

@@ -39,7 +39,16 @@
     "dist_oficina": { "source": "procedural:dist_oficina", "scale": 1, "rotationY": 0 },
     "dist_liceu": { "source": "procedural:dist_liceu", "scale": 1, "rotationY": 0 },
     "fort_palicada": { "source": "procedural:fort_palicada", "scale": 1, "rotationY": 0 },
-    "fort_taipa": { "source": "procedural:fort_taipa", "scale": 1.05, "rotationY": 0 }
+    "fort_taipa": { "source": "procedural:fort_taipa", "scale": 1.05, "rotationY": 0 },
+    "fort_pedra": { "source": "procedural:fort_pedra", "scale": 1.1, "rotationY": 0 },
+    "fort_fortaleza": { "source": "procedural:fort_fortaleza", "scale": 1.15, "rotationY": 0 },
+    "wonder_estrada_real": { "source": "procedural:wonder", "scale": 1.2, "rotationY": 0 },
+    "wonder_porto_santos": { "source": "procedural:wonder", "scale": 1.2, "rotationY": 0 },
+    "wonder_lacerda": { "source": "procedural:wonder", "scale": 1.2, "rotationY": 0 },
+    "wonder_teatro_amazonas": { "source": "procedural:wonder", "scale": 1.25, "rotationY": 0 },
+    "wonder_madeira_mamore": { "source": "procedural:wonder", "scale": 1.2, "rotationY": 0 },
+    "wonder_itaipu": { "source": "procedural:wonder", "scale": 1.3, "rotationY": 0 },
+    "wonder_plano_piloto": { "source": "procedural:wonder", "scale": 1.3, "rotationY": 0 }
   },
   "audio": {
     "music_norte": { "source": "procedural:carimbo", "loop": true, "volume": 0.45 },

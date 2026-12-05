@@ -54,5 +54,23 @@ O jogo foi expandido para o MVP jogável completo de 20–30 minutos (`m2_mvp`, 
 | Smoke E2E (1366×768 e 390×844) | OK, 0 erros | 0 erros |
 | `docs/respostas.md` | Verificado — nenhuma pergunta aberta | Checar por marco |
 
-### Próximo passo (Marco M3 — Sistemas completos do jogo base)
-Ampliar para todas as 6 Eras (36 tecnologias com impulsos e afinidade de bioma), distritos com adjacência no mapa (`Centro`, `Engenho`, `Porto`, `Quartel`, `Oficina`, `Liceu`), fortificações níveis 3 e 4 (`Forte de Pedra` e `Fortaleza Abaluartada`) e fortes isolados, ciclos econômicos com aviso antecipado de 5 turnos, monopólios e bloqueio de rotas, suprimento militar, cerco completo, vassalagem de cidades conquistadas, diplomacia completa da seção 6, fenômenos naturais anunciados, maravilhas nacionais, Vitória por Hegemonia Econômica e modo Épico de 150 turnos.
+---
+
+## Marco M3 — Sistemas completos do jogo base (`m3`) — Concluído
+
+Todos os sistemas estruturais do jogo base foram entregues e integrados ao motor determinístico, à IA, ao renderizador 3D e à interface: árvore completa das **6 Eras / 36 tecnologias** com pré-requisitos, afinidade de bioma (-15%) e impulsos (-40%); catálogo completo de unidades e construções das Eras 1 a 6 com cadeias de **promoções de combate** e **modernização** (`UPGRADE_UNIT`); **distritos especializados** com cálculo e exibição de bônus de adjacência (`Centro`, `Engenho`, `Porto`, `Quartel`, `Oficina`, `Liceu`); **fortificações níveis 3 e 4** (`Forte de Pedra` +20 def/120 HP muralha/cura 2× e `Fortaleza Abaluartada` +30 def/160 HP muralha/imunidade sem cerco) + **Forte Isolado** construível no mapa; **7 Maravilhas Nacionais** brasileiras (`Estrada Real`, `Porto de Santos`, `Elevador Lacerda`, `Teatro Amazonas`, `Madeira-Mamoré`, `Usina de Itaipu` e `Plano Piloto`) com unicidade global, efeitos passivos e reembolso de 50% em ouro em disputas perdidas; **vassalagem/anexação** de cidades conquistadas; **diplomacia completa da seção 6** (guerra, paz com trégua bloqueada, fronteiras abertas, acordo comercial +2 ouro/t e aliança defensiva com chamada automática à guerra); **suprimento militar** com `Trem de Suprimentos` (+2 limite e cura adjacente); **monopólios de luxo** (+5 ouro/t); **aviso antecipado de 5 turnos** para viradas de Ciclo Econômico; **fenômenos naturais anunciados com 3 turnos de antecedência** (`seca_caatinga`, `cheia_pantanal`, `cheia_amazonia`, `geada_sul`); **acampamentos de saqueadores** na névoa; **Vitória por Hegemonia Econômica** e cenário **Modo Épico (`m3_epico`, 150 turnos, 6 Eras)**.
+
+| Métrica (M3) | Valor medido | Meta |
+| --- | --- | --- |
+| Testes unitários (`core-m0` a `core-m3`) | 23/23 passaram (3,67 s) | 100% |
+| Tecnologias validadas | 36 techs em 6 Eras (6/era) | 36 / 6 Eras |
+| Maravilhas Nacionais validadas | 7 maravilhas únicas com reembolso | 7 maravilhas |
+| Build de produção (`tsc` + `vite`) | 301 ms, 0 erros | 0 erros |
+| Pacote gzip (JS / Fontes / Total) | 0,19 MB / 1,00 MB / 1,19 MB | < 10 MB |
+| Primeira tela jogável (desktop) | 1.187 ms | < 5.000 ms |
+| FPS desktop (Playwright) | ~134 fps | ≥ 60 fps |
+| Smoke E2E (1366×768 e 390×844) | OK, 0 erros | 0 erros |
+| `docs/respostas.md` | Verificado — nenhuma pergunta aberta | Checar por marco |
+
+### Próximo passo (Marco M4 — Todas as 27 tribos e Mapa Histórico do Brasil)
+Expandir para todas as 27 tribos (todos os estados + DF) com seus bônus, unidades únicas, construções únicas, festivais e heróis completos; construir o Mapa Histórico do Brasil artesanal + gerador aleatório; executar a simulação automatizada de 500 partidas IA vs IA e publicar o relatório `docs/balanceamento.md` garantindo taxa de vitória de todas as tribos entre 1% e 12%.

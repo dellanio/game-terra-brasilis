@@ -1,7 +1,10 @@
 import { previewCityAttack, previewUnitCombat } from './combat'
+import { getAvailablePromotionsForUnit } from './combat'
 import {
   applyCommand,
+  canBuildWonderInCity,
   canFoundCityAt,
+  findBestDistrictTile,
   getAvailableTechsForPlayer,
   getProductionCost,
   getTechCostForPlayer,
@@ -214,7 +217,8 @@ function planDiplomacy(state: GameState, player: PlayerState, weights: AiDifficu
   for (const other of state.players) {
     if (other.id === player.id || !other.alive) continue
     const rel = player.diplomacy[other.id]?.status ?? 'neutro'
-    if (rel === 'guerra' || rel === 'alianca') continue
+    const peaceCd = player.diplomacy[other.id]?.peaceCooldown ?? 0
+    if (rel === 'guerra' || rel === 'alianca' || (rel === 'paz' && peaceCd > 0)) continue
 
     // Névoa de guerra estrita: só age diplomaticamente se enxerga unidade ou cidade do alvo
     const seesOther =
@@ -308,6 +312,34 @@ function pickCityProduction(
       command: { type: 'SET_PRODUCTION', playerId: player.id, cityId: city.id, kind: 'building', itemId: b.id },
       score,
     })
+  }
+
+  // Distritos com adjacência
+  for (const d of data.districtList) {
+    if (d.id === 'centro' || city.districts.some(x => x.type === d.id)) continue
+    const cost = getProductionCost(player, 'district', d.id, data)
+    if (cost === null) continue
+    const bestTile = findBestDistrictTile(state, city, d.id, data)
+    if (!bestTile) continue
+    const score = (36 - cost * 0.12) * weights.economyWeight + rand() * weights.noise
+    candidates.push({
+      command: { type: 'SET_PRODUCTION', playerId: player.id, cityId: city.id, kind: 'district', itemId: d.id, targetCoord: bestTile },
+      score,
+    })
+  }
+
+  // Maravilhas Nacionais elegíveis
+  if (city.isCapital && unitCount >= 2) {
+    for (const w of data.wonderList) {
+      const cost = getProductionCost(player, 'wonder', w.id, data)
+      if (cost === null) continue
+      if (!canBuildWonderInCity(state, city, w.id, data).ok) continue
+      const score = (42 + w.victoryPoints * 0.5 - cost * 0.15) * weights.economyWeight + rand() * weights.noise
+      candidates.push({
+        command: { type: 'SET_PRODUCTION', playerId: player.id, cityId: city.id, kind: 'wonder', itemId: w.id },
+        score,
+      })
+    }
   }
 
   candidates.sort((a, b) => b.score - a.score)
@@ -406,6 +438,20 @@ function executeSingleUnitAi(
   // 2c. Habilidade ativa de Herói nível 3+ quando disponível
   if (unit.isHero && unit.level >= 3 && (unit.abilityCooldownRemaining ?? 0) === 0) {
     runCmd({ type: 'USE_HERO_ABILITY', playerId: player.id, heroUnitId: unit.id })
+  }
+
+  // 2c2. Promoções e modernização de unidades veteranas
+  if (!unit.isHero) {
+    const availPromos = getAvailablePromotionsForUnit(unit, data)
+    if (availPromos.length > 0) {
+      runCmd({ type: 'PROMOTE_UNIT', playerId: player.id, unitId: unit.id, promotionId: availPromos[0]!.id })
+    }
+    if (def?.upgradesTo && player.gold >= 90) {
+      const nextDef = data.units[def.upgradesTo]
+      if (nextDef && (!nextDef.requiredTech || player.completedTechs.includes(nextDef.requiredTech))) {
+        runCmd({ type: 'UPGRADE_UNIT', playerId: player.id, unitId: unit.id })
+      }
+    }
   }
 
   // 2d. Interação diplomática com Povos Livres visíveis próximos

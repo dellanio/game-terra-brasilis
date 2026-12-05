@@ -377,7 +377,7 @@ export interface HexTile {
 
 export interface UnitState {
   readonly id: string
-  readonly defId: string
+  defId: string
   ownerId: string
   coord: AxialCoord
   hp: number
@@ -622,6 +622,7 @@ export type Command =
   | { readonly type: 'DEFOREST'; readonly playerId: string; readonly unitId: string }
   | { readonly type: 'BUILD_ROAD'; readonly playerId: string; readonly unitId: string }
   | { readonly type: 'PROMOTE_UNIT'; readonly playerId: string; readonly unitId: string; readonly promotionId: string }
+  | { readonly type: 'UPGRADE_UNIT'; readonly playerId: string; readonly unitId: string }
   | { readonly type: 'SET_PRODUCTION'; readonly playerId: string; readonly cityId: string; readonly kind: ProductionItem['kind']; readonly itemId: string; readonly targetCoord?: AxialCoord }
   | { readonly type: 'BUY_PRODUCTION'; readonly playerId: string; readonly cityId: string }
   | { readonly type: 'BUY_TILE'; readonly playerId: string; readonly cityId: string; readonly coord: AxialCoord }

@@ -100,7 +100,7 @@
     "impulseId": "improve_luxury",
     "impulseDescription": "Controlar um recurso de luxo no território.",
     "affinityBiomes": ["mata_atlantica"],
-    "unlocks": ["engenho", "tropa_mulas", "engenho_bld"],
+    "unlocks": ["engenho", "tropa_mulas", "engenho_bld", "dist_engenho"],
     "effectDescription": "Libera melhoria Engenho, distrito Engenho e Tropa de Mulas para comércio."
   },
   {
@@ -113,8 +113,8 @@
     "impulseId": "win_3_battles",
     "impulseDescription": "Vencer 3 combates.",
     "affinityBiomes": ["cerrado", "caatinga"],
-    "unlocks": ["lanceiro", "besteiro", "ariete", "ferraria"],
-    "effectDescription": "Libera Lanceiro, Besteiro, Aríete e a construção Ferraria."
+    "unlocks": ["lanceiro", "besteiro", "ariete", "ferraria", "dist_quartel"],
+    "effectDescription": "Libera Lanceiro, Besteiro, Aríete, Ferraria e o distrito Quartel."
   },
   {
     "id": "polvora",
@@ -140,7 +140,7 @@
     "impulseDescription": "Fundar ou possuir cidade costeira ou ribeirinha.",
     "affinityBiomes": ["mata_atlantica", "amazonia", "pantanal"],
     "unlocks": ["caravela", "trapiche", "porto"],
-    "effectDescription": "Libera Caravela, Trapiche e o distrito Porto."
+    "effectDescription": "Libera Caravela, Trapiche, embarque terrestre e o distrito Porto."
   },
   {
     "id": "cartografia",
@@ -152,8 +152,8 @@
     "impulseId": "explore_45_tiles",
     "impulseDescription": "Explorar 45 hexágonos no mapa.",
     "affinityBiomes": ["cerrado", "pampa"],
-    "unlocks": ["escola"],
-    "effectDescription": "Concede +1 de visão para todas as unidades e cidades e libera Escola."
+    "unlocks": ["escola", "liceu"],
+    "effectDescription": "Concede +1 de visão para todas as unidades e cidades e libera Escola e distrito Liceu."
   },
   {
     "id": "mineracao",
@@ -165,8 +165,8 @@
     "impulseId": "own_hill_tile",
     "impulseDescription": "Controlar uma colina ou serra com minério.",
     "affinityBiomes": ["cerrado", "caatinga"],
-    "unlocks": ["mina", "garimpo", "mercado_municipal"],
-    "effectDescription": "Libera Mina, Garimpo e Mercado Municipal."
+    "unlocks": ["mina", "garimpo", "mercado_municipal", "oficina"],
+    "effectDescription": "Libera Mina, Garimpo, Mercado Municipal e o distrito Oficina."
   },
   {
     "id": "tropeirismo",
@@ -191,8 +191,8 @@
     "impulseId": "build_wall_2",
     "impulseDescription": "Construir Muralha de Taipa em uma cidade.",
     "affinityBiomes": ["mata_atlantica", "caatinga"],
-    "unlocks": ["terco_ordenancas", "paco_armas"],
-    "effectDescription": "Libera Terço de Ordenanças e Paço de Armas (Forte de Pedra nv.3 no M3)."
+    "unlocks": ["terco_ordenancas", "paco_armas", "forte_pedra", "forte_isolado"],
+    "effectDescription": "Libera Terço de Ordenanças, Paço de Armas, Forte de Pedra (nv.3) e Fortes Isolados."
   },
   {
     "id": "artilharia",
@@ -205,7 +205,7 @@
     "impulseDescription": "Perder uma unidade atacando cidade murada.",
     "affinityBiomes": ["pampa", "mata_atlantica"],
     "unlocks": ["bombarda"],
-    "effectDescription": "Libera a Bombarda para derrubar muralhas à distância."
+    "effectDescription": "Libera a Bombarda para derrubar muralhas e fortes à distância."
   },
   {
     "id": "estrada_real",
@@ -217,8 +217,8 @@
     "impulseId": "found_third_city",
     "impulseDescription": "Controlar ao menos 3 cidades.",
     "affinityBiomes": ["cerrado", "mata_atlantica"],
-    "unlocks": ["estrada_real_via"],
-    "effectDescription": "Trabalhadores passam a construir Estradas Reais (movimento ainda mais rápido)."
+    "unlocks": ["estrada_real_via", "estrada_real_maravilha"],
+    "effectDescription": "Trabalhadores constroem Estradas Reais e libera a maravilha Estrada Real."
   },
   {
     "id": "casa_fundicao",
@@ -230,7 +230,241 @@
     "impulseId": "accumulate_150_gold",
     "impulseDescription": "Acumular 150 de ouro no tesouro.",
     "affinityBiomes": ["cerrado"],
-    "unlocks": ["bonus_ouro_15"],
-    "effectDescription": "Aumenta em +15% todo o ouro produzido pelas suas cidades."
+    "unlocks": ["fundicao", "bonus_ouro_15"],
+    "effectDescription": "Aumenta em +15% todo o ouro produzido pelas cidades e libera a Fundição."
+  },
+  {
+    "id": "cafeicultura",
+    "name": "Cafeicultura",
+    "era": 4,
+    "branch": "economia",
+    "cost": 105,
+    "prerequisites": ["tropeirismo"],
+    "impulseId": "own_coffee_or_2_lux",
+    "impulseDescription": "Controlar café ou ao menos 2 recursos de luxo diferentes.",
+    "affinityBiomes": ["mata_atlantica", "cerrado"],
+    "unlocks": ["terreiro_cafe", "porto_santos"],
+    "effectDescription": "Libera Terreiro de Café e a maravilha Porto de Santos."
+  },
+  {
+    "id": "banco",
+    "name": "Banco",
+    "era": 4,
+    "branch": "economia",
+    "cost": 110,
+    "prerequisites": ["casa_fundicao"],
+    "impulseId": "accumulate_300_gold",
+    "impulseDescription": "Acumular 300 de ouro no tesouro.",
+    "affinityBiomes": ["mata_atlantica", "cerrado"],
+    "unlocks": ["prefeitura"],
+    "effectDescription": "Reduz drasticamente o custo de compra imediata com ouro e libera a Prefeitura."
+  },
+  {
+    "id": "exercito_regular",
+    "name": "Exército Regular",
+    "era": 4,
+    "branch": "militar",
+    "cost": 112,
+    "prerequisites": ["fortificacao_pedra"],
+    "impulseId": "win_6_battles",
+    "impulseDescription": "Vencer 6 combates.",
+    "affinityBiomes": ["pampa", "cerrado"],
+    "unlocks": ["fuzileiro", "cacador", "lanceiro_cavalo", "canhao_campanha", "arsenal", "fortaleza_abaluartada"],
+    "effectDescription": "Libera Fuzileiro, Caçador, Lanceiro a Cavalo, Canhão de Campanha, Arsenal e Fortaleza Abaluartada (nv.4)."
+  },
+  {
+    "id": "marinha_guerra",
+    "name": "Marinha de Guerra",
+    "era": 4,
+    "branch": "militar",
+    "cost": 108,
+    "prerequisites": ["navegacao", "artilharia"],
+    "impulseId": "build_port_district",
+    "impulseDescription": "Construir um distrito Porto.",
+    "affinityBiomes": ["mata_atlantica", "amazonia"],
+    "unlocks": ["fragata", "estaleiro"],
+    "effectDescription": "Libera Fragata e Estaleiro para domínio marítimo e fluvial."
+  },
+  {
+    "id": "imprensa",
+    "name": "Imprensa",
+    "era": 4,
+    "branch": "infraestrutura",
+    "cost": 104,
+    "prerequisites": ["estrada_real"],
+    "impulseId": "build_liceu_district",
+    "impulseDescription": "Construir um distrito Liceu ou Escola.",
+    "affinityBiomes": ["mata_atlantica", "pampa"],
+    "unlocks": ["universidade", "elevador_lacerda"],
+    "effectDescription": "Concede +15% de ciência em todas as cidades e libera Universidade e Elevador Lacerda."
+  },
+  {
+    "id": "jardim_botanico",
+    "name": "Jardim Botânico",
+    "era": 4,
+    "branch": "infraestrutura",
+    "cost": 106,
+    "prerequisites": ["cartografia", "mineracao"],
+    "impulseId": "city_pop_6",
+    "impulseDescription": "Alcançar população 6 em qualquer cidade.",
+    "affinityBiomes": ["amazonia", "mata_atlantica"],
+    "unlocks": ["jardim_botanico_bld", "engenheiro"],
+    "effectDescription": "Libera a construção Jardim Botânico e a unidade Engenheiro."
+  },
+  {
+    "id": "borracha_tech",
+    "name": "Ciclo da Borracha",
+    "era": 5,
+    "branch": "economia",
+    "cost": 145,
+    "prerequisites": ["cafeicultura"],
+    "impulseId": "own_amazonia_or_seringal",
+    "impulseDescription": "Controlar seringal ou território amazônico.",
+    "affinityBiomes": ["amazonia"],
+    "unlocks": ["teatro_amazonas"],
+    "effectDescription": "Valoriza seringais e libera a maravilha Teatro Amazonas."
+  },
+  {
+    "id": "industrializacao",
+    "name": "Industrialização",
+    "era": 5,
+    "branch": "economia",
+    "cost": 152,
+    "prerequisites": ["banco"],
+    "impulseId": "build_oficina_district",
+    "impulseDescription": "Construir um distrito Oficina.",
+    "affinityBiomes": ["mata_atlantica", "cerrado"],
+    "unlocks": ["fabrica", "silo", "terminal"],
+    "effectDescription": "Libera Fábrica, Silo e Terminal Portuário."
+  },
+  {
+    "id": "telegrafo",
+    "name": "Telégrafo",
+    "era": 5,
+    "branch": "militar",
+    "cost": 144,
+    "prerequisites": ["imprensa"],
+    "impulseId": "have_alliance_or_4_cities",
+    "impulseDescription": "Possuir aliança diplomática ou 4 cidades.",
+    "affinityBiomes": ["pantanal", "cerrado"],
+    "unlocks": ["voluntario_patria", "atirador", "cavalaria_ligeira", "trem_suprimentos"],
+    "effectDescription": "Compartilha visão entre cidades aliadas e libera Voluntário da Pátria, Atirador, Cavalaria Ligeira e Trem de Suprimentos."
+  },
+  {
+    "id": "artilharia_moderna",
+    "name": "Artilharia Moderna",
+    "era": 5,
+    "branch": "militar",
+    "cost": 155,
+    "prerequisites": ["exercito_regular", "marinha_guerra"],
+    "impulseId": "win_10_battles",
+    "impulseDescription": "Vencer 10 combates.",
+    "affinityBiomes": ["pampa", "caatinga"],
+    "unlocks": ["artilharia_unit", "canhoneira_fluvial", "academia_militar"],
+    "effectDescription": "Libera Artilharia de longo alcance, Canhoneira Fluvial e Academia Militar."
+  },
+  {
+    "id": "ferrovia",
+    "name": "Ferrovia",
+    "era": 5,
+    "branch": "infraestrutura",
+    "cost": 148,
+    "prerequisites": ["estrada_real", "banco"],
+    "impulseId": "establish_2_trades",
+    "impulseDescription": "Manter 2 rotas comerciais ativas.",
+    "affinityBiomes": ["cerrado", "mata_atlantica", "pampa"],
+    "unlocks": ["ferrovia_via", "madeira_mamore"],
+    "effectDescription": "Trabalhadores e Engenheiros constroem Ferrovias (movimento 0,34) e libera Madeira-Mamoré."
+  },
+  {
+    "id": "sanitarismo",
+    "name": "Sanitarismo",
+    "era": 5,
+    "branch": "infraestrutura",
+    "cost": 142,
+    "prerequisites": ["jardim_botanico"],
+    "impulseId": "city_pop_8",
+    "impulseDescription": "Alcançar população 8 em qualquer cidade.",
+    "affinityBiomes": ["amazonia", "pantanal", "mata_atlantica"],
+    "unlocks": ["cura_floresta"],
+    "effectDescription": "Aumenta a cura em florestas (+10 HP/turno) e fortalece a estabilidade das grandes cidades."
+  },
+  {
+    "id": "petroleo_tech",
+    "name": "Petróleo",
+    "era": 6,
+    "branch": "economia",
+    "cost": 195,
+    "prerequisites": ["industrializacao"],
+    "impulseId": "control_monopoly",
+    "impulseDescription": "Conquistar um monopólio de recurso de luxo.",
+    "affinityBiomes": ["mata_atlantica", "caatinga"],
+    "unlocks": ["poco_petroleo", "corveta"],
+    "effectDescription": "Libera Poço de Petróleo e a Corveta moderna."
+  },
+  {
+    "id": "agronegocio",
+    "name": "Agronegócio",
+    "era": 6,
+    "branch": "economia",
+    "cost": 190,
+    "prerequisites": ["borracha_tech", "ferrovia"],
+    "impulseId": "build_5_improvements",
+    "impulseDescription": "Construir 5 melhorias de terreno.",
+    "affinityBiomes": ["cerrado", "pampa", "pantanal"],
+    "unlocks": ["cerrado_bonus"],
+    "effectDescription": "Fazendas no Cerrado passam a render alimento e produção extraordinários."
+  },
+  {
+    "id": "motorizacao",
+    "name": "Motorização",
+    "era": 6,
+    "branch": "militar",
+    "cost": 205,
+    "prerequisites": ["artilharia_moderna", "industrializacao"],
+    "impulseId": "own_3_districts",
+    "impulseDescription": "Construir 3 distritos no império.",
+    "affinityBiomes": ["pampa", "cerrado"],
+    "unlocks": ["blindado", "artilharia_pesada", "morteiro"],
+    "effectDescription": "Libera Blindado, Morteiro e Artilharia Pesada."
+  },
+  {
+    "id": "guerra_selva",
+    "name": "Guerra na Selva",
+    "era": 6,
+    "branch": "militar",
+    "cost": 198,
+    "prerequisites": ["telegrafo", "sanitarismo"],
+    "impulseId": "preserve_forest_6",
+    "impulseDescription": "Controlar ao menos 6 hexágonos de floresta preservada.",
+    "affinityBiomes": ["amazonia", "mata_atlantica"],
+    "unlocks": ["infantaria_selva"],
+    "effectDescription": "Libera a Infantaria de Selva, elite invencível em áreas florestais."
+  },
+  {
+    "id": "hidreletrica",
+    "name": "Hidrelétrica",
+    "era": 6,
+    "branch": "infraestrutura",
+    "cost": 195,
+    "prerequisites": ["ferrovia", "industrializacao"],
+    "impulseId": "city_on_river_or_coast",
+    "impulseDescription": "Possuir cidade junto a rio navegável.",
+    "affinityBiomes": ["pantanal", "amazonia", "cerrado"],
+    "unlocks": ["usina_hidreletrica", "usina_itaipu"],
+    "effectDescription": "Libera Usina Hidrelétrica e a maravilha Usina de Itaipu."
+  },
+  {
+    "id": "pesquisa_cientifica",
+    "name": "Pesquisa Científica",
+    "era": 6,
+    "branch": "infraestrutura",
+    "cost": 210,
+    "prerequisites": ["sanitarismo", "telegrafo"],
+    "impulseId": "complete_20_techs",
+    "impulseDescription": "Concluir 20 tecnologias.",
+    "affinityBiomes": ["cerrado", "mata_atlantica"],
+    "unlocks": ["instituto_pesquisa", "plano_piloto"],
+    "effectDescription": "Libera Instituto de Pesquisa, pontos extras de vitória e a maravilha Plano Piloto."
   }
 ]

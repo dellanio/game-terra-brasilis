@@ -1,1 +1,92 @@
-[]
+[
+  {
+    "id": "estrada_real_maravilha",
+    "name": "Estrada Real",
+    "era": 3,
+    "cost": 140,
+    "requiredTech": "estrada_real",
+    "yields": { "food": 0, "production": 3, "gold": 8, "science": 2 },
+    "victoryPoints": 35,
+    "globalEffect": "+2 ouro em todas as rotas comerciais terrestres do seu Estado.",
+    "assetId": "wonder_estrada_real",
+    "description": "Grande via histórica que liga as regiões mineradoras aos portos do litoral."
+  },
+  {
+    "id": "porto_santos",
+    "name": "Porto de Santos",
+    "era": 4,
+    "cost": 175,
+    "requiredTech": "cafeicultura",
+    "requiresCoast": true,
+    "yields": { "food": 2, "production": 3, "gold": 10, "science": 1 },
+    "victoryPoints": 40,
+    "globalEffect": "+1 limite de rotas comerciais e +3 ouro por rota marítima.",
+    "assetId": "wonder_porto_santos",
+    "description": "Maior escoadouro marítimo do café e da produção industrial brasileira."
+  },
+  {
+    "id": "elevador_lacerda",
+    "name": "Elevador Lacerda",
+    "era": 4,
+    "cost": 165,
+    "requiredTech": "imprensa",
+    "requiresCoast": true,
+    "yields": { "food": 1, "production": 4, "gold": 6, "science": 4 },
+    "victoryPoints": 38,
+    "globalEffect": "+3 estabilidade e +2 ouro na cidade.",
+    "assetId": "wonder_lacerda",
+    "description": "Marco da engenharia urbana ligando a Cidade Baixa à Cidade Alta."
+  },
+  {
+    "id": "teatro_amazonas",
+    "name": "Teatro Amazonas",
+    "era": 5,
+    "cost": 200,
+    "requiredTech": "borracha_tech",
+    "requiredBiome": "amazonia",
+    "yields": { "food": 0, "production": 2, "gold": 12, "science": 6 },
+    "victoryPoints": 45,
+    "globalEffect": "Triplica o ouro gerado em festivais e eleva o prestígio nacional.",
+    "assetId": "wonder_teatro_amazonas",
+    "description": "Joia arquitetônica da Amazônia erguida no auge do Ciclo da Borracha."
+  },
+  {
+    "id": "madeira_mamore",
+    "name": "Estrada de Ferro Madeira-Mamoré",
+    "era": 5,
+    "cost": 195,
+    "requiredTech": "ferrovia",
+    "requiredBiome": "amazonia",
+    "yields": { "food": 0, "production": 6, "gold": 8, "science": 2 },
+    "victoryPoints": 42,
+    "globalEffect": "Acelera o escoamento amazônico e reforça a produção regional.",
+    "assetId": "wonder_madeira_mamore",
+    "description": "Ferrovia lendária aberta na floresta para vencer as cachoeiras do Rio Madeira."
+  },
+  {
+    "id": "usina_itaipu",
+    "name": "Usina de Itaipu",
+    "era": 6,
+    "cost": 240,
+    "requiredTech": "hidreletrica",
+    "requiresRiver": true,
+    "yields": { "food": 0, "production": 14, "gold": 8, "science": 4 },
+    "victoryPoints": 55,
+    "globalEffect": "Concede +3 produção em todas as cidades do Estado.",
+    "assetId": "wonder_itaipu",
+    "description": "Obra colossal de engenharia hidrelétrica no rio Paraná."
+  },
+  {
+    "id": "plano_piloto",
+    "name": "Plano Piloto",
+    "era": 6,
+    "cost": 250,
+    "requiredTech": "pesquisa_cientifica",
+    "requiredBiome": "cerrado",
+    "yields": { "food": 2, "production": 6, "gold": 8, "science": 12 },
+    "victoryPoints": 60,
+    "globalEffect": "Concede +2 ciência e +2 estabilidade em todas as cidades.",
+    "assetId": "wonder_plano_piloto",
+    "description": "Capital modernista planejada no coração do Cerrado brasileiro."
+  }
+]

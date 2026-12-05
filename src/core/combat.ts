@@ -10,6 +10,53 @@ import type {
   UnitState,
 } from './types'
 
+export interface PromotionDef {
+  readonly id: string
+  readonly name: string
+  readonly branch: 'ofensiva' | 'defensiva'
+  readonly description: string
+}
+
+export const UNIT_PROMOTIONS: Record<string, readonly PromotionDef[]> = {
+  infantaria: [
+    { id: 'disciplina', name: 'Disciplina de Linha', branch: 'defensiva', description: '+15% força em defesa e +12% força base.' },
+    { id: 'assalto', name: 'Assalto Urbano', branch: 'ofensiva', description: '+20% força contra cidades e +12% força base.' },
+    { id: 'guarda_mata', name: 'Guarda da Mata', branch: 'defensiva', description: '+15% defesa em florestas e colinas.' },
+  ],
+  distancia: [
+    { id: 'tiro_preciso', name: 'Tiro Preciso', branch: 'ofensiva', description: '+15% força em ataques à distância.' },
+    { id: 'saraivada', name: 'Saraivada', branch: 'ofensiva', description: '+20% contra unidades fortificadas ou em cidades.' },
+    { id: 'cobertura', name: 'Cobertura', branch: 'defensiva', description: '+20% defesa contra contra-ataques.' },
+  ],
+  cavalaria: [
+    { id: 'carga', name: 'Carga Impetuosa', branch: 'ofensiva', description: '+15% força no ataque em campo aberto.' },
+    { id: 'flanco', name: 'Manobra de Flanco', branch: 'ofensiva', description: '+15% bônus de flanqueamento.' },
+    { id: 'resistencia', name: 'Resistência de Campanha', branch: 'defensiva', description: '+15% defesa em terreno próprio.' },
+  ],
+  cerco: [
+    { id: 'demolicao', name: 'Demolição', branch: 'ofensiva', description: '+25% dano contra muralhas e cidades.' },
+    { id: 'artilheiro', name: 'Artilheiro Veterano', branch: 'ofensiva', description: '+15% força geral em bombardeios.' },
+    { id: 'trinchera', name: 'Trincheira', branch: 'defensiva', description: '+20% defesa contra ataques inimigos.' },
+  ],
+  naval: [
+    { id: 'abordagem', name: 'Abordagem', branch: 'ofensiva', description: '+15% força em combate naval.' },
+    { id: 'bombardeio_costa', name: 'Bombardeio Costeiro', branch: 'ofensiva', description: '+20% dano contra cidades.' },
+    { id: 'casco_reforcado', name: 'Casco Reforçado', branch: 'defensiva', description: '+20% defesa naval.' },
+  ],
+  apoio: [
+    { id: 'batedor_nato', name: 'Batedor Nato', branch: 'defensiva', description: '+15% defesa em terrenos difíceis.' },
+    { id: 'marcha_rapida', name: 'Marcha Rápida', branch: 'ofensiva', description: '+12% força base.' },
+  ],
+}
+
+export function getAvailablePromotionsForUnit(unit: UnitState, data: GameData): PromotionDef[] {
+  if (unit.isHero) return []
+  if (unit.level <= unit.promotions.length + 1) return []
+  const def = data.units[unit.defId]
+  const list = UNIT_PROMOTIONS[def?.unitClass ?? 'infantaria'] ?? UNIT_PROMOTIONS.infantaria!
+  return list.filter(p => !unit.promotions.includes(p.id))
+}
+
 export function getUnitEffectiveBaseStrength(unit: UnitState, data: GameData, ranged: boolean): number {
   if (unit.isHero && unit.heroId) {
     const hero = data.heroes[unit.heroId]
@@ -189,6 +236,18 @@ export function previewUnitCombat(
   if (defender.fortified) {
     defMult += 0.2
     defMods.push('Fortificado +20%')
+  }
+  if (attacker.promotions.includes('carga') && toTile.relief === 'plano') {
+    attMult += 0.15
+    attMods.push('Carga Impetuosa +15%')
+  }
+  if (attacker.promotions.includes('tiro_preciso') && isRanged) {
+    attMult += 0.15
+    attMods.push('Tiro Preciso +15%')
+  }
+  if (defender.promotions.includes('disciplina') || defender.promotions.includes('cobertura') || defender.promotions.includes('casco_reforcado')) {
+    defMult += 0.15
+    defMods.push('Promoção defensiva +15%')
   }
 
   // Bônus defensivo de tribo (Alagoas em serra, Sergipe em território próprio)
@@ -383,6 +442,10 @@ export function previewCityAttack(
     const siegeMult = 1 + (attDef.siegeBonus ?? 0.6)
     attStrength *= siegeMult
     attMods.push(`Cerco +${Math.round((siegeMult - 1) * 100)}%`)
+  }
+  if (attacker.promotions.includes('demolicao') || attacker.promotions.includes('assalto') || attacker.promotions.includes('bombardeio_costa')) {
+    attStrength *= 1.2
+    attMods.push('Promoção anti-cidade +20%')
   }
   if (hasAdjacentGeneralHero(state, attacker, data)) {
     attStrength *= 1.15

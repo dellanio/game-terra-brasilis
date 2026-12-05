@@ -35,19 +35,36 @@
   },
   {
     "id": "m2_mvp",
-    "name": "Partida MVP — 6 Biomas e 6 Estados",
+    "name": "Partida Padrão — 6 Biomas (60 turnos)",
     "kind": "padrao",
-    "description": "Partida de 20 a 30 minutos com os 6 biomas brasileiros, 6 tribos (AM, PE, PI, MG, MS, RS), Eras 1 a 3, heróis, rotas comerciais, fortificações e povos livres.",
+    "description": "Partida de 20 a 30 minutos com os 6 biomas brasileiros, 6 tribos (AM, PE, PI, MG, MS, RS), Eras 1 a 6, heróis, rotas comerciais, distritos, fortificações e povos livres.",
     "mapType": "aleatorio",
     "mapWidth": 22,
     "mapHeight": 18,
     "allowedBiomes": ["amazonia", "mata_atlantica", "cerrado", "caatinga", "pantanal", "pampa"],
     "maxTurns": 60,
-    "maxEra": 3,
+    "maxEra": 6,
     "playerTribeId": "amazonas",
     "aiTribeIds": ["pernambuco", "piaui", "minas_gerais", "mato_grosso_do_sul", "rio_grande_do_sul"],
     "aiCount": 5,
     "seed": "pindorama-m2-mvp",
-    "victoryTypes": ["dominacao", "pontuacao"]
+    "victoryTypes": ["dominacao", "economica", "pontuacao"]
+  },
+  {
+    "id": "m3_epico",
+    "name": "Modo Épico — 6 Eras e Maravilhas (150 turnos)",
+    "kind": "epico",
+    "description": "Partida longa de 150 turnos atravessando todas as 6 Eras (36 tecnologias), distritos, fortificações até nível 4, fenômenos naturais, maravilhas nacionais e Vitória por Hegemonia Econômica.",
+    "mapType": "aleatorio",
+    "mapWidth": 26,
+    "mapHeight": 20,
+    "allowedBiomes": ["amazonia", "mata_atlantica", "cerrado", "caatinga", "pantanal", "pampa"],
+    "maxTurns": 150,
+    "maxEra": 6,
+    "playerTribeId": "amazonas",
+    "aiTribeIds": ["pernambuco", "piaui", "minas_gerais", "mato_grosso_do_sul", "rio_grande_do_sul"],
+    "aiCount": 5,
+    "seed": "pindorama-m3-epico",
+    "victoryTypes": ["dominacao", "economica", "pontuacao"]
   }
 ]

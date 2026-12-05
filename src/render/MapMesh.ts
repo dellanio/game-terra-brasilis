@@ -231,14 +231,47 @@ export class MapMesh {
           forte_isolado: '#7c786e',
         }
         const impColor = impColorMap[tile.improvement] ?? '#a67c52'
-        const impMesh = new THREE.Mesh(
-          tile.improvement === 'mina' || tile.improvement === 'garimpo'
-            ? new THREE.ConeGeometry(0.18, 0.22, 5)
-            : new THREE.BoxGeometry(0.28, 0.12, 0.22),
-          new THREE.MeshStandardMaterial({ color: impColor, roughness: 0.8, flatShading: true }),
+        if (tile.improvement === 'forte_isolado') {
+          const fortTower = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.24, 0.28, 0.34, 6),
+            new THREE.MeshStandardMaterial({ color: '#8a857b', roughness: 0.85, flatShading: true }),
+          )
+          fortTower.position.set(x, h + 0.17, z)
+          this.resourceGroup.add(fortTower)
+        } else {
+          const impMesh = new THREE.Mesh(
+            tile.improvement === 'mina' || tile.improvement === 'garimpo'
+              ? new THREE.ConeGeometry(0.18, 0.22, 5)
+              : new THREE.BoxGeometry(0.28, 0.12, 0.22),
+            new THREE.MeshStandardMaterial({ color: impColor, roughness: 0.8, flatShading: true }),
+          )
+          impMesh.position.set(x - 0.3, h + 0.08, z + 0.26)
+          this.resourceGroup.add(impMesh)
+        }
+      }
+
+      // Distritos especializados visíveis no mapa 3D
+      if (tile.district && tile.district !== 'centro' && fog > 0) {
+        const distColors: Record<string, string> = {
+          engenho: '#d98a2b',
+          porto: '#2f7ca8',
+          quartel: '#9e342c',
+          oficina: '#6c7078',
+          liceu: '#3a66b8',
+        }
+        const dCol = distColors[tile.district] ?? '#c29952'
+        const distBase = new THREE.Mesh(
+          new THREE.BoxGeometry(0.42, 0.24, 0.36),
+          new THREE.MeshStandardMaterial({ color: '#e3d5bc', roughness: 0.85, flatShading: true }),
         )
-        impMesh.position.set(x - 0.3, h + 0.08, z + 0.26)
-        this.resourceGroup.add(impMesh)
+        distBase.position.set(x, h + 0.12, z)
+        const distRoof = new THREE.Mesh(
+          new THREE.ConeGeometry(0.32, 0.2, 4),
+          new THREE.MeshStandardMaterial({ color: dCol, roughness: 0.7, flatShading: true }),
+        )
+        distRoof.position.set(x, h + 0.34, z)
+        distRoof.rotation.y = Math.PI / 4
+        this.resourceGroup.add(distBase, distRoof)
       }
 
       // Estrada / Ferrovia
