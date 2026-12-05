@@ -13,7 +13,26 @@
   </head>
   <body>
     <canvas id="game" aria-label="Mapa 3D hexagonal de Pindorama"></canvas>
+    <div id="boot-loader" class="boot-loader" role="status" aria-live="polite">
+      <div class="boot-loader-card">
+        <div class="boot-loader-title">PINDORAMA</div>
+        <div class="boot-loader-sub">Terra Brasilis — preparando mapa 3D e dados dos 27 estados...</div>
+      </div>
+    </div>
     <div id="ui"></div>
+    <svg aria-hidden="true" style="position:absolute;width:0;height:0;overflow:hidden">
+      <defs>
+        <filter id="cb-protanopia">
+          <feColorMatrix type="matrix" values="0.567 0.433 0 0 0  0.558 0.442 0 0 0  0 0.242 0.758 0 0  0 0 0 1 0" />
+        </filter>
+        <filter id="cb-deuteranopia">
+          <feColorMatrix type="matrix" values="0.625 0.375 0 0 0  0.700 0.300 0 0 0  0 0.300 0.700 0 0  0 0 0 1 0" />
+        </filter>
+        <filter id="cb-tritanopia">
+          <feColorMatrix type="matrix" values="0.950 0.050 0 0 0  0 0.433 0.567 0 0  0 0.475 0.525 0 0  0 0 0 1 0" />
+        </filter>
+      </defs>
+    </svg>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

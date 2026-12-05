@@ -2,8 +2,10 @@ import './styles/main.css'
 import { h, render } from 'preact'
 import { SceneManager } from './render/SceneManager'
 import type { AssetManifest } from './render/EntityRenderer'
+import { applyColorblindAttribute, loadSettings } from './storage/settings'
 import { App } from './ui/App'
 import type { DebugBridge } from './ui/App'
+import { ErrorBoundary } from './ui/ErrorBoundary'
 
 declare global {
   interface Window {
@@ -18,9 +20,21 @@ async function boot(): Promise<void> {
     throw new Error('Elementos #game e #ui não encontrados no documento.')
   }
 
+  const gl = canvas.getContext('webgl2') || canvas.getContext('webgl')
+  if (!gl) {
+    throw new Error(
+      'Seu navegador ou placa gráfica não suporta WebGL 2. Ative a aceleração por hardware nas configurações do navegador para jogar Pindorama em 3D.',
+    )
+  }
+
+  const initialSettings = loadSettings()
+  applyColorblindAttribute(initialSettings.colorblindMode)
+
   const scene = new SceneManager(canvas, {
     onHexClick: () => {},
   })
+  scene.setQuality(initialSettings.graphicsQuality)
+  scene.setAnimationSpeed(initialSettings.animationSpeed)
 
   try {
     const res = await fetch('./assets/manifest.json')
@@ -39,20 +53,31 @@ async function boot(): Promise<void> {
   }
 
   render(
-    h(App, {
-      scene,
-      onExposeDebug: bridge => {
-        window.__pindorama = bridge
-      },
-    }),
+    h(
+      ErrorBoundary,
+      null,
+      h(App, {
+        scene,
+        onExposeDebug: bridge => {
+          window.__pindorama = bridge
+        },
+      }),
+    ),
     uiRoot,
   )
+
+  const loader = document.getElementById('boot-loader')
+  if (loader) {
+    loader.classList.add('boot-loader-hidden')
+    window.setTimeout(() => loader.remove(), 350)
+  }
 }
 
 boot().catch(err => {
   console.error(err)
+  document.getElementById('boot-loader')?.remove()
   const ui = document.getElementById('ui')
   if (ui) {
-    ui.innerHTML = `<div class="panel-paper" style="margin:24px;padding:16px">Erro ao iniciar Pindorama: ${String(err)}</div>`
+    ui.innerHTML = `<div class="modal-backdrop"><div class="panel-paper modal-card" style="max-width:480px"><h2>Não foi possível iniciar o mapa 3D</h2><p style="font-size:0.88rem;line-height:1.45">${String(err)}</p><button class="btn btn-primary" onclick="location.reload()">Tentar novamente</button></div></div>`
   }
 })

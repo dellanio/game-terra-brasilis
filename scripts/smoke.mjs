@@ -113,8 +113,26 @@ try {
     throw new Error('Estado carregado do IndexedDB difere do estado salvo!')
   }
 
+  // M8: Testar Enciclopédia via atalho 'h' e fechar via 'Escape'
+  await page.keyboard.press('h')
+  await page.waitForSelector('[aria-label="Enciclopédia Pindorama-pédia"]', { timeout: 5_000 })
+  await page.waitForTimeout(250)
+  await page.screenshot({ path: `${out}/04-encyclopedia.png` })
+  await page.keyboard.press('Escape')
+  await page.waitForTimeout(150)
+
+  // M8: Testar Opções via atalho 'o' e alternar modo de daltonismo
+  await page.keyboard.press('o')
+  await page.waitForSelector('[aria-label="Opções do jogo"]', { timeout: 5_000 })
+  await page.selectOption('[data-control="colorblind-select"]', 'deuteranopia')
+  await page.waitForFunction(() => document.documentElement.dataset.colorblind === 'deuteranopia', null, { timeout: 3_000 })
+  await page.selectOption('[data-control="colorblind-select"]', 'padrao')
+  await page.waitForFunction(() => document.documentElement.dataset.colorblind === 'padrao', null, { timeout: 3_000 })
+  await page.keyboard.press('Escape')
+  await page.waitForTimeout(150)
+
   const fps = await page.evaluate(() => window.__pindorama?.getFps() ?? 0)
-  console.log(`smoke: desktop OK (carga ${loadMs}ms, turno ${beforeTurn} -> ${afterTurn}, save/load OK, fps ~${fps})`)
+  console.log(`smoke: desktop OK (carga ${loadMs}ms, turno ${beforeTurn} -> ${afterTurn}, save/load OK, enciclopédia/opções/teclado OK, fps ~${fps})`)
   await desktop.close()
 
   // Celular vertical 390x844
@@ -133,7 +151,9 @@ try {
   await mPage.tap('[data-action="play"]')
   await mPage.waitForSelector('[data-screen="hud"]', { timeout: 15_000 })
   await mPage.waitForTimeout(800)
+  const mFps = await mPage.evaluate(() => window.__pindorama?.getFps() ?? 0)
   await mPage.screenshot({ path: `${out}/03-hud-mobile.png` })
+  console.log(`smoke: mobile OK (390x844, fps ~${mFps})`)
   await mobile.close()
 
   if (errors.length) {

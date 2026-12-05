@@ -43,6 +43,7 @@ export class SceneManager {
   private mapBounds = { minX: -10, maxX: 40, minZ: -10, maxZ: 40 }
   private sunLight: THREE.DirectionalLight
   private activeKeys = new Set<string>()
+  private animationSpeed = 1
 
   constructor(private canvas: HTMLCanvasElement, callbacks: SceneCallbacks) {
     this.callbacks = callbacks
@@ -111,6 +112,10 @@ export class SceneManager {
     this.camera.updateProjectionMatrix()
   }
 
+  setAnimationSpeed(mult: number): void {
+    this.animationSpeed = Math.max(0, Math.min(2, mult))
+  }
+
   getFps(): number {
     return Math.round(this.currentFps)
   }
@@ -158,8 +163,9 @@ export class SceneManager {
       this.currentFps = this.fpsSamples.reduce((a, b) => a + b, 0) / this.fpsSamples.length
 
       this.handleKeyboardPan(dt)
-      this.mapMesh.updateAnimation(dt)
-      this.entityRenderer.update(dt, this.elapsed)
+      const animDt = dt * this.animationSpeed
+      this.mapMesh.updateAnimation(animDt)
+      this.entityRenderer.update(animDt, this.elapsed * (this.animationSpeed || 0))
       this.renderer.render(this.scene, this.camera)
     }
     this.rafId = requestAnimationFrame(loop)
@@ -190,6 +196,22 @@ export class SceneManager {
     }
     if (this.activeKeys.has('KeyA') || this.activeKeys.has('ArrowLeft')) {
       this.target.addScaledVector(right, -speed)
+      moved = true
+    }
+    if (this.activeKeys.has('KeyQ')) {
+      this.yaw = Math.max(-0.85, Math.min(0.85, this.yaw - 1.15 * dt))
+      moved = true
+    }
+    if (this.activeKeys.has('KeyE')) {
+      this.yaw = Math.max(-0.85, Math.min(0.85, this.yaw + 1.15 * dt))
+      moved = true
+    }
+    if (this.activeKeys.has('Equal') || this.activeKeys.has('NumpadAdd')) {
+      this.distance = Math.max(6, this.distance - 16 * dt)
+      moved = true
+    }
+    if (this.activeKeys.has('Minus') || this.activeKeys.has('NumpadSubtract')) {
+      this.distance = Math.min(38, this.distance + 16 * dt)
       moved = true
     }
     if (moved) {
@@ -241,7 +263,8 @@ export class SceneManager {
     })
 
     window.addEventListener('keydown', e => {
-      if ((e.target as HTMLElement | null)?.tagName === 'INPUT') return
+      const tag = (e.target as HTMLElement | null)?.tagName
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return
       this.activeKeys.add(e.code)
     })
     window.addEventListener('keyup', e => {

@@ -160,3 +160,34 @@ Todos os sistemas online e de integração social foram implementados atrás de 
 
 ### Próximo passo (Marco M8 — Acabamento)
 Entregar opções completas (volume de música/SFX, qualidade gráfica, velocidade de animação e modos de daltonismo), acessibilidade de teclado (navegação da câmera, atalhos e ARIA), enciclopédia do jogo gerada diretamente dos dados JSON ("Pindorama-pédia"), tela de carregamento e ErrorBoundary com fallback WebGL, revisão de textos em `strings.pt-BR.json`, documentação final (`docs/assets.md`, `docs/audio.md`, `README.md`) e verificação de todos os critérios de aceite finais (incluindo partida completa contra 5 IAs em cada modo sem erros no console e sem travar).
+
+---
+
+## Marco M8 — Acabamento (`m8`) — Concluído (Entrega Final v1.0)
+
+Todos os itens de acabamento, acessibilidade, documentação obrigatória e critérios de aceite finais foram concluídos e verificados:
+- **Opções persistidas (`src/storage/settings.ts`, `src/ui/OptionsModal.tsx`)**: controle independente de volume de música regional e SFX, botão de silenciar, qualidade gráfica (`baixa` / `media` / `alta` ajustando DPR e shadow map em tempo real), velocidade de animação (`0×` reduzida / `0,5×` / `1×` / `2×`), alternância de dicas de terreno e **5 modos visuais de acessibilidade/daltonismo** (`Padrão`, `Protanopia`, `Deuteranopia`, `Tritanopia` via filtros SVG `feColorMatrix` e `Alto Contraste`).
+- **Acessibilidade de teclado completa (`src/render/SceneManager.ts`, `src/ui/App.tsx`, `src/styles/main.css`)**: câmera (`WASD`/Setas pan, `Q`/`E` órbita, `+`/`-` zoom), fluxo de turno (`Enter`/`Espaço` encerrar turno, `Tab`/`N` próxima unidade livre, `C` capital), atalhos de painéis (`T` tecnologias, `D` diplomacia, `K` cultura, `H`/`F1` enciclopédia, `O` opções, `Esc` fechar/limpar), anéis de foco `:focus-visible` nítidos e papéis ARIA em diálogos e status.
+- **Enciclopédia do Jogo — Pindorama-pédia (`src/ui/EncyclopediaModal.tsx`)**: 100% gerada a partir das tabelas JSON (`GameData`), com busca em tempo real e 8 abas (27 Tribos, 12 Biomas com indicação da expansão desativada, 62 Unidades, 27 Heróis, 36 Tecnologias, 7 Maravilhas + 54 Construções, 8 Encantados com notas folclóricas + 20 Receitas Regionais e Guia de Atalhos de Teclado).
+- **Tela de carregamento e tratamento de erros (`index.html`, `src/main.ts`, `src/ui/ErrorBoundary.tsx`)**: overlay inicial temático de pergaminho removido suavemente ao montar a cena 3D, checagem amigável de WebGL 2 antes da inicialização e `ErrorBoundary` Preact preservando o autosave do IndexedDB.
+- **Documentação completa entregue**: [`README.md`](../README.md) (estrutura + guia passo a passo para adicionar tribo, unidade, tecnologia, encantado e cenário editando apenas JSON), [`docs/assets.md`](assets.md) (inventário completo dos 254 slots 3D com orçamentos de triângulos da seção 11 do GDD), [`docs/audio.md`](audio.md) (5 trilhas regionais, 9 SFX e roteiro completo das 81 falas regionais das 27 tribos), [`docs/balanceamento.md`](balanceamento.md) (500 partidas IA vs IA), [`docs/deploy.md`](deploy.md) (backend de borda Cloudflare Workers + Durable Objects) e [`docs/decisoes.md`](decisoes.md) (D01–D14).
+- **Critérios de aceite finais comprovados (`tests/core-m8.test.ts` + `scripts/smoke.mjs`)**: partida completa contra 5 IAs em **todos os 6 modos** (`padrao`, `epico`, `campanha`, `e_se`, `desafio_dia`, `link_async`) concluída sem erros e sem travar; salvamento/carregamento em IndexedDB bit-exato; replay determinístico reproduzindo exatamente o mesmo estado final; 0 erros no console em desktop e celular.
+
+| Métrica Final (M8 — v1.0) | Valor medido | Meta |
+| --- | --- | --- |
+| Testes unitários e de integração (`core-m0` a `core-m8`) | **47/47 passaram** (16,77 s) | 100% |
+| Partidas completas contra 5 IAs em todos os 6 modos | 6/6 modos concluídos sem erros | 100% |
+| Simulação de balanceamento (`docs/balanceamento.md`) | 500 partidas · 1,20%–9,20% · 0 alertas | 1%–12% |
+| Campanha histórica (10 capítulos + 10 `"E se?"`) | 10/10 objetivos principais provados no motor | 100% |
+| Typecheck cliente + testes (`tsc --noEmit`) | 0 erros | 0 erros |
+| Typecheck backend edge (`server/tsconfig.json`) | 0 erros | 0 erros |
+| Build de produção (`vite build`) | 434 ms, 0 erros | 0 erros |
+| Pacote gzip inicial (JS / Fontes / Transferência total) | **0,25 MB / 1,00 MB / 1,25 MB** | < 10 MB |
+| Primeira tela jogável (desktop) | **1.713 ms (1,71 s)** | < 5.000 ms |
+| FPS desktop (1366×768, Playwright) | **~154 fps** | ≥ 60 fps |
+| FPS mobile (390×844 touch, Playwright) | **~165 fps** | ≥ 30 fps |
+| Smoke E2E (título, HUD, IA, save/load, Enciclopédia, Opções/daltonismo, teclado) | OK, **0 erros no console** | 0 erros |
+| `docs/respostas.md` | Verificado — nenhuma pergunta pendente | Checar por marco |
+
+### Estado Final do Projeto
+Todos os 9 marcos (**M0 a M8**) concluídos, testados, tagueados (`m0` a `m8`) e publicados no link jogável sem pendências técnicas. Os itens explicitamente fora de escopo (monetização/loja, modo plateia de streaming e expansão ativa América do Sul) permanecem fora conforme a especificação, com os 5 biomas sul-americanos preservados como dados desativados em `src/data/biomes.json`.

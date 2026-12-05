@@ -39,6 +39,8 @@ import type { PlayerProfile, RoomStateSnapshot, SeasonLeaderboard } from '../ser
 import { deleteSaveSlot, listSaveSlots, loadGameSlot, saveGameSlot } from '../storage/saveDb'
 import type { SaveSlotMeta } from '../storage/saveDb'
 import { loadCampaignProgress, recordChapterCompletion, totalCampaignStars } from '../storage/campaignProgress'
+import { applyColorblindAttribute, loadSettings, saveSettings } from '../storage/settings'
+import type { GameSettings } from '../storage/settings'
 import { Minimap } from './Minimap'
 import { CultureModal } from './CultureModal'
 import { ReplayModal } from './ReplayModal'
@@ -46,6 +48,8 @@ import { CampaignModal } from './CampaignModal'
 import { BrazilWarMap } from './BrazilWarMap'
 import { OnlineModal } from './OnlineModal'
 import type { OnlineTab } from './OnlineModal'
+import { OptionsModal } from './OptionsModal'
+import { EncyclopediaModal } from './EncyclopediaModal'
 
 export interface AppProps {
   scene: SceneManager
@@ -133,7 +137,10 @@ export function App({ scene, onExposeDebug }: AppProps) {
   const [campaignProgress, setCampaignProgress] = useState(() => loadCampaignProgress())
   const [narratorBanner, setNarratorBanner] = useState<string | null>(null)
   const [saves, setSaves] = useState<SaveSlotMeta[]>([])
-  const [muted, setMuted] = useState(false)
+  const [settings, setSettings] = useState<GameSettings>(() => loadSettings())
+  const [showOptionsModal, setShowOptionsModal] = useState(false)
+  const [showEncyclopediaModal, setShowEncyclopediaModal] = useState(false)
+  const muted = settings.muted
 
   // Serviços Online (Marco M7: padrão local/mock; remoto se VITE_API_BASE_URL estiver definida)
   const services = useMemo(() => createOnlineServices(data), [data])
@@ -613,6 +620,120 @@ export function App({ scene, onExposeDebug }: AppProps) {
 
   const hasAutoSave = saves.some(s => s.id === AUTOSAVE_ID)
 
+  // Sincronizar configurações de áudio, qualidade, animações e daltonismo
+  const handleSettingsChange = (next: GameSettings) => {
+    setSettings(next)
+    saveSettings(next)
+    audio.setVolumes(next.musicVolume, next.sfxVolume, next.muted)
+    scene.setQuality(next.graphicsQuality)
+    scene.setAnimationSpeed(next.animationSpeed)
+    applyColorblindAttribute(next.colorblindMode)
+  }
+
+  useEffect(() => {
+    saveSettings(settings)
+    audio.setVolumes(settings.musicVolume, settings.sfxVolume, settings.muted)
+    scene.setQuality(settings.graphicsQuality)
+    scene.setAnimationSpeed(settings.animationSpeed)
+    applyColorblindAttribute(settings.colorblindMode)
+  }, [settings, audio, scene])
+
+  // Atalhos globais de teclado e acessibilidade (M8)
+  useEffect(() => {
+    const anyModalOpen = () =>
+      showOptionsModal ||
+      showEncyclopediaModal ||
+      showTechModal ||
+      showDiplomacyModal ||
+      showSaveModal ||
+      showCultureModal ||
+      showReplayModal ||
+      showCampaignModal ||
+      showOnlineModal ||
+      Boolean(openingScenario)
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null
+      const inField = target?.tagName === 'INPUT' || target?.tagName === 'TEXTAREA' || target?.tagName === 'SELECT'
+
+      if (e.key === 'Escape') {
+        if (anyModalOpen()) {
+          e.preventDefault()
+          setShowOptionsModal(false)
+          setShowEncyclopediaModal(false)
+          setShowTechModal(false)
+          setShowDiplomacyModal(false)
+          setShowSaveModal(false)
+          setShowCultureModal(false)
+          setShowReplayModal(false)
+          setShowCampaignModal(false)
+          setShowOnlineModal(false)
+          setOpeningScenario(null)
+        } else if (selectedUnitId || selectedCoord) {
+          setSelectedUnitId(null)
+          setSelectedCoord(null)
+        }
+        return
+      }
+
+      if (inField) return
+
+      if (e.key === 'F1' || (e.code === 'KeyH' && !anyModalOpen())) {
+        e.preventDefault()
+        setShowEncyclopediaModal(true)
+        return
+      }
+      if (e.code === 'KeyO' && !anyModalOpen()) {
+        e.preventDefault()
+        setShowOptionsModal(true)
+        return
+      }
+
+      if (screen !== 'hud' || !state || !humanPlayer || anyModalOpen()) return
+
+      if (e.code === 'KeyT') {
+        e.preventDefault()
+        setShowTechModal(true)
+      } else if (e.code === 'KeyD') {
+        e.preventDefault()
+        setShowDiplomacyModal(true)
+      } else if (e.code === 'KeyK') {
+        e.preventDefault()
+        setShowCultureModal(true)
+      } else if (e.code === 'KeyC') {
+        const cap = Object.values(state.cities).find(c => c.ownerId === humanPlayer.id && c.isCapital)
+          ?? Object.values(state.cities).find(c => c.ownerId === humanPlayer.id)
+        if (cap) {
+          e.preventDefault()
+          setSelectedCoord(cap.coord)
+          setSelectedUnitId(null)
+          scene.focusOnCoord(cap.coord)
+        }
+      } else if (e.code === 'KeyN' || (e.key === 'Tab' && !e.shiftKey && target?.tagName !== 'BUTTON')) {
+        const myUnits = Object.values(state.units).filter(u => u.ownerId === humanPlayer.id && u.movement > 0)
+        if (myUnits.length > 0) {
+          e.preventDefault()
+          const idx = myUnits.findIndex(u => u.id === selectedUnitId)
+          const next = myUnits[(idx + 1) % myUnits.length]!
+          setSelectedUnitId(next.id)
+          setSelectedCoord(next.coord)
+          scene.focusOnCoord(next.coord)
+        }
+      } else if (
+        (e.key === 'Enter' || e.key === ' ') &&
+        target?.tagName !== 'BUTTON' &&
+        target?.tagName !== 'A' &&
+        activePlayer?.isHuman &&
+        state.phase !== 'ended'
+      ) {
+        e.preventDefault()
+        dispatchCommand({ type: 'END_TURN', playerId: humanPlayer.id })
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  })
+
   if (screen === 'title') {
     return (
       <div class="title-overlay" data-screen="title" data-active="true">
@@ -664,6 +785,22 @@ export function App({ scene, onExposeDebug }: AppProps) {
                 Carregar Salvamento ({saves.length})
               </button>
             )}
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
+              <button
+                class="btn"
+                data-action="open-encyclopedia"
+                onClick={() => setShowEncyclopediaModal(true)}
+              >
+                Enciclopédia (H)
+              </button>
+              <button
+                class="btn"
+                data-action="open-options"
+                onClick={() => setShowOptionsModal(true)}
+              >
+                Opções (O)
+              </button>
+            </div>
           </div>
           {leaderboard && profile && (
             <div
@@ -708,9 +845,24 @@ export function App({ scene, onExposeDebug }: AppProps) {
             </div>
           )}
           <p style={{ marginTop: 14, fontSize: '0.78rem', color: '#6b533b' }}>
-            Marco M7 · Guerra dos Estados · Desafio do Dia · Partida por Link · 10 Capítulos · 27 Tribos · 8 Encantados
+            Versão 1.0 (Marco M8) · 27 Tribos · 10 Capítulos · Guerra dos Estados · Enciclopédia · Acessibilidade
           </p>
         </div>
+
+        {showOptionsModal && (
+          <OptionsModal
+            settings={settings}
+            onChange={handleSettingsChange}
+            onClose={() => setShowOptionsModal(false)}
+          />
+        )}
+
+        {showEncyclopediaModal && (
+          <EncyclopediaModal
+            data={data}
+            onClose={() => setShowEncyclopediaModal(false)}
+          />
+        )}
 
         {showOnlineModal && profile && leaderboard && (
           <OnlineModal
@@ -883,8 +1035,7 @@ export function App({ scene, onExposeDebug }: AppProps) {
 
   const toggleMute = () => {
     const nextMuted = !muted
-    setMuted(nextMuted)
-    audio.setVolumes(0.25, 0.5, nextMuted)
+    setSettings(prev => ({ ...prev, muted: nextMuted }))
     if (!nextMuted) audio.startRegionalMusic(humanTribe.region)
   }
 
@@ -981,6 +1132,24 @@ export function App({ scene, onExposeDebug }: AppProps) {
           <button class="btn" style={{ padding: '4px 9px', fontSize: '0.8rem' }} onClick={() => { void refreshSaves(); setShowSaveModal(true) }}>
             Salvar
           </button>
+          <button
+            class="btn"
+            data-action="hud-encyclopedia"
+            style={{ padding: '4px 8px', fontSize: '0.8rem' }}
+            onClick={() => setShowEncyclopediaModal(true)}
+            title="Abrir Pindorama-pédia (H)"
+          >
+            Encicl.
+          </button>
+          <button
+            class="btn"
+            data-action="hud-options"
+            style={{ padding: '4px 8px', fontSize: '0.8rem' }}
+            onClick={() => setShowOptionsModal(true)}
+            title="Opções e Acessibilidade (O)"
+          >
+            Opções
+          </button>
           <button class="btn" style={{ padding: '4px 8px', fontSize: '0.8rem' }} onClick={toggleMute} title="Alternar áudio">
             {muted ? 'Mudo' : 'Som'}
           </button>
@@ -1049,7 +1218,7 @@ export function App({ scene, onExposeDebug }: AppProps) {
         {toasts.map((msg, i) => (
           <div key={i} class="panel-paper toast-msg">{msg}</div>
         ))}
-        {hoveredTile && (
+        {settings.showTooltips && hoveredTile && (
           <div class="panel-paper toast-msg" style={{ fontSize: '0.76rem', color: '#4c2f19' }}>
             <strong>{data.biomes[hoveredTile.biome]?.name ?? hoveredTile.biome}</strong> ({hoveredTile.relief}
             {hoveredTile.seasonalState !== 'normal' ? ` · ${hoveredTile.seasonalState}` : ''})
@@ -1749,6 +1918,21 @@ export function App({ scene, onExposeDebug }: AppProps) {
 
       {showReplayModal && (
         <ReplayModal state={state} data={data} onClose={() => setShowReplayModal(false)} />
+      )}
+
+      {showOptionsModal && (
+        <OptionsModal
+          settings={settings}
+          onChange={handleSettingsChange}
+          onClose={() => setShowOptionsModal(false)}
+        />
+      )}
+
+      {showEncyclopediaModal && (
+        <EncyclopediaModal
+          data={data}
+          onClose={() => setShowEncyclopediaModal(false)}
+        />
       )}
 
       {/* Abertura em Cordel do Capítulo */}

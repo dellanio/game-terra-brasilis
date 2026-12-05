@@ -447,7 +447,7 @@ html, body {
     font-size: 0.78rem;
   }
   .toast-stack {
-    top: 176px;
+    top: 218px;
     right: 8px;
     left: 8px;
     max-width: none;
@@ -457,7 +457,7 @@ html, body {
     width: fit-content;
   }
   .subtitle-bar {
-    bottom: 132px;
+    bottom: 168px;
     font-size: 0.78rem;
   }
   .yield-bar {
@@ -480,4 +480,66 @@ html, body {
     width: 130px;
     height: 98px;
   }
+}
+
+/* Tela de carregamento inicial */
+.boot-loader {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  display: grid;
+  place-items: center;
+  background: radial-gradient(circle at 50% 42%, #f4ead2 0%, #dfc99a 100%);
+  transition: opacity 0.28s ease;
+}
+.boot-loader-hidden {
+  opacity: 0;
+  pointer-events: none;
+}
+.boot-loader-card {
+  padding: 24px 30px;
+  border: 2.5px solid var(--wood);
+  border-radius: 10px;
+  background: rgba(255, 249, 236, 0.96);
+  box-shadow: 0 12px 28px rgba(42, 24, 10, 0.26);
+  text-align: center;
+}
+.boot-loader-title {
+  font-size: 1.9rem;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  color: var(--ink);
+}
+.boot-loader-sub {
+  margin-top: 6px;
+  font-size: 0.86rem;
+  color: #5a432d;
+}
+
+/* Acessibilidade por teclado: foco sempre nítido */
+:focus-visible {
+  outline: 3px solid #1565c0;
+  outline-offset: 2px;
+}
+
+/* Modos de Daltonismo e Alto Contraste */
+:root[data-colorblind='protanopia'] body {
+  filter: url(#cb-protanopia);
+}
+:root[data-colorblind='deuteranopia'] body {
+  filter: url(#cb-deuteranopia);
+}
+:root[data-colorblind='tritanopia'] body {
+  filter: url(#cb-tritanopia);
+}
+:root[data-colorblind='alto_contraste'] {
+  --paper: #ffffff;
+  --paper-deep: #f0ece1;
+  --ink: #0f0a05;
+  --wood: #0f0a05;
+}
+:root[data-colorblind='alto_contraste'] .panel-paper,
+:root[data-colorblind='alto_contraste'] .btn {
+  border-width: 2.5px;
+  box-shadow: 0 4px 0 rgba(0, 0, 0, 0.55);
 }
