@@ -2,6 +2,7 @@ import { useState } from 'preact/hooks'
 import type { GameData } from '../core'
 import { DialogModal } from './DialogModal'
 import { StateFlag } from './StateFlag'
+import { handleTabListKeyDown } from './a11y'
 
 export type EncyclopediaTab =
   | 'tribos'
@@ -37,6 +38,17 @@ const KEYBOARD_SHORTCUTS: ReadonlyArray<{ keys: string; desc: string }> = [
   { keys: 'Esc', desc: 'Fechar janela aberta ou limpar seleção atual' },
 ]
 
+const ENCYCLOPEDIA_TABS: readonly EncyclopediaTab[] = [
+  'tribos',
+  'biomas',
+  'unidades',
+  'herois',
+  'techs',
+  'maravilhas',
+  'cultura',
+  'atalhos',
+]
+
 export function EncyclopediaModal({ data, initialTab = 'tribos', onClose }: EncyclopediaModalProps) {
   const [tab, setTab] = useState<EncyclopediaTab>(initialTab)
   const [query, setQuery] = useState('')
@@ -69,27 +81,40 @@ export function EncyclopediaModal({ data, initialTab = 'tribos', onClose }: Ency
         </div>
 
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
-          {(
-            [
-              ['tribos', `Tribos (${data.tribeList.length})`],
-              ['biomas', `Biomas (${data.biomeList.length})`],
-              ['unidades', `Unidades (${data.unitList.length})`],
-              ['herois', `Heróis (${data.heroList.length})`],
-              ['techs', `Techs (${data.techList.length})`],
-              ['maravilhas', `Maravilhas & Obras`],
-              ['cultura', `Encantados & Cozinha`],
-              ['atalhos', `Teclado`],
-            ] as Array<[EncyclopediaTab, string]>
-          ).map(([id, label]) => (
-            <button
-              key={id}
-              class={`btn ${tab === id ? 'btn-primary' : ''}`}
-              style={{ fontSize: '0.875rem', padding: '5px 9px' }}
-              onClick={() => setTab(id)}
-            >
-              {label}
-            </button>
-          ))}
+          <div
+            class="folio-switch-bar is-modal-tabs"
+            role="tablist"
+            aria-label="Seções da Enciclopédia"
+            style={{ flex: '1 1 100%', marginBottom: 4 }}
+            onKeyDown={e => handleTabListKeyDown(e, ENCYCLOPEDIA_TABS, tab, setTab)}
+          >
+            {(
+              [
+                ['tribos', `Tribos (${data.tribeList.length})`],
+                ['biomas', `Biomas (${data.biomeList.length})`],
+                ['unidades', `Unidades (${data.unitList.length})`],
+                ['herois', `Heróis (${data.heroList.length})`],
+                ['techs', `Techs (${data.techList.length})`],
+                ['maravilhas', `Maravilhas & Obras`],
+                ['cultura', `Encantados & Cozinha`],
+                ['atalhos', `Teclado`],
+              ] as Array<[EncyclopediaTab, string]>
+            ).map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                id={`tab-enc-${id}`}
+                role="tab"
+                aria-selected={tab === id}
+                aria-controls={`panel-enc-${id}`}
+                tabIndex={tab === id ? 0 : -1}
+                class={`folio-tab-btn ${tab === id ? 'is-active' : ''}`}
+                onClick={() => setTab(id)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
           {tab !== 'atalhos' && (
             <input
               class="input"
@@ -102,7 +127,12 @@ export function EncyclopediaModal({ data, initialTab = 'tribos', onClose }: Ency
           )}
         </div>
 
-        <div style={{ overflowY: 'auto', flex: 1, paddingRight: 4, display: 'grid', gap: 8 }}>
+        <div
+          role="tabpanel"
+          id={`panel-enc-${tab}`}
+          aria-labelledby={`tab-enc-${tab}`}
+          style={{ overflowY: 'auto', flex: 1, paddingRight: 4, display: 'grid', gap: 8 }}
+        >
           {/* TRIBOS */}
           {tab === 'tribos' &&
             data.tribeList

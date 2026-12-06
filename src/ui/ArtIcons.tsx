@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'preact/hooks'
-import type { RegionId, UnitDef } from '../core'
+import type { RegionId, UnitClass, UnitDef } from '../core'
 
 /* =========================================================================
    NÚMERO ANIMADO (contagem suave em 200 ms, easing cúbico sem elástico)
@@ -428,6 +428,279 @@ export function FestivalArtBanner({ region, festivalId }: { region?: RegionId; f
       {/* Estrelinhas decorativas */}
       <circle cx="15" cy="52" r="1.6" fill="#C99532" />
       <circle cx="59" cy="52" r="1.6" fill="#C99532" />
+    </svg>
+  )
+}
+
+/* =========================================================================
+   ÍCONES DE COMANDO, CLASSE DE UNIDADE E INTERFACE (Seção 4 · Spec UI AAA)
+   Grade 24×24, traço 1.75, pontas e junções arredondadas, currentColor
+   ========================================================================= */
+export interface StrokeIconProps {
+  size?: number
+  className?: string
+}
+
+function strokeSvgProps(size: number, className: string) {
+  return {
+    width: size,
+    height: size,
+    viewBox: '0 0 24 24',
+    fill: 'none',
+    stroke: 'currentColor',
+    'stroke-width': '1.75',
+    'stroke-linecap': 'round' as const,
+    'stroke-linejoin': 'round' as const,
+    'aria-hidden': 'true' as const,
+    class: className ? `tb-stroke-icon ${className}` : 'tb-stroke-icon',
+  }
+}
+
+/* ---- Comandos de unidade ---- */
+
+export function MoveCmdIcon({ size = 20, className = '' }: StrokeIconProps) {
+  return (
+    <svg {...strokeSvgProps(size, className)}>
+      <path d="M5 19c2-6 6-9 13-11" />
+      <path d="M14 5l4 3-3 4" />
+      <circle cx="5" cy="19" r="1.5" />
+    </svg>
+  )
+}
+
+export function AttackCmdIcon({ size = 20, className = '' }: StrokeIconProps) {
+  return (
+    <svg {...strokeSvgProps(size, className)}>
+      <path d="M5 19L17 7M14 4h6v6" />
+      <path d="M8 13l3 3M4 17l3 3" />
+    </svg>
+  )
+}
+
+export function FortifyCmdIcon({ size = 20, className = '' }: StrokeIconProps) {
+  return (
+    <svg {...strokeSvgProps(size, className)}>
+      <path d="M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6z" />
+      <path d="M9 12l2 2 4-4" />
+    </svg>
+  )
+}
+
+export function SkipCmdIcon({ size = 20, className = '' }: StrokeIconProps) {
+  return (
+    <svg {...strokeSvgProps(size, className)}>
+      <path d="M6 6l7 6-7 6zM16 6v12" />
+    </svg>
+  )
+}
+
+export function FoundCityCmdIcon({ size = 20, className = '' }: StrokeIconProps) {
+  return (
+    <svg {...strokeSvgProps(size, className)}>
+      <path d="M4 20h16M6 20V10l6-5 6 5v10" />
+      <path d="M10 20v-5h4v5" />
+    </svg>
+  )
+}
+
+export function BuildImprovementCmdIcon({ size = 20, className = '' }: StrokeIconProps) {
+  return (
+    <svg {...strokeSvgProps(size, className)}>
+      <path d="M4 20l7-7M14 4l6 6-3 3-6-6z" />
+    </svg>
+  )
+}
+
+export function RoadCmdIcon({ size = 20, className = '' }: StrokeIconProps) {
+  return (
+    <svg {...strokeSvgProps(size, className)}>
+      <path d="M8 3L5 21M16 3l3 18M12 5v2M12 11v2M12 17v2" />
+    </svg>
+  )
+}
+
+export function DeforestCmdIcon({ size = 20, className = '' }: StrokeIconProps) {
+  return (
+    <svg {...strokeSvgProps(size, className)}>
+      <path d="M5 19l9-9" />
+      <path d="M12 6l6 6c1.5-2.2 1.2-5.2-1-7-2.2-1.8-5.2-1.5-5 1z" />
+      <path d="M15 19h5M17.5 15v4" />
+    </svg>
+  )
+}
+
+export function PromoteCmdIcon({ size = 20, className = '' }: StrokeIconProps) {
+  return (
+    <svg {...strokeSvgProps(size, className)}>
+      <path d="M6 14l6-6 6 6M6 19l6-6 6 6" />
+    </svg>
+  )
+}
+
+export function UpgradeCmdIcon({ size = 20, className = '' }: StrokeIconProps) {
+  return (
+    <svg {...strokeSvgProps(size, className)}>
+      <path d="M12 19V5" />
+      <path d="M7 10l5-5 5 5" />
+      <path d="M6 19h12" />
+    </svg>
+  )
+}
+
+export function HeroAbilityCmdIcon({ size = 20, className = '' }: StrokeIconProps) {
+  return (
+    <svg {...strokeSvgProps(size, className)}>
+      <path d="M12 3l2.4 5.6L20 11l-5.6 2.4L12 19l-2.4-5.6L4 11l5.6-2.4z" />
+      <circle cx="12" cy="11" r="1.4" fill="currentColor" stroke="none" />
+    </svg>
+  )
+}
+
+export function TradeRouteCmdIcon({ size = 20, className = '' }: StrokeIconProps) {
+  return (
+    <svg {...strokeSvgProps(size, className)}>
+      <path d="M4 9h14l-3.5-3.5" />
+      <path d="M20 15H6l3.5 3.5" />
+    </svg>
+  )
+}
+
+export function InteractCmdIcon({ size = 20, className = '' }: StrokeIconProps) {
+  return (
+    <svg {...strokeSvgProps(size, className)}>
+      <path d="M4 12l4-4 3 3 5-5 4 4" />
+      <path d="M6 14l3 3 3-2 3 2 3-3" />
+    </svg>
+  )
+}
+
+/* ---- Comandos de cidade ---- */
+
+export function BuyGoldCmdIcon({ size = 20, className = '' }: StrokeIconProps) {
+  return (
+    <svg {...strokeSvgProps(size, className)}>
+      <circle cx="12" cy="12" r="8" />
+      <path d="M12 7v10M9 9.5h4.5a2 2 0 0 1 0 4H10a2 2 0 0 0 0 4h5" />
+    </svg>
+  )
+}
+
+export function FestivalCmdIcon({ size = 20, className = '' }: StrokeIconProps) {
+  return (
+    <svg {...strokeSvgProps(size, className)}>
+      <path d="M3 5l18 2M5 5.3l1.5 5 3-4.4M10.5 6l1.5 5 3-4.6M16 6.6l1.5 5 2.5-4.7" />
+      <path d="M12 14v7" />
+    </svg>
+  )
+}
+
+/* ---- 6 classes de unidade (retrato e lista) ---- */
+
+export function UnitClassIcon({
+  unitClass,
+  size = 24,
+  className = '',
+}: StrokeIconProps & { unitClass: UnitClass }) {
+  if (unitClass === 'distancia') {
+    return (
+      <svg {...strokeSvgProps(size, className)}>
+        <path d="M6 3c8 3 8 15 0 18M6 3v18M4 12h16M17 9l3 3-3 3" />
+      </svg>
+    )
+  }
+  if (unitClass === 'cavalaria') {
+    return (
+      <svg {...strokeSvgProps(size, className)}>
+        <path d="M5 19l2-6 5-2 3-5 3 1-1 4 2 3-2 1-2-2-3 3v3M9 19v-4" />
+      </svg>
+    )
+  }
+  if (unitClass === 'cerco') {
+    return (
+      <svg {...strokeSvgProps(size, className)}>
+        <circle cx="7" cy="17" r="3" />
+        <circle cx="17" cy="17" r="3" />
+        <path d="M7 17l11-9M15 5l4 2" />
+      </svg>
+    )
+  }
+  if (unitClass === 'naval') {
+    return (
+      <svg {...strokeSvgProps(size, className)}>
+        <path d="M3 16h18l-3 4H6zM12 3v13M12 4l6 9h-6" />
+      </svg>
+    )
+  }
+  if (unitClass === 'apoio') {
+    return (
+      <svg {...strokeSvgProps(size, className)}>
+        <path d="M12 4v16M4 12h16" />
+        <circle cx="12" cy="12" r="8" />
+      </svg>
+    )
+  }
+  if (unitClass === 'heroi') {
+    return <HeroAbilityCmdIcon size={size} className={className} />
+  }
+  // infantaria
+  return (
+    <svg {...strokeSvgProps(size, className)}>
+      <path d="M12 3v14M9 6h6M8 21l4-4 4 4" />
+    </svg>
+  )
+}
+
+/* ---- Interface ---- */
+
+export function CloseUiIcon({ size = 20, className = '' }: StrokeIconProps) {
+  return (
+    <svg {...strokeSvgProps(size, className)}>
+      <path d="M6 6l12 12M18 6L6 18" />
+    </svg>
+  )
+}
+
+export function ChevronUiIcon({ size = 20, className = '' }: StrokeIconProps) {
+  return (
+    <svg {...strokeSvgProps(size, className)}>
+      <path d="M6 9l6 6 6-6" />
+    </svg>
+  )
+}
+
+export function NextUnitUiIcon({ size = 20, className = '' }: StrokeIconProps) {
+  return (
+    <svg {...strokeSvgProps(size, className)}>
+      <circle cx="9" cy="12" r="4" />
+      <path d="M15 8l4 4-4 4" />
+    </svg>
+  )
+}
+
+export function AlertUiIcon({ size = 20, className = '' }: StrokeIconProps) {
+  return (
+    <svg {...strokeSvgProps(size, className)}>
+      <path d="M12 4l9 16H3z" />
+      <path d="M12 10v4M12 17v.5" />
+    </svg>
+  )
+}
+
+export function LockUiIcon({ size = 20, className = '' }: StrokeIconProps) {
+  return (
+    <svg {...strokeSvgProps(size, className)}>
+      <rect x="5" y="11" width="14" height="9" rx="2" />
+      <path d="M8 11V7a4 4 0 0 1 8 0v4" />
+    </svg>
+  )
+}
+
+export function MoreUiIcon({ size = 20, className = '' }: StrokeIconProps) {
+  return (
+    <svg {...strokeSvgProps(size, className)}>
+      <circle cx="6" cy="12" r="1.4" fill="currentColor" stroke="none" />
+      <circle cx="12" cy="12" r="1.4" fill="currentColor" stroke="none" />
+      <circle cx="18" cy="12" r="1.4" fill="currentColor" stroke="none" />
     </svg>
   )
 }

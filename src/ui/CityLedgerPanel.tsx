@@ -9,7 +9,7 @@ import {
   getProductionName,
   t,
 } from '../core'
-import { AzulejoCorner, FestivalArtBanner, ProductionItemIcon } from './ArtIcons'
+import { AzulejoCorner, BuyGoldCmdIcon, FestivalArtBanner, FestivalCmdIcon, ProductionItemIcon } from './ArtIcons'
 import { StateFlag } from './StateFlag'
 
 export interface CityLedgerPanelProps {
@@ -79,8 +79,8 @@ export function CityLedgerPanel({
 
   return (
     <div class="city-folio">
-      <AzulejoCorner position="tl" size={20} />
-      <AzulejoCorner position="tr" size={20} />
+      <AzulejoCorner position="tl" size={22} />
+      <AzulejoCorner position="tr" size={22} />
 
       {/* Cabeçalho com brasão/bandeira do estado, nome da cidade e população */}
       <header class="city-folio-header">
@@ -129,8 +129,15 @@ export function CityLedgerPanel({
               {city.foodStored}/{city.foodNeeded} · <strong>+{cityYields.food}/t</strong> · {foodTurns === 1 ? 'cresce no próx. turno' : `${foodTurns} turnos`}
             </span>
           </div>
-          <div class="meter-track meter-food">
-            <div class="meter-fill" style={{ width: `${Math.max(4, foodPct)}%` }} />
+          <div
+            class="meter-track meter-food"
+            role="progressbar"
+            aria-label={`Crescimento de ${city.name}`}
+            aria-valuenow={city.foodStored}
+            aria-valuemin={0}
+            aria-valuemax={city.foodNeeded}
+          >
+            <div class="meter-fill" style={{ width: `${foodPct}%` }} />
           </div>
         </div>
 
@@ -168,7 +175,7 @@ export function CityLedgerPanel({
               aria-valuemin={0}
               aria-valuemax={cur?.totalCost ?? 100}
             >
-              <div class="meter-fill" style={{ width: `${cur ? Math.max(4, curPct) : 0}%` }} />
+              <div class="meter-fill" style={{ width: `${cur ? curPct : 0}%` }} />
             </div>
             {cur && (
               <button
@@ -178,7 +185,8 @@ export function CityLedgerPanel({
                 data-hint={`Acelerar com Ouro (${buyGoldCost} ouro)|Conclui imediatamente "${curName}" usando o tesouro do Estado (saldo atual: ${player.gold} ouro).`}
                 onClick={() => onCommand({ type: 'BUY_PRODUCTION', playerId: player.id, cityId: city.id })}
               >
-                Comprar · {buyGoldCost} ouro
+                <BuyGoldCmdIcon size={18} />
+                <span>Comprar {buyGoldCost} ouro</span>
               </button>
             )}
           </div>
@@ -192,8 +200,15 @@ export function CityLedgerPanel({
               {city.stability >= 0 ? `+${city.stability}` : city.stability} · Ouro <strong>+{cityYields.gold}/t</strong> · Ciência <strong>+{cityYields.science}/t</strong>
             </span>
           </div>
-          <div class={`meter-track meter-stability tone-${stab.tone}`}>
-            <div class="meter-fill" style={{ width: `${Math.max(8, stab.pct)}%` }} />
+          <div
+            class={`meter-track meter-stability tone-${stab.tone}`}
+            role="meter"
+            aria-label={`Estabilidade de ${city.name}: ${stab.label}`}
+            aria-valuenow={city.stability}
+            aria-valuemin={-5}
+            aria-valuemax={12}
+          >
+            <div class="meter-fill" style={{ width: `${stab.pct}%` }} />
           </div>
         </div>
       </section>
@@ -269,11 +284,14 @@ export function CityLedgerPanel({
               data-hint={`Festa Regional: ${fest.name}|${fest.description} (${fest.duration} turnos · +${fest.goldBonus} Ouro/t · +${fest.stabilityBonus} Estabilidade)`}
               onClick={() => onCommand({ type: 'START_FESTIVAL', playerId: player.id, cityId: city.id })}
             >
-              {city.festivalTurnsRemaining > 0
-                ? 'Em festa'
-                : canInvokeFest
-                  ? 'Celebrar'
-                  : `Usada Era ${player.era}`}
+              <FestivalCmdIcon size={18} />
+              <span>
+                {city.festivalTurnsRemaining > 0
+                  ? 'Em festa'
+                  : canInvokeFest
+                    ? 'Celebrar'
+                    : `Usada Era ${player.era}`}
+              </span>
             </button>
           </div>
         </section>
@@ -309,8 +327,15 @@ export function CityLedgerPanel({
                       {u.strength > 0 ? ` · Força ${u.strength}` : ''}
                     </div>
                     {isActive && (
-                      <div class="prod-mini-track">
-                        <div class="prod-mini-fill" style={{ width: `${Math.max(5, curPct)}%` }} />
+                      <div
+                        class="prod-mini-track"
+                        role="progressbar"
+                        aria-label={`Andamento de ${u.name}`}
+                        aria-valuenow={curPct}
+                        aria-valuemin={0}
+                        aria-valuemax={100}
+                      >
+                        <div class="prod-mini-fill" style={{ width: `${curPct}%` }} />
                       </div>
                     )}
                   </div>
@@ -360,8 +385,15 @@ export function CityLedgerPanel({
                       {formatYieldsSummary(b.yields) ? ` · ${formatYieldsSummary(b.yields)}` : ''}
                     </div>
                     {isActive && (
-                      <div class="prod-mini-track">
-                        <div class="prod-mini-fill" style={{ width: `${Math.max(5, curPct)}%` }} />
+                      <div
+                        class="prod-mini-track"
+                        role="progressbar"
+                        aria-label={`Andamento de ${b.name}`}
+                        aria-valuenow={curPct}
+                        aria-valuemin={0}
+                        aria-valuemax={100}
+                      >
+                        <div class="prod-mini-fill" style={{ width: `${curPct}%` }} />
                       </div>
                     )}
                   </div>
@@ -422,8 +454,15 @@ export function CityLedgerPanel({
                       {adjStr ? ` · Adj. ${adjStr}` : ''}
                     </div>
                     {isActive && (
-                      <div class="prod-mini-track">
-                        <div class="prod-mini-fill" style={{ width: `${Math.max(5, curPct)}%` }} />
+                      <div
+                        class="prod-mini-track"
+                        role="progressbar"
+                        aria-label={`Andamento de ${d.name}`}
+                        aria-valuenow={curPct}
+                        aria-valuemin={0}
+                        aria-valuemax={100}
+                      >
+                        <div class="prod-mini-fill" style={{ width: `${curPct}%` }} />
                       </div>
                     )}
                   </div>
@@ -470,8 +509,15 @@ export function CityLedgerPanel({
                       {itemCost} Prod · {isActive ? `${curTurnsLeft}t rest.` : `${estTurns}t`} · {w.globalEffect}
                     </div>
                     {isActive && (
-                      <div class="prod-mini-track">
-                        <div class="prod-mini-fill" style={{ width: `${Math.max(5, curPct)}%` }} />
+                      <div
+                        class="prod-mini-track"
+                        role="progressbar"
+                        aria-label={`Andamento de ${w.name}`}
+                        aria-valuenow={curPct}
+                        aria-valuemin={0}
+                        aria-valuemax={100}
+                      >
+                        <div class="prod-mini-fill" style={{ width: `${curPct}%` }} />
                       </div>
                     )}
                   </div>

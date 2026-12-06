@@ -28,7 +28,8 @@ import {
   SELECTABLE_MAPS,
   t,
 } from '../core'
-import type { AxialCoord, Command, DifficultyLevel, GameData, GameState, ImprovementType, UnitState } from '../core'
+import type { AxialCoord, Command, DifficultyLevel, GameData, GameState, ImprovementType, UnitClass, UnitState } from '../core'
+import type { ComponentChildren } from 'preact'
 import type { ScenarioDef } from '../core'
 import type { SceneManager } from '../render/SceneManager'
 import { createOnlineServices } from '../services'
@@ -58,20 +59,34 @@ import type { ChronicleNotice } from './TurnChronicle'
 import {
   AnimatedNumber,
   AzulejoCorner,
+  AttackCmdIcon,
+  BuildImprovementCmdIcon,
   CodexIcon,
   CompassRoseSvg,
   CultureArtIcon,
   CultureNavIcon,
+  DeforestCmdIcon,
   DiplomacyIcon,
   FoodArtIcon,
+  FortifyCmdIcon,
+  FoundCityCmdIcon,
   GoldArtIcon,
+  HeroAbilityCmdIcon,
+  InteractCmdIcon,
+  MoreUiIcon,
   ProdArtIcon,
+  PromoteCmdIcon,
+  RoadCmdIcon,
   SaveIcon,
   ScienceArtIcon,
   SettingsIcon,
   SoundIcon,
+  TradeRouteCmdIcon,
+  UnitClassIcon,
+  UpgradeCmdIcon,
 } from './ArtIcons'
 import type { ChronicleKind } from './ArtIcons'
+import { getHpTone, handleTabListKeyDown, handleToolbarKeyDown } from './a11y'
 
 export interface AppProps {
   scene: SceneManager
@@ -102,8 +117,64 @@ const WORKER_IMPROVEMENTS: ReadonlyArray<{ id: ImprovementType; label: string; h
   { id: 'salina', label: 'Salina', hint: 'Salina|Extração costeira (+2 Ouro em hexágonos de sal ou litoral). Consome 1 carga.' },
   { id: 'mina', label: 'Mina', hint: 'Mina|Mineração (+2 Produção em colinas e jazidas de ferro/estanho). Consome 1 carga.', tech: 'mineracao' },
   { id: 'garimpo', label: 'Garimpo', hint: 'Garimpo|Extração preciosa (+3 Ouro em colinas/rios com ouro ou diamantes). Consome 1 carga.', tech: 'mineracao' },
-  { id: 'forte_isolado', label: 'Forte Isolado', hint: 'Forte Isolado|Fortificação de campo (+35% Defesa para qualquer unidade aliada neste hexágono). Consome 1 carga.', tech: 'fortificacao_pedra' },
+  { id: 'forte_isolado', label: 'Forte', hint: 'Forte Isolado|Fortificação de campo (+35% Defesa para qualquer unidade aliada neste hexágono). Consome 1 carga.', tech: 'fortificacao_pedra' },
 ]
+
+const FOLIO_TABS = ['city', 'unit'] as const
+
+const UNIT_CLASS_LABELS: Record<UnitClass, string> = {
+  infantaria: 'Infantaria',
+  distancia: 'Distância',
+  cavalaria: 'Cavalaria',
+  cerco: 'Cerco',
+  naval: 'Naval',
+  apoio: 'Apoio',
+  heroi: 'Herói',
+}
+
+function computeUnitDefenseBonusPct(state: GameState, unit: UnitState, data: GameData): number {
+  const tile = state.tiles[coordKey(unit.coord)]
+  let mult = 0
+  if (tile) {
+    const biome = data.biomes[tile.biome]
+    if (biome && (!tile.deforested || tile.relief === 'serra')) {
+      mult += biome.defenseBonus
+    }
+    if (tile.relief === 'colina' || tile.relief === 'serra') {
+      mult += 0.25
+    }
+    if (tile.fortLevel > 0) {
+      mult += tile.fortLevel * 0.2
+    }
+    const city = getCityAt(state, unit.coord)
+    if (city && city.ownerId === unit.ownerId) {
+      mult += 0.15 + city.fortificationLevel * 0.1
+    }
+  }
+  if (unit.fortified) {
+    mult += 0.2
+  }
+  if (
+    unit.promotions.includes('disciplina') ||
+    unit.promotions.includes('cobertura') ||
+    unit.promotions.includes('casco_reforcado')
+  ) {
+    mult += 0.15
+  }
+  return Math.round(mult * 100)
+}
+
+interface UnitCommandItem {
+  id: string
+  label: string
+  hint: string
+  variant: 'default' | 'gold' | 'primary' | 'danger'
+  icon: ComponentChildren
+  disabled?: boolean
+  disabledReason?: string
+  shortcut?: string // Somente atalhos existentes; propostos (M, F, X, A, P, R, B, I) ficam comentados
+  onClick: () => void
+}
 
 function formatYieldsSummary(y: { food: number; production: number; gold: number; science: number }): string {
   const parts: string[] = []
@@ -132,6 +203,7 @@ export function App({ scene, onExposeDebug }: AppProps) {
   const [selectedCoord, setSelectedCoord] = useState<AxialCoord | null>(null)
   const [selectedUnitId, setSelectedUnitId] = useState<string | null>(null)
   const [folioTab, setFolioTab] = useState<'city' | 'unit'>('city')
+  const [showMoreCommands, setShowMoreCommands] = useState(false)
   const [hoveredCoord, setHoveredCoord] = useState<AxialCoord | null>(null)
   const [chronicleNotices, setChronicleNotices] = useState<ChronicleNotice[]>([])
   const noticeSeq = useRef(0)
@@ -201,6 +273,10 @@ export function App({ scene, onExposeDebug }: AppProps) {
     noticeSeq.current += 1
     setChronicleNotices([{ id: `nt_${noticeSeq.current}`, turn: turnNum, kind, text: msg }])
   }
+
+  useEffect(() => {
+    setShowMoreCommands(false)
+  }, [selectedUnitId])
 
   const refreshSaves = async () => {
     try {
@@ -889,15 +965,29 @@ export function App({ scene, onExposeDebug }: AppProps) {
         return {
           targetName: `${gName} (Guarnição em ${enemyCity.name})`,
           isGarrisonGuard: true,
+          targetHp: garrison.hp,
+          targetMaxHp: garrison.maxHp,
           preview: previewUnitCombat(state, selectedUnit, garrison, data),
         }
       }
-      return { targetName: enemyCity.name, isGarrisonGuard: false, preview: previewCityAttack(state, selectedUnit, enemyCity, data) }
+      return {
+        targetName: enemyCity.name,
+        isGarrisonGuard: false,
+        targetHp: enemyCity.hp,
+        targetMaxHp: enemyCity.maxHp,
+        preview: previewCityAttack(state, selectedUnit, enemyCity, data),
+      }
     }
     const enemy = Object.values(state.units).find(u => u.ownerId !== humanPlayer.id && coordKey(u.coord) === k)
     if (enemy && (humanPlayer.fog[k] ?? 0) === 2) {
       const targetName = enemy.isHero ? (data.heroes[enemy.heroId ?? '']?.name ?? 'Herói') : (data.units[enemy.defId]?.name ?? enemy.defId)
-      return { targetName, isGarrisonGuard: false, preview: previewUnitCombat(state, selectedUnit, enemy, data) }
+      return {
+        targetName,
+        isGarrisonGuard: false,
+        targetHp: enemy.hp,
+        targetMaxHp: enemy.maxHp,
+        preview: previewUnitCombat(state, selectedUnit, enemy, data),
+      }
     }
     return null
   }, [state, selectedUnit, hoveredCoord, humanPlayer, data])
@@ -1625,6 +1715,22 @@ export function App({ scene, onExposeDebug }: AppProps) {
   const hasBothCityAndUnit = Boolean(selectedUnit && selectedCity && selectedCity.ownerId === humanPlayer.id)
   const showUnitSection = Boolean(selectedUnit && (!hasBothCityAndUnit || folioTab === 'unit'))
   const showCitySection = Boolean(selectedCity && selectedCity.ownerId === humanPlayer.id && (!hasBothCityAndUnit || folioTab === 'city'))
+  const selectedUnitName = selectedUnit
+    ? selectedUnit.isHero
+      ? (data.heroes[selectedUnit.heroId ?? '']?.name ?? 'Herói')
+      : (data.units[selectedUnit.defId]?.name ?? selectedUnit.defId)
+    : ''
+  const contextPanelAriaLabel = showUnitSection && selectedUnit
+    ? `Unidade selecionada: ${selectedUnitName}`
+    : showCitySection && selectedCity
+      ? `Cidade selecionada: ${selectedCity.name}`
+      : selectedFreePeople
+        ? `Povo Livre selecionado: ${selectedFreePeople.name}`
+        : selectedEnchanted
+          ? `Encantado selecionado: ${data.enchanted[selectedEnchanted.defId]?.name ?? selectedEnchanted.defId}`
+          : selectedTile
+            ? `Terreno selecionado: ${data.biomes[selectedTile.biome]?.name ?? selectedTile.biome}`
+            : 'Painel de contexto'
 
   return (
     <div data-screen="hud" data-active="true">
@@ -1968,236 +2074,561 @@ export function App({ scene, onExposeDebug }: AppProps) {
       {/* Painel Contextual Inferior + Minimapa & Selo Encerrar Turno */}
       <div class="hud-bottom">
         {(selectedUnit || selectedCity || selectedFreePeople || selectedEnchanted || selectedTile) ? (
-          <div class={`panel-paper context-panel ${isCompactTile ? 'is-compact-tile' : ''}`}>
+          <section
+            class={`panel-paper context-panel ${isCompactTile ? 'is-compact-tile' : ''}`}
+            role="region"
+            aria-label={contextPanelAriaLabel}
+          >
             {hasBothCityAndUnit && selectedCity && selectedUnit && (
-              <div class="folio-switch-bar" role="tablist">
+              <div
+                class="folio-switch-bar"
+                role="tablist"
+                aria-label="Alternar entre Cidade e Unidade"
+                onKeyDown={e => handleTabListKeyDown(e, FOLIO_TABS, folioTab, next => {
+                  audio.playSfx(next === 'city' ? 'page' : 'click')
+                  setFolioTab(next)
+                })}
+              >
                 <button
                   type="button"
+                  id="tab-folio-city"
                   role="tab"
                   aria-selected={folioTab === 'city'}
+                  aria-controls="panel-folio-city"
+                  tabIndex={folioTab === 'city' ? 0 : -1}
                   class={`folio-tab-btn ${folioTab === 'city' ? 'is-active' : ''}`}
                   onClick={() => { audio.playSfx('page'); setFolioTab('city') }}
                 >
-                  Cidade: {selectedCity.name}
+                  <span class="folio-tab-label">Cidade: {selectedCity.name}</span>
                 </button>
                 <button
                   type="button"
+                  id="tab-folio-unit"
                   role="tab"
                   aria-selected={folioTab === 'unit'}
+                  aria-controls="panel-folio-unit"
+                  tabIndex={folioTab === 'unit' ? 0 : -1}
                   class={`folio-tab-btn ${folioTab === 'unit' ? 'is-active' : ''}`}
                   onClick={() => { audio.playSfx('click'); setFolioTab('unit') }}
                 >
-                  Unidade: {selectedUnit.isHero ? (data.heroes[selectedUnit.heroId ?? '']?.name ?? 'Herói') : (data.units[selectedUnit.defId]?.name ?? selectedUnit.defId)}
+                  <span class="folio-tab-label">Unidade: {selectedUnitName}</span>
                 </button>
               </div>
             )}
 
-            {showUnitSection && selectedUnit && (
-              <div>
-                <div class="context-header">
-                  <span class="context-title">
-                    {selectedUnit.isHero
-                      ? `${data.heroes[selectedUnit.heroId ?? '']?.name ?? 'Herói'} (Nv.${selectedUnit.level})`
-                      : (data.units[selectedUnit.defId]?.name ?? selectedUnit.defId)}
-                  </span>
-                  <span class="num-tabular">HP {selectedUnit.hp}/{selectedUnit.maxHp}</span>
-                </div>
-                <div class="stat-row num-tabular">
-                  <span>Mov: {selectedUnit.movement}/{selectedUnit.maxMovement}</span>
-                  <span>
-                    Força: {selectedUnit.isHero ? (data.heroes[selectedUnit.heroId ?? '']?.strength ?? 22) + (selectedUnit.level - 1) * 3 : (data.units[selectedUnit.defId]?.strength ?? 0)}
-                  </span>
-                  <span>Nv.{selectedUnit.level} (XP {selectedUnit.xp})</span>
-                  {selectedUnit.fortified && <span style={{ color: 'var(--azulejo-claro)', fontWeight: 700 }}>Fortificada (+20% Def · Cura)</span>}
-                  {selectedUnit.buildCharges > 0 && <span>Cargas: {selectedUnit.buildCharges}</span>}
-                </div>
-                {selectedUnit.promotions.length > 0 && (
-                  <div style={{ fontSize: '0.875rem', color: 'var(--ouro-claro)', marginBottom: 6 }}>
-                    Promoções: {selectedUnit.promotions.join(', ')}
-                  </div>
-                )}
-                {selectedUnit.ownerId === humanPlayer.id && (
-                  <div class="controls-hint-bar">
-                    <span><strong>Botão Direito:</strong> Mover (verde) / Atacar (vermelho)</span>
-                    <span><strong>Arrastar Direito:</strong> Girar câmera</span>
-                  </div>
-                )}
-                {selectedUnit.ownerId === humanPlayer.id && (
-                  <div class="action-grid">
+            {showUnitSection && selectedUnit && (() => {
+              const uDef = selectedUnit.isHero ? undefined : data.units[selectedUnit.defId]
+              const heroDef = selectedUnit.isHero && selectedUnit.heroId ? data.heroes[selectedUnit.heroId] : undefined
+              const unitClass: UnitClass = selectedUnit.isHero ? 'heroi' : (uDef?.unitClass ?? 'infantaria')
+              const ownerPlayer = state.players.find(p => p.id === selectedUnit.ownerId)
+              const ownerTribe = ownerPlayer ? data.tribes[ownerPlayer.tribeId] : undefined
+              const isOwnUnit = selectedUnit.ownerId === humanPlayer.id
+              const isExhausted = isOwnUnit && selectedUnit.movement <= 0 && !selectedUnit.fortified
+              const hpPct = selectedUnit.maxHp > 0 ? Math.max(0, Math.min(100, (selectedUnit.hp / selectedUnit.maxHp) * 100)) : 0
+              const hpTone = getHpTone(selectedUnit.hp, selectedUnit.maxHp)
+              const unitStrength = selectedUnit.isHero
+                ? (heroDef?.strength ?? 22) + (selectedUnit.level - 1) * 3
+                : (uDef?.strength ?? 0)
+              const rangedStrength = uDef?.rangedStrength ?? 0
+              const strengthLabel = rangedStrength > 0
+                ? (unitStrength > 0 ? `${unitStrength}/${rangedStrength}` : String(rangedStrength))
+                : String(unitStrength)
+              const maxLevel = selectedUnit.isHero ? 5 : 4
+              const xpNeeded = selectedUnit.level * 25
+              const xpLabel = selectedUnit.level >= maxLevel ? 'Máx.' : `${selectedUnit.xp}/${xpNeeded}`
+              const defBonusPct = computeUnitDefenseBonusPct(state, selectedUnit, data)
+              const currentTile = state.tiles[coordKey(selectedUnit.coord)]
+
+              const attDmg = combatPreview?.preview.expectedAttackerDamage ?? 0
+              const attGhostWidth = selectedUnit.maxHp > 0 && attDmg > 0
+                ? (Math.min(selectedUnit.hp, attDmg) / selectedUnit.maxHp) * 100
+                : 0
+              const attGhostLeft = selectedUnit.maxHp > 0 && attDmg > 0
+                ? (Math.max(0, selectedUnit.hp - attDmg) / selectedUnit.maxHp) * 100
+                : 0
+
+              const unitCommands: UnitCommandItem[] = []
+              if (isOwnUnit) {
+                let hasGoldPrimary = false
+
+                // 1. Ação principal do contexto (Fundar Cidade, Habilidade ou Rota Comercial)
+                if (uDef?.canFoundCity) {
+                  const canFound = canFoundCityAt(state, selectedUnit.coord)
+                  unitCommands.push({
+                    id: 'found_city',
+                    label: 'Fundar',
+                    hint: canFound.ok
+                      ? 'Fundar Cidade|Consome o Colono para criar uma nova cidade neste hexágono (mínimo 3 hexes de outra cidade, em terra firme).'
+                      : `Fundar Cidade (indisponível)|${canFound.reason ?? 'Local inválido para fundar cidade.'}`,
+                    variant: 'primary',
+                    icon: <FoundCityCmdIcon size={20} />,
+                    disabled: !canFound.ok,
+                    disabledReason: canFound.reason ?? 'Local inválido para fundar cidade.',
+                    // proposedShortcut: 'B' (aguarda confirmação futura)
+                    onClick: () => dispatchCommand({ type: 'FOUND_CITY', playerId: humanPlayer.id, unitId: selectedUnit.id }),
+                  })
+                }
+
+                if (selectedUnit.isHero && heroDef) {
+                  const cd = selectedUnit.abilityCooldownRemaining ?? 0
+                  const abilDisabled = selectedUnit.level < 3 || cd > 0
+                  const abilReason = selectedUnit.level < 3
+                    ? 'Requer Herói no Nível 3 para ativar a habilidade.'
+                    : cd > 0
+                      ? `Em recarga: aguarde ${cd} ${cd === 1 ? 'turno' : 'turnos'}.`
+                      : undefined
+                  unitCommands.push({
+                    id: 'hero_ability',
+                    label: 'Habilidade',
+                    hint: abilDisabled && abilReason
+                      ? `${heroDef.abilityName} (indisponível)|${abilReason} ${heroDef.abilityDescription}`
+                      : `Habilidade Heroica: ${heroDef.abilityName}|${heroDef.abilityDescription}`,
+                    variant: !abilDisabled && !hasGoldPrimary ? 'gold' : 'default',
+                    icon: <HeroAbilityCmdIcon size={20} />,
+                    disabled: abilDisabled,
+                    disabledReason: abilReason,
+                    onClick: () => dispatchCommand({ type: 'USE_HERO_ABILITY', playerId: humanPlayer.id, heroUnitId: selectedUnit.id }),
+                  })
+                  if (!abilDisabled) hasGoldPrimary = true
+                }
+
+                if (uDef?.tradeType && humanCities.length > 0) {
+                  const tradeDests = Object.values(state.cities)
+                    .filter(c => c.id !== humanCities[0]!.id && (humanPlayer.fog[coordKey(c.coord)] ?? 0) >= 1)
+                    .slice(0, 3)
+                  if (tradeDests.length > 0) {
+                    tradeDests.forEach((dest, i) => {
+                      const useGold = i === 0 && !hasGoldPrimary
+                      if (useGold) hasGoldPrimary = true
+                      unitCommands.push({
+                        id: `trade_${dest.id}`,
+                        label: tradeDests.length === 1 ? 'Rota' : dest.name,
+                        hint: `Abrir Rota Comercial → ${dest.name}|Estabelece rota de comércio contínua gerando Ouro por turno para sua cidade de origem.`,
+                        variant: useGold ? 'gold' : 'default',
+                        icon: <TradeRouteCmdIcon size={20} />,
+                        onClick: () =>
+                          dispatchCommand({
+                            type: 'START_TRADE_ROUTE',
+                            playerId: humanPlayer.id,
+                            unitId: selectedUnit.id,
+                            fromCityId: humanCities.sort((a, b) => hexDistance(a.coord, selectedUnit.coord) - hexDistance(b.coord, selectedUnit.coord))[0]!.id,
+                            toCityId: dest.id,
+                          }),
+                      })
+                    })
+                  } else {
+                    unitCommands.push({
+                      id: 'trade_none',
+                      label: 'Rota',
+                      hint: 'Rota Comercial (indisponível)|Descubra outra cidade no mapa para estabelecer uma rota comercial.',
+                      variant: 'default',
+                      icon: <TradeRouteCmdIcon size={20} />,
+                      disabled: true,
+                      disabledReason: 'Descubra outra cidade no mapa para estabelecer uma rota comercial.',
+                      onClick: () => {},
+                    })
+                  }
+                }
+
+                // 2. Fortificar
+                const alreadyFortified = selectedUnit.fortified
+                unitCommands.push({
+                  id: 'fortify',
+                  label: t(data, 'action.fortify'),
+                  hint: alreadyFortified
+                    ? 'Fortificar (já ativa)|Esta unidade já está fortificada (+20% Defesa e cura automática no fim do turno).'
+                    : 'Fortificar Posição|+20% de Defesa em combate e cura HP automaticamente no fim do turno (+20 em cidade própria, +10 em território próprio, +5 fora). Zera o movimento restante neste turno.',
+                  variant: 'default',
+                  icon: <FortifyCmdIcon size={20} />,
+                  disabled: alreadyFortified,
+                  disabledReason: alreadyFortified ? 'Unidade já está fortificada nesta posição.' : undefined,
+                  // proposedShortcut: 'F' (aguarda confirmação futura)
+                  onClick: () => dispatchCommand({ type: 'FORTIFY_UNIT', playerId: humanPlayer.id, unitId: selectedUnit.id }),
+                })
+
+                // 3. Melhorias e Estrada (Trabalhador / Engenheiro)
+                if (selectedUnit.buildCharges > 0) {
+                  const invalidTerrain = !currentTile || currentTile.biome === 'agua' || currentTile.relief === 'serra'
+                  for (const w of WORKER_IMPROVEMENTS.filter(item => !item.tech || humanPlayer.completedTechs.includes(item.tech))) {
+                    unitCommands.push({
+                      id: `imp_${w.id}`,
+                      label: w.label,
+                      hint: invalidTerrain
+                        ? `${w.label} (indisponível)|Não é possível construir melhorias em água ou serra.`
+                        : w.hint,
+                      variant: 'default',
+                      icon: <BuildImprovementCmdIcon size={20} />,
+                      disabled: invalidTerrain,
+                      disabledReason: invalidTerrain ? 'Terreno inválido para construir melhoria.' : undefined,
+                      // proposedShortcut: 'I' (aguarda confirmação futura)
+                      onClick: () => dispatchCommand({ type: 'BUILD_IMPROVEMENT', playerId: humanPlayer.id, unitId: selectedUnit.id, improvement: w.id }),
+                    })
+                  }
+                  const roadMaxed = !currentTile || currentTile.biome === 'agua' || currentTile.relief === 'serra' || currentTile.road >= 3
+                  const roadReason = !currentTile || currentTile.biome === 'agua' || currentTile.relief === 'serra'
+                    ? 'Terreno inválido para construir estrada.'
+                    : 'Este hexágono já possui ferrovia no nível máximo.'
+                  unitCommands.push({
+                    id: 'build_road',
+                    label: t(data, 'action.road'),
+                    hint: roadMaxed
+                      ? `Estrada (indisponível)|${roadReason}`
+                      : 'Construir Estrada|Constrói trilha, estrada real ou ferrovia neste hexágono, reduzindo o custo de movimento das tropas e conectando cidades.',
+                    variant: 'default',
+                    icon: <RoadCmdIcon size={20} />,
+                    disabled: roadMaxed,
+                    disabledReason: roadMaxed ? roadReason : undefined,
+                    // proposedShortcut: 'R' (aguarda confirmação futura)
+                    onClick: () => dispatchCommand({ type: 'BUILD_ROAD', playerId: humanPlayer.id, unitId: selectedUnit.id }),
+                  })
+                }
+
+                // 4. Promover
+                if (!selectedUnit.isHero) {
+                  const availPromos = getAvailablePromotionsForUnit(selectedUnit, data)
+                  if (availPromos.length > 0) {
+                    availPromos.forEach((pr, idx) => {
+                      const useGold = idx === 0 && !hasGoldPrimary
+                      if (useGold) hasGoldPrimary = true
+                      unitCommands.push({
+                        id: `promo_${pr.id}`,
+                        label: pr.name.split(' ')[0] ?? 'Promover',
+                        hint: `Promoção: ${pr.name}|${pr.description}`,
+                        variant: useGold ? 'gold' : 'default',
+                        icon: <PromoteCmdIcon size={20} />,
+                        // proposedShortcut: 'P' (aguarda confirmação futura)
+                        onClick: () => dispatchCommand({ type: 'PROMOTE_UNIT', playerId: humanPlayer.id, unitId: selectedUnit.id, promotionId: pr.id }),
+                      })
+                    })
+                  } else if ((unitStrength > 0 || rangedStrength > 0) && selectedUnit.level < 4) {
+                    const nextPromoLvl = selectedUnit.promotions.length + 2
+                    const reason = `Requer Nível ${nextPromoLvl} (${selectedUnit.xp}/${xpNeeded} XP) para liberar promoção.`
+                    unitCommands.push({
+                      id: 'promo_locked',
+                      label: 'Promover',
+                      hint: `Promover (indisponível)|${reason}`,
+                      variant: 'default',
+                      icon: <PromoteCmdIcon size={20} />,
+                      disabled: true,
+                      disabledReason: reason,
+                      // proposedShortcut: 'P' (aguarda confirmação futura)
+                      onClick: () => {},
+                    })
+                  }
+                }
+
+                // 5. Evoluir / Modernizar unidade
+                if (!selectedUnit.isHero && uDef?.upgradesTo) {
+                  const nextDef = data.units[uDef.upgradesTo]
+                  if (nextDef) {
+                    const techOk = !nextDef.requiredTech || humanPlayer.completedTechs.includes(nextDef.requiredTech)
+                    const goldCost = Math.max(20, Math.round((nextDef.cost - uDef.cost) * 1.8))
+                    const reqTechName = nextDef.requiredTech ? (data.technologies[nextDef.requiredTech]?.name ?? nextDef.requiredTech) : ''
+                    const upgDisabled = !techOk || humanPlayer.gold < goldCost
+                    const upgReason = !techOk
+                      ? `Requer tecnologia ${reqTechName} para evoluir para ${nextDef.name}.`
+                      : humanPlayer.gold < goldCost
+                        ? `Precisa de ${goldCost} ouro para evoluir para ${nextDef.name} (saldo atual: ${humanPlayer.gold}).`
+                        : undefined
+                    unitCommands.push({
+                      id: 'upgrade',
+                      label: 'Evoluir',
+                      hint: upgDisabled && upgReason
+                        ? `Evoluir para ${nextDef.name} (indisponível)|${upgReason}`
+                        : `Modernizar para ${nextDef.name}|Custo: ${goldCost} Ouro. Força ${nextDef.strength}${nextDef.rangedStrength ? ` / Dist. ${nextDef.rangedStrength}` : ''}, Mov ${nextDef.movement}. ${nextDef.description}`,
+                      variant: !upgDisabled ? 'primary' : 'default',
+                      icon: <UpgradeCmdIcon size={20} />,
+                      disabled: upgDisabled,
+                      disabledReason: upgReason,
+                      onClick: () => dispatchCommand({ type: 'UPGRADE_UNIT', playerId: humanPlayer.id, unitId: selectedUnit.id }),
+                    })
+                  }
+                }
+
+                // 6. Desmatar (sempre por último, variante perigo)
+                if (selectedUnit.buildCharges > 0) {
+                  const hasNativeForest = Boolean(currentTile?.nativeForest)
+                  const deforestReason = 'Este hexágono não possui floresta nativa para desmatar.'
+                  unitCommands.push({
+                    id: 'deforest',
+                    label: 'Desmatar',
+                    hint: hasNativeForest
+                      ? 'Desmatar Floresta (+20 Prod)|Remove a floresta nativa para ganhar +20 Produção imediata na cidade próxima, mas reduz o bônus defensivo e pode atrair a ira dos Encantados.'
+                      : `Desmatar (indisponível)|${deforestReason}`,
+                    variant: 'danger',
+                    icon: <DeforestCmdIcon size={20} />,
+                    disabled: !hasNativeForest,
+                    disabledReason: !hasNativeForest ? deforestReason : undefined,
+                    onClick: () => dispatchCommand({ type: 'DEFOREST', playerId: humanPlayer.id, unitId: selectedUnit.id }),
+                  })
+                }
+              }
+
+              const hasOverflow = unitCommands.length > 8
+              const primaryCommands = hasOverflow ? unitCommands.slice(0, 7) : unitCommands
+              const overflowCommands = hasOverflow ? unitCommands.slice(7) : []
+
+              const renderCommandButton = (cmd: UnitCommandItem) => {
+                const variantClass =
+                  cmd.variant === 'gold'
+                    ? 'btn-gold'
+                    : cmd.variant === 'primary'
+                      ? 'btn-primary'
+                      : cmd.variant === 'danger'
+                        ? 'btn-danger'
+                        : ''
+                return (
+                  <span
+                    key={cmd.id}
+                    class={`cmd-slot ${cmd.disabled ? 'is-disabled' : ''}`}
+                    data-hint={cmd.hint}
+                  >
                     <button
-                      class="btn"
-                      data-hint="Fortificar Posição|+20% de Defesa em combate e cura HP automaticamente no fim do turno (+20 em cidade própria, +10 em território próprio, +5 fora). Zera o movimento restante neste turno."
-                      onClick={() => dispatchCommand({ type: 'FORTIFY_UNIT', playerId: humanPlayer.id, unitId: selectedUnit.id })}
+                      type="button"
+                      class={`btn cmd-btn ${variantClass}`}
+                      disabled={cmd.disabled}
+                      title={cmd.disabled ? cmd.disabledReason : undefined}
+                      aria-keyshortcuts={cmd.shortcut}
+                      onClick={cmd.onClick}
                     >
-                      {t(data, 'action.fortify')}
+                      {cmd.icon}
+                      <span class="cmd-btn-label">{cmd.label}</span>
+                      {cmd.shortcut && <kbd class="cmd-btn-key">{cmd.shortcut}</kbd>}
                     </button>
+                  </span>
+                )
+              }
 
-                    {!selectedUnit.isHero && getAvailablePromotionsForUnit(selectedUnit, data).map(pr => (
-                      <button
-                        key={pr.id}
-                        class="btn btn-gold"
-                        data-hint={`Promoção: ${pr.name}|${pr.description}`}
-                        onClick={() => dispatchCommand({ type: 'PROMOTE_UNIT', playerId: humanPlayer.id, unitId: selectedUnit.id, promotionId: pr.id })}
-                      >
-                        ★ {pr.name}
-                      </button>
-                    ))}
+              const targetHpPct = combatPreview && combatPreview.targetMaxHp > 0
+                ? Math.max(0, Math.min(100, (combatPreview.targetHp / combatPreview.targetMaxHp) * 100))
+                : 0
+              const defDmg = combatPreview?.preview.expectedDefenderDamage ?? 0
+              const defGhostWidth = combatPreview && combatPreview.targetMaxHp > 0 && defDmg > 0
+                ? (Math.min(combatPreview.targetHp, defDmg) / combatPreview.targetMaxHp) * 100
+                : 0
+              const defGhostLeft = combatPreview && combatPreview.targetMaxHp > 0 && defDmg > 0
+                ? (Math.max(0, combatPreview.targetHp - defDmg) / combatPreview.targetMaxHp) * 100
+                : 0
 
-                    {!selectedUnit.isHero && (() => {
-                      const uDef = data.units[selectedUnit.defId]
-                      const nextDef = uDef?.upgradesTo ? data.units[uDef.upgradesTo] : undefined
-                      if (!nextDef) return null
-                      const techOk = !nextDef.requiredTech || humanPlayer.completedTechs.includes(nextDef.requiredTech)
-                      if (!techOk) return null
-                      const goldCost = Math.max(20, Math.round((nextDef.cost - (uDef?.cost ?? 0)) * 1.8))
-                      const upgHint = `Modernizar para ${nextDef.name}|Custo: ${goldCost} Ouro. Força ${nextDef.strength}${nextDef.rangedStrength ? ` / Dist. ${nextDef.rangedStrength}` : ''}, Mov ${nextDef.movement}. ${nextDef.description}`
-                      return (
-                        <button
-                          class="btn btn-primary"
-                          disabled={humanPlayer.gold < goldCost}
-                          data-hint={upgHint}
-                          title={humanPlayer.gold < goldCost ? `Ouro insuficiente (${humanPlayer.gold}/${goldCost}).` : undefined}
-                          onClick={() => dispatchCommand({ type: 'UPGRADE_UNIT', playerId: humanPlayer.id, unitId: selectedUnit.id })}
-                        >
-                          Modernizar → {nextDef.name} ({goldCost}o)
-                        </button>
-                      )
-                    })()}
+              return (
+                <div
+                  class="context-unit-section"
+                  role={hasBothCityAndUnit ? 'tabpanel' : undefined}
+                  id={hasBothCityAndUnit ? 'panel-folio-unit' : undefined}
+                  aria-labelledby={hasBothCityAndUnit ? 'tab-folio-unit' : undefined}
+                >
+                  <AzulejoCorner position="tl" size={22} />
+                  <AzulejoCorner position="tr" size={22} />
 
-                    {selectedUnit.isHero && selectedUnit.heroId && data.heroes[selectedUnit.heroId] && (
-                      <button
-                        class="btn btn-gold"
-                        disabled={selectedUnit.level < 3 || (selectedUnit.abilityCooldownRemaining ?? 0) > 0}
-                        data-hint={`Habilidade Heroica: ${data.heroes[selectedUnit.heroId]!.abilityName}|${data.heroes[selectedUnit.heroId]!.abilityDescription}`}
-                        title={selectedUnit.level < 3 ? 'Requer Herói no Nível 3.' : (selectedUnit.abilityCooldownRemaining ?? 0) > 0 ? `Em recarga (${selectedUnit.abilityCooldownRemaining} turnos).` : undefined}
-                        onClick={() => dispatchCommand({ type: 'USE_HERO_ABILITY', playerId: humanPlayer.id, heroUnitId: selectedUnit.id })}
-                      >
-                        {data.heroes[selectedUnit.heroId]!.abilityName}
-                        {selectedUnit.level < 3 ? ' (Nv.3)' : (selectedUnit.abilityCooldownRemaining ?? 0) > 0 ? ` (${selectedUnit.abilityCooldownRemaining}t)` : ''}
-                      </button>
-                    )}
-
-                    {data.units[selectedUnit.defId]?.canFoundCity && (() => {
-                      const canFound = canFoundCityAt(state, selectedUnit.coord)
-                      return (
-                        <button
-                          class="btn btn-primary"
-                          disabled={!canFound.ok}
-                          data-hint="Fundar Cidade|Consome o Colono para criar uma nova cidade neste hexágono (precisa estar a pelo menos 3 hexes de outra cidade, em terra firme)."
-                          title={!canFound.ok ? (canFound.reason ?? 'Local inválido para fundar cidade.') : undefined}
-                          onClick={() => dispatchCommand({ type: 'FOUND_CITY', playerId: humanPlayer.id, unitId: selectedUnit.id })}
-                        >
-                          {t(data, 'action.foundCity')}
-                        </button>
-                      )
-                    })()}
-
-                    {data.units[selectedUnit.defId]?.tradeType && humanCities.length > 0 && (
-                      <>
-                        {Object.values(state.cities)
-                          .filter(c => c.id !== humanCities[0]!.id && (humanPlayer.fog[coordKey(c.coord)] ?? 0) >= 1)
-                          .slice(0, 3)
-                          .map(dest => (
-                            <button
-                              key={dest.id}
-                              class="btn btn-gold"
-                              data-hint={`Abrir Rota Comercial → ${dest.name}|Estabelece rota de comércio contínua gerando Ouro por turno para sua cidade de origem.`}
-                              onClick={() =>
-                                dispatchCommand({
-                                  type: 'START_TRADE_ROUTE',
-                                  playerId: humanPlayer.id,
-                                  unitId: selectedUnit.id,
-                                  fromCityId: humanCities.sort((a, b) => hexDistance(a.coord, selectedUnit.coord) - hexDistance(b.coord, selectedUnit.coord))[0]!.id,
-                                  toCityId: dest.id,
-                                })
-                              }
-                            >
-                              Rota → {dest.name}
-                            </button>
-                          ))}
-                      </>
-                    )}
-
-                    {selectedUnit.buildCharges > 0 && (
-                      <>
-                        {WORKER_IMPROVEMENTS.filter(w => !w.tech || humanPlayer.completedTechs.includes(w.tech)).map(w => (
-                          <button
-                            key={w.id}
-                            class="btn"
-                            data-hint={w.hint}
-                            onClick={() => dispatchCommand({ type: 'BUILD_IMPROVEMENT', playerId: humanPlayer.id, unitId: selectedUnit.id, improvement: w.id })}
-                          >
-                            {w.label}
-                          </button>
-                        ))}
-                        <button
-                          class="btn"
-                          data-hint="Construir Estrada|Constrói trilha, estrada real ou ferrovia neste hexágono, reduzindo o custo de movimento das tropas e conectando cidades."
-                          onClick={() => dispatchCommand({ type: 'BUILD_ROAD', playerId: humanPlayer.id, unitId: selectedUnit.id })}
-                        >
-                          {t(data, 'action.road')}
-                        </button>
-                        {state.tiles[coordKey(selectedUnit.coord)]?.nativeForest && (
-                          <button
-                            class="btn btn-danger"
-                            data-hint="Desmatar Floresta|Remove a floresta nativa para ganhar +20 Produção imediata na cidade próxima, mas reduz o bônus defensivo e pode atrair a ira dos Encantados."
-                            onClick={() => dispatchCommand({ type: 'DEFOREST', playerId: humanPlayer.id, unitId: selectedUnit.id })}
-                          >
-                            Desmatar (+20P)
-                          </button>
-                        )}
-                      </>
-                    )}
-                  </div>
-                )}
-                {combatPreview && (
-                  <div class="combat-preview-box">
-                    <strong>{t(data, 'panel.combatPreview')} vs {combatPreview.targetName}</strong>
-                    {combatPreview.isGarrisonGuard && (
-                      <div class="garrison-shield-pill">
-                        GUARNIÇÃO PROTEGENDO A CIDADE — derrote a unidade antes de reduzir o HP da cidade
+                  <header class={`context-unit-head ${!isOwnUnit ? 'is-enemy' : ''}`}>
+                    <div class="context-unit-portrait" aria-hidden="true">
+                      <UnitClassIcon unitClass={unitClass} size={24} />
+                    </div>
+                    <div class="context-unit-copy">
+                      <h3 class="context-unit-title">{selectedUnitName}</h3>
+                      <div class="context-unit-sub">
+                        {UNIT_CLASS_LABELS[unitClass]} · Nv. {selectedUnit.level} · {ownerTribe?.name ?? ownerPlayer?.name ?? 'Desconhecido'}
                       </div>
-                    )}
-                    <div>Força: {combatPreview.preview.attackerStrength} vs {combatPreview.preview.defenderStrength}</div>
-                    <div>Dano esperado: {combatPreview.preview.expectedDefenderDamage} · Contra-ataque: {combatPreview.preview.expectedAttackerDamage}</div>
+                    </div>
+                    {!isOwnUnit ? (
+                      <span class="unit-state-badge is-enemy">Inimigo</span>
+                    ) : selectedUnit.fortified ? (
+                      <span class="unit-state-badge">Fortificada</span>
+                    ) : isExhausted ? (
+                      <span class="unit-state-badge is-exhausted">Sem movimento</span>
+                    ) : null}
+                  </header>
+
+                  <div class="unit-hp-row">
+                    <div
+                      class={`tb-bar ${hpTone}`}
+                      role="meter"
+                      aria-label={`Vida de ${selectedUnitName}`}
+                      aria-valuenow={selectedUnit.hp}
+                      aria-valuemin={0}
+                      aria-valuemax={selectedUnit.maxHp}
+                    >
+                      <span class="tb-bar-fill" style={{ width: `${hpPct}%` }} />
+                      {attGhostWidth > 0 && (
+                        <span
+                          class="tb-bar-ghost"
+                          style={{ left: `${attGhostLeft}%`, width: `${attGhostWidth}%` }}
+                          aria-hidden="true"
+                        />
+                      )}
+                    </div>
+                    <span class="unit-hp-text">{selectedUnit.hp}/{selectedUnit.maxHp}</span>
                   </div>
-                )}
-              </div>
-            )}
+
+                  <dl class="unit-stats-grid">
+                    <div class={`unit-stat-item ${selectedUnit.movement <= 0 ? 'is-muted' : ''}`}>
+                      <dt>Movimento</dt>
+                      <dd>{selectedUnit.movement}/{selectedUnit.maxMovement}</dd>
+                    </div>
+                    <div class="unit-stat-item">
+                      <dt>Força</dt>
+                      <dd>{strengthLabel}</dd>
+                    </div>
+                    <div class="unit-stat-item">
+                      <dt>XP</dt>
+                      <dd>{xpLabel}</dd>
+                    </div>
+                    <div class="unit-stat-item">
+                      <dt>Defesa</dt>
+                      <dd>{defBonusPct > 0 ? `+${defBonusPct}%` : '0%'}</dd>
+                    </div>
+                  </dl>
+
+                  {(selectedUnit.promotions.length > 0 || selectedUnit.buildCharges > 0) && (
+                    <div class="unit-meta-line num-tabular">
+                      {selectedUnit.buildCharges > 0 && <span>Cargas restantes: {selectedUnit.buildCharges}</span>}
+                      {selectedUnit.promotions.length > 0 && <span>Promoções: {selectedUnit.promotions.join(', ')}</span>}
+                    </div>
+                  )}
+
+                  {isOwnUnit && (
+                    <div class="controls-hint-bar">
+                      <span><strong>Botão Direito:</strong> Mover (verde) / Atacar (vermelho)</span>
+                      <span><strong>Arrastar Direito:</strong> Girar câmera</span>
+                    </div>
+                  )}
+
+                  {isOwnUnit && unitCommands.length > 0 && (
+                    <>
+                      <div
+                        class="action-grid"
+                        role="toolbar"
+                        aria-label="Comandos da unidade"
+                        onKeyDown={handleToolbarKeyDown}
+                      >
+                        {primaryCommands.map(renderCommandButton)}
+                        {hasOverflow && (
+                          <span class="cmd-slot" data-hint="Mais comandos|Exibe os demais comandos disponíveis para esta unidade.">
+                            <button
+                              type="button"
+                              class={`btn cmd-btn ${showMoreCommands ? 'btn-gold' : ''}`}
+                              aria-expanded={showMoreCommands}
+                              aria-controls="unit-cmd-more-menu"
+                              onClick={() => setShowMoreCommands(v => !v)}
+                            >
+                              <MoreUiIcon size={20} />
+                              <span class="cmd-btn-label">Mais</span>
+                            </button>
+                          </span>
+                        )}
+                      </div>
+                      {hasOverflow && showMoreCommands && (
+                        <div
+                          id="unit-cmd-more-menu"
+                          class="cmd-more-menu"
+                          role="toolbar"
+                          aria-label="Mais comandos da unidade"
+                          onKeyDown={handleToolbarKeyDown}
+                        >
+                          {overflowCommands.map(renderCommandButton)}
+                        </div>
+                      )}
+                    </>
+                  )}
+
+                  {combatPreview && (
+                    <div class="combat-preview-box">
+                      <strong>{t(data, 'panel.combatPreview')} vs {combatPreview.targetName}</strong>
+                      {combatPreview.isGarrisonGuard && (
+                        <div class="garrison-shield-pill">
+                          GUARNIÇÃO PROTEGENDO A CIDADE — derrote a unidade antes de reduzir o HP da cidade
+                        </div>
+                      )}
+                      <div class="combat-preview-hp">
+                        <div
+                          class={`tb-bar ${getHpTone(combatPreview.targetHp, combatPreview.targetMaxHp)}`}
+                          role="meter"
+                          aria-label={`Vida prevista de ${combatPreview.targetName}`}
+                          aria-valuenow={combatPreview.targetHp}
+                          aria-valuemin={0}
+                          aria-valuemax={combatPreview.targetMaxHp}
+                        >
+                          <span class="tb-bar-fill" style={{ width: `${targetHpPct}%` }} />
+                          {defGhostWidth > 0 && (
+                            <span
+                              class="tb-bar-ghost"
+                              style={{ left: `${defGhostLeft}%`, width: `${defGhostWidth}%` }}
+                              aria-hidden="true"
+                            />
+                          )}
+                        </div>
+                        <span class="combat-preview-hp-label">{combatPreview.targetHp}/{combatPreview.targetMaxHp}</span>
+                      </div>
+                      <div class="num-tabular">Força: {combatPreview.preview.attackerStrength} vs {combatPreview.preview.defenderStrength}</div>
+                      <div class="num-tabular">Dano esperado: {combatPreview.preview.expectedDefenderDamage} · Contra-ataque: {combatPreview.preview.expectedAttackerDamage}</div>
+                    </div>
+                  )}
+                </div>
+              )
+            })()}
 
             {selectedFreePeople && (
               <div style={{ marginTop: selectedUnit ? 10 : 0 }}>
                 <div class="context-header">
                   <span class="context-title">{selectedFreePeople.name} ({selectedFreePeople.type})</span>
-                  <span>HP {selectedFreePeople.hp}/{selectedFreePeople.maxHp}</span>
+                </div>
+                <div class="unit-hp-row">
+                  <div
+                    class={`tb-bar ${getHpTone(selectedFreePeople.hp, selectedFreePeople.maxHp)}`}
+                    role="meter"
+                    aria-label={`Vida de ${selectedFreePeople.name}`}
+                    aria-valuenow={selectedFreePeople.hp}
+                    aria-valuemin={0}
+                    aria-valuemax={selectedFreePeople.maxHp}
+                  >
+                    <span class="tb-bar-fill" style={{ width: `${Math.max(0, Math.min(100, (selectedFreePeople.hp / Math.max(1, selectedFreePeople.maxHp)) * 100))}%` }} />
+                  </div>
+                  <span class="unit-hp-text">{selectedFreePeople.hp}/{selectedFreePeople.maxHp}</span>
                 </div>
                 <div class="stat-row">
                   <span>Relação: {selectedFreePeople.relations[humanPlayer.id] ?? 0}</span>
                   <span>Aliado: {selectedFreePeople.allyId === humanPlayer.id ? 'Você' : selectedFreePeople.allyId ? 'Outro Estado' : 'Nenhum'}</span>
                 </div>
-                <div class="action-grid">
-                  <button
-                    class="btn"
-                    data-hint="Comerciar (15 Ouro)|Melhora a relação diplomática com este Povo Livre e rende recursos/ouro mútuos."
-                    onClick={() => dispatchCommand({ type: 'INTERACT_FREE_PEOPLE', playerId: humanPlayer.id, freePeopleId: selectedFreePeople.id, action: 'comerciar' })}
+                <div class="action-grid" role="toolbar" aria-label="Comandos de Povo Livre" onKeyDown={handleToolbarKeyDown}>
+                  <span class="cmd-slot" data-hint="Comerciar (15 Ouro)|Melhora a relação diplomática com este Povo Livre e rende recursos/ouro mútuos.">
+                    <button
+                      type="button"
+                      class="btn cmd-btn"
+                      onClick={() => dispatchCommand({ type: 'INTERACT_FREE_PEOPLE', playerId: humanPlayer.id, freePeopleId: selectedFreePeople.id, action: 'comerciar' })}
+                    >
+                      <TradeRouteCmdIcon size={20} />
+                      <span class="cmd-btn-label">Comerciar</span>
+                    </button>
+                  </span>
+                  <span
+                    class={`cmd-slot ${selectedFreePeople.allyId === humanPlayer.id ? 'is-disabled' : ''}`}
+                    data-hint={
+                      selectedFreePeople.allyId === humanPlayer.id
+                        ? 'Aliar (já aliado)|Este Povo Livre já é seu aliado.'
+                        : 'Aliar (35 Ouro)|Torna este Povo Livre seu aliado, concedendo bônus econômicos, tropas de apoio e proteção territorial.'
+                    }
                   >
-                    Comerciar (15 ouro)
-                  </button>
-                  <button
-                    class="btn btn-primary"
-                    disabled={selectedFreePeople.allyId === humanPlayer.id}
-                    data-hint="Aliar (35 Ouro)|Torna este Povo Livre seu aliado, concedendo bônus econômicos, tropas de apoio e proteção territorial."
-                    onClick={() => dispatchCommand({ type: 'INTERACT_FREE_PEOPLE', playerId: humanPlayer.id, freePeopleId: selectedFreePeople.id, action: 'aliar' })}
-                  >
-                    Aliar (35 ouro)
-                  </button>
-                  <button
-                    class="btn btn-danger"
-                    data-hint="Atacar Povo Livre|Inicia combate direto contra este assentamento para subjugá-lo e saquear recursos."
-                    onClick={() => dispatchCommand({ type: 'INTERACT_FREE_PEOPLE', playerId: humanPlayer.id, freePeopleId: selectedFreePeople.id, action: 'atacar' })}
-                  >
-                    Atacar
-                  </button>
+                    <button
+                      type="button"
+                      class="btn cmd-btn btn-primary"
+                      disabled={selectedFreePeople.allyId === humanPlayer.id}
+                      title={selectedFreePeople.allyId === humanPlayer.id ? 'Este Povo Livre já é seu aliado.' : undefined}
+                      onClick={() => dispatchCommand({ type: 'INTERACT_FREE_PEOPLE', playerId: humanPlayer.id, freePeopleId: selectedFreePeople.id, action: 'aliar' })}
+                    >
+                      <InteractCmdIcon size={20} />
+                      <span class="cmd-btn-label">Aliar</span>
+                    </button>
+                  </span>
+                  <span class="cmd-slot" data-hint="Atacar Povo Livre|Inicia combate direto contra este assentamento para subjugá-lo e saquear recursos.">
+                    <button
+                      type="button"
+                      class="btn cmd-btn btn-danger"
+                      onClick={() => dispatchCommand({ type: 'INTERACT_FREE_PEOPLE', playerId: humanPlayer.id, freePeopleId: selectedFreePeople.id, action: 'atacar' })}
+                    >
+                      <AttackCmdIcon size={20} />
+                      <span class="cmd-btn-label">Atacar</span>
+                    </button>
+                  </span>
                 </div>
               </div>
             )}
@@ -2211,62 +2642,92 @@ export function App({ scene, onExposeDebug }: AppProps) {
                 <div style={{ marginTop: showUnitSection ? 12 : 0, paddingTop: showUnitSection ? 10 : 0, borderTop: showUnitSection ? '1px solid rgba(201,149,50,0.34)' : 'none' }}>
                   <div class="context-header">
                     <span class="context-title">Encantado: {encDef.name}</span>
-                    <span>HP {selEnc.hp}/{selEnc.maxHp}</span>
+                  </div>
+                  <div class="unit-hp-row">
+                    <div
+                      class={`tb-bar ${getHpTone(selEnc.hp, selEnc.maxHp)}`}
+                      role="meter"
+                      aria-label={`Vida de ${encDef.name}`}
+                      aria-valuenow={selEnc.hp}
+                      aria-valuemin={0}
+                      aria-valuemax={selEnc.maxHp}
+                    >
+                      <span class="tb-bar-fill" style={{ width: `${Math.max(0, Math.min(100, (selEnc.hp / Math.max(1, selEnc.maxHp)) * 100))}%` }} />
+                    </div>
+                    <span class="unit-hp-text">{selEnc.hp}/{selEnc.maxHp}</span>
                   </div>
                   <div style={{ fontSize: '0.9rem', marginBottom: 4 }}>{encDef.mechanicDescription}</div>
                   <div style={{ fontSize: '0.875rem', fontStyle: 'italic', color: 'var(--ink-muted)', marginBottom: 6 }}>{encDef.folkloreNote}</div>
-                  <div class="action-grid">
+                  <div class="action-grid" role="toolbar" aria-label="Comandos de Encantado" onKeyDown={handleToolbarKeyDown}>
                     {!encDef.isBoss && selEnc.defId !== 'saci' && (
-                      <button
-                        class="btn btn-primary"
-                        data-hint={`Firmar Pacto com ${encDef.name}|Busca aliança mística com este Encantado para ganhar suas bênçãos sem violência.`}
-                        onClick={() => dispatchCommand({ type: 'INTERACT_ENCHANTED', playerId: humanPlayer.id, enchantedId: selEnc.id, action: 'pacto', unitId: selectedUnit?.id })}
-                      >
-                        Firmar Pacto
-                      </button>
+                      <span class="cmd-slot" data-hint={`Firmar Pacto com ${encDef.name}|Busca aliança mística com este Encantado para ganhar suas bênçãos sem violência.`}>
+                        <button
+                          type="button"
+                          class="btn cmd-btn btn-primary"
+                          onClick={() => dispatchCommand({ type: 'INTERACT_ENCHANTED', playerId: humanPlayer.id, enchantedId: selEnc.id, action: 'pacto', unitId: selectedUnit?.id })}
+                        >
+                          <InteractCmdIcon size={20} />
+                          <span class="cmd-btn-label">Pacto</span>
+                        </button>
+                      </span>
                     )}
                     {selEnc.defId === 'caipora' && (
-                      <button
-                        class="btn btn-gold"
-                        data-hint="Pagar Tributo ao Caipora|Oferece fumo de rolo e respeito à mata, dobrando os rendimentos de caça no território."
-                        onClick={() => dispatchCommand({ type: 'INTERACT_ENCHANTED', playerId: humanPlayer.id, enchantedId: selEnc.id, action: 'tributo', unitId: selectedUnit?.id })}
-                      >
-                        Pagar Tributo (Caça ×2)
-                      </button>
+                      <span class="cmd-slot" data-hint="Pagar Tributo ao Caipora|Oferece fumo de rolo e respeito à mata, dobrando os rendimentos de caça no território.">
+                        <button
+                          type="button"
+                          class="btn cmd-btn btn-gold"
+                          onClick={() => dispatchCommand({ type: 'INTERACT_ENCHANTED', playerId: humanPlayer.id, enchantedId: selEnc.id, action: 'tributo', unitId: selectedUnit?.id })}
+                        >
+                          <HeroAbilityCmdIcon size={20} />
+                          <span class="cmd-btn-label">Tributo</span>
+                        </button>
+                      </span>
                     )}
                     {selEnc.defId === 'saci' && (
-                      <button
-                        class="btn btn-gold"
-                        data-hint="Capturar Saci na Peneira|Tenta prender o Saci para recuperar bens surrupiados e ganhar um bônus surpresa."
-                        onClick={() => dispatchCommand({ type: 'INTERACT_ENCHANTED', playerId: humanPlayer.id, enchantedId: selEnc.id, action: 'capturar', unitId: selectedUnit?.id })}
-                      >
-                        Capturar na Peneira
-                      </button>
+                      <span class="cmd-slot" data-hint="Capturar Saci na Peneira|Tenta prender o Saci para recuperar bens surrupiados e ganhar um bônus surpresa.">
+                        <button
+                          type="button"
+                          class="btn cmd-btn btn-gold"
+                          onClick={() => dispatchCommand({ type: 'INTERACT_ENCHANTED', playerId: humanPlayer.id, enchantedId: selEnc.id, action: 'capturar', unitId: selectedUnit?.id })}
+                        >
+                          <HeroAbilityCmdIcon size={20} />
+                          <span class="cmd-btn-label">Capturar</span>
+                        </button>
+                      </span>
                     )}
-                    <button
-                      class="btn btn-danger"
-                      data-hint={`Enfrentar ${encDef.name}|Desafia o Encantado em combate direto — arriscado, mas rende recompensas raras se vencer.`}
-                      onClick={() => dispatchCommand({ type: 'INTERACT_ENCHANTED', playerId: humanPlayer.id, enchantedId: selEnc.id, action: 'atacar', unitId: selectedUnit?.id })}
-                    >
-                      Enfrentar
-                    </button>
+                    <span class="cmd-slot" data-hint={`Enfrentar ${encDef.name}|Desafia o Encantado em combate direto — arriscado, mas rende recompensas raras se vencer.`}>
+                      <button
+                        type="button"
+                        class="btn cmd-btn btn-danger"
+                        onClick={() => dispatchCommand({ type: 'INTERACT_ENCHANTED', playerId: humanPlayer.id, enchantedId: selEnc.id, action: 'atacar', unitId: selectedUnit?.id })}
+                      >
+                        <AttackCmdIcon size={20} />
+                        <span class="cmd-btn-label">Enfrentar</span>
+                      </button>
+                    </span>
                   </div>
                 </div>
               )
             })()}
 
             {showCitySection && selectedCity && (
-              <CityLedgerPanel
-                city={selectedCity}
-                state={state}
-                player={humanPlayer}
-                tribe={humanTribe}
-                data={data}
-                canBuildNaval={selectedCityCanNaval}
-                bombardTarget={cityBombardTarget}
-                formatYieldsSummary={formatYieldsSummary}
-                onCommand={dispatchCommand}
-              />
+              <div
+                role={hasBothCityAndUnit ? 'tabpanel' : undefined}
+                id={hasBothCityAndUnit ? 'panel-folio-city' : undefined}
+                aria-labelledby={hasBothCityAndUnit ? 'tab-folio-city' : undefined}
+              >
+                <CityLedgerPanel
+                  city={selectedCity}
+                  state={state}
+                  player={humanPlayer}
+                  tribe={humanTribe}
+                  data={data}
+                  canBuildNaval={selectedCityCanNaval}
+                  bombardTarget={cityBombardTarget}
+                  formatYieldsSummary={formatYieldsSummary}
+                  onCommand={dispatchCommand}
+                />
+              </div>
             )}
 
             {selectedTile && !selectedUnit && !selectedCity && !selectedFreePeople && !selectedEnchanted && (() => {
@@ -2305,7 +2766,7 @@ export function App({ scene, onExposeDebug }: AppProps) {
                 </div>
               )
             })()}
-          </div>
+          </section>
         ) : (
           <div class="hud-quick-dock">
             <button

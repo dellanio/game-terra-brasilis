@@ -2,6 +2,10 @@ import { useState } from 'preact/hooks'
 import { computeGuardianMetrics, getPlayerAvailableResources } from '../core'
 import type { Command, GameData, GameState, PlayerState } from '../core'
 import { DialogModal } from './DialogModal'
+import { handleTabListKeyDown } from './a11y'
+
+type CultureTab = 'cozinha' | 'jeitinho' | 'encantados' | 'guardiao'
+const CULTURE_TABS: readonly CultureTab[] = ['cozinha', 'jeitinho', 'encantados', 'guardiao']
 
 interface CultureModalProps {
   state: GameState
@@ -24,7 +28,7 @@ export function CultureModal({
   onFocusCoord,
   onClose,
 }: CultureModalProps) {
-  const [tab, setTab] = useState<'cozinha' | 'jeitinho' | 'encantados' | 'guardiao'>('cozinha')
+  const [tab, setTab] = useState<CultureTab>('cozinha')
   const [pickA, setPickA] = useState<string>('')
   const [pickB, setPickB] = useState<string>('')
 
@@ -45,23 +49,64 @@ export function CultureModal({
           <button type="button" class="btn btn-close-x" aria-label="Fechar" onClick={onClose}>✕</button>
         </div>
 
-        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 12 }}>
-          <button class={`btn ${tab === 'cozinha' ? 'btn-primary' : ''}`} onClick={() => setTab('cozinha')}>
+        <div
+          class="folio-switch-bar is-modal-tabs"
+          role="tablist"
+          aria-label="Seções de Cultura"
+          onKeyDown={e => handleTabListKeyDown(e, CULTURE_TABS, tab, setTab)}
+        >
+          <button
+            type="button"
+            id="tab-culture-cozinha"
+            role="tab"
+            aria-selected={tab === 'cozinha'}
+            aria-controls="panel-culture-cozinha"
+            tabIndex={tab === 'cozinha' ? 0 : -1}
+            class={`folio-tab-btn ${tab === 'cozinha' ? 'is-active' : ''}`}
+            onClick={() => setTab('cozinha')}
+          >
             Cozinha ({player.discoveredRecipes.length}/{data.recipeList.length})
           </button>
-          <button class={`btn ${tab === 'jeitinho' ? 'btn-primary' : ''}`} onClick={() => setTab('jeitinho')}>
+          <button
+            type="button"
+            id="tab-culture-jeitinho"
+            role="tab"
+            aria-selected={tab === 'jeitinho'}
+            aria-controls="panel-culture-jeitinho"
+            tabIndex={tab === 'jeitinho' ? 0 : -1}
+            class={`folio-tab-btn ${tab === 'jeitinho' ? 'is-active' : ''}`}
+            onClick={() => setTab('jeitinho')}
+          >
             Jeitinho ({player.jeitinhoCharges})
           </button>
-          <button class={`btn ${tab === 'encantados' ? 'btn-primary' : ''}`} onClick={() => setTab('encantados')}>
+          <button
+            type="button"
+            id="tab-culture-encantados"
+            role="tab"
+            aria-selected={tab === 'encantados'}
+            aria-controls="panel-culture-encantados"
+            tabIndex={tab === 'encantados' ? 0 : -1}
+            class={`folio-tab-btn ${tab === 'encantados' ? 'is-active' : ''}`}
+            onClick={() => setTab('encantados')}
+          >
             Encantados (8)
           </button>
-          <button class={`btn ${tab === 'guardiao' ? 'btn-primary' : ''}`} onClick={() => setTab('guardiao')}>
+          <button
+            type="button"
+            id="tab-culture-guardiao"
+            role="tab"
+            aria-selected={tab === 'guardiao'}
+            aria-controls="panel-culture-guardiao"
+            tabIndex={tab === 'guardiao' ? 0 : -1}
+            class={`folio-tab-btn ${tab === 'guardiao' ? 'is-active' : ''}`}
+            onClick={() => setTab('guardiao')}
+          >
             Guardião ({Math.round(guardian.preservedRatio * 100)}%)
           </button>
         </div>
 
         {tab === 'cozinha' && (
-          <div>
+          <div role="tabpanel" id="panel-culture-cozinha" aria-labelledby="tab-culture-cozinha">
             <p style={{ fontSize: '0.875rem', color: 'var(--ink-muted)', marginBottom: 8 }}>
               Combine dois recursos acessíveis (território ou rota comercial) para descobrir pratos regionais que concedem bônus por 6 turnos.
             </p>
@@ -130,7 +175,7 @@ export function CultureModal({
         )}
 
         {tab === 'jeitinho' && (
-          <div>
+          <div role="tabpanel" id="panel-culture-jeitinho" aria-labelledby="tab-culture-jeitinho">
             <p style={{ fontSize: '0.875rem', marginBottom: 8 }}>
               <strong>Cargas disponíveis: {player.jeitinhoCharges}</strong> · Progresso de feitos para próxima carga: {player.jeitinhoFeatProgress}/3 (batalhas, conquistas, pactos, receitas e festas recarregam o Jeitinho).
             </p>
@@ -217,7 +262,7 @@ export function CultureModal({
         )}
 
         {tab === 'encantados' && (
-          <div>
+          <div role="tabpanel" id="panel-culture-encantados" aria-labelledby="tab-culture-encantados">
             <p style={{ fontSize: '0.875rem', color: 'var(--ink-muted)', marginBottom: 8 }}>
               Os 8 Encantados representam tradições vivas do Brasil. Aproxime uma unidade no mapa para firmar pacto, oferecer tributo, capturar o Saci ou enfrentar o Mapinguari.
               {state.cucaActiveTurns > 0 && ` ALERTA: A Cuca ronda o mapa (${state.cucaActiveTurns}t restantes) — mantenha guarnição nas cidades!`}
@@ -268,7 +313,7 @@ export function CultureModal({
         )}
 
         {tab === 'guardiao' && (
-          <div>
+          <div role="tabpanel" id="panel-culture-guardiao" aria-labelledby="tab-culture-guardiao">
             <p style={{ fontSize: '0.875rem', marginBottom: 10 }}>
               <strong>Vitória Guardião (Floresta em Pé):</strong> a partir da Era 3, mantenha pelo menos 5 hexágonos de floresta nativa intactos (≥ 60% do seu território florestal preservado), seja o líder nacional em área preservada e atinja a meta de ouro por 3 turnos seguidos.
             </p>

@@ -12,8 +12,10 @@ import type {
 } from '../services'
 import { BrazilWarMap } from './BrazilWarMap'
 import { StateFlag } from './StateFlag'
+import { handleTabListKeyDown } from './a11y'
 
 export type OnlineTab = 'guerra' | 'perfil' | 'diario' | 'salas'
+const ONLINE_TABS: readonly OnlineTab[] = ['guerra', 'diario', 'salas', 'perfil']
 
 export interface OnlineModalProps {
   initialTab?: OnlineTab
@@ -181,29 +183,57 @@ export function OnlineModal({
         </div>
 
         {/* Abas */}
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 12 }}>
+        <div
+          class="folio-switch-bar is-modal-tabs"
+          role="tablist"
+          aria-label="Seções Online"
+          onKeyDown={e => handleTabListKeyDown(e, ONLINE_TABS, tab, setTab)}
+        >
           <button
-            class={`btn ${tab === 'guerra' ? 'btn-primary' : ''}`}
+            type="button"
+            id="tab-online-guerra"
+            role="tab"
+            aria-selected={tab === 'guerra'}
+            aria-controls="panel-online-guerra"
+            tabIndex={tab === 'guerra' ? 0 : -1}
+            class={`folio-tab-btn ${tab === 'guerra' ? 'is-active' : ''}`}
             onClick={() => setTab('guerra')}
           >
             Guerra dos Estados
           </button>
           <button
-            class={`btn ${tab === 'diario' ? 'btn-primary' : ''}`}
+            type="button"
+            id="tab-online-diario"
+            role="tab"
+            aria-selected={tab === 'diario'}
+            aria-controls="panel-online-diario"
+            tabIndex={tab === 'diario' ? 0 : -1}
+            class={`folio-tab-btn ${tab === 'diario' ? 'is-active' : ''}`}
             onClick={() => setTab('diario')}
           >
             Desafio do Dia
           </button>
           <button
-            class={`btn ${tab === 'salas' ? 'btn-primary' : ''}`}
+            type="button"
+            id="tab-online-salas"
+            role="tab"
+            aria-selected={tab === 'salas'}
+            aria-controls="panel-online-salas"
+            tabIndex={tab === 'salas' ? 0 : -1}
+            class={`folio-tab-btn ${tab === 'salas' ? 'is-active' : ''}`}
             onClick={() => setTab('salas')}
           >
             Partida por Link ({rooms.filter(r => r.isYourTurn).length} vez)
           </button>
           <button
-            class={`btn ${tab === 'perfil' ? 'btn-primary' : ''}`}
+            type="button"
+            id="tab-online-perfil"
+            role="tab"
+            aria-selected={tab === 'perfil'}
+            aria-controls="panel-online-perfil"
+            tabIndex={tab === 'perfil' ? 0 : -1}
+            class={`folio-tab-btn ${tab === 'perfil' ? 'is-active' : ''}`}
             onClick={() => setTab('perfil')}
-            style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
           >
             <StateFlag uf={data.tribes[profile.heartStateId]?.code ?? 'SP'} width={20} height={14} />
             Perfil
@@ -212,7 +242,12 @@ export function OnlineModal({
 
         {/* ABA 1: GUERRA DOS ESTADOS */}
         {tab === 'guerra' && (
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(290px, 1fr))', gap: 14 }}>
+          <div
+            role="tabpanel"
+            id="panel-online-guerra"
+            aria-labelledby="tab-online-guerra"
+            style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(290px, 1fr))', gap: 14 }}
+          >
             <div class="panel-paper" style={{ padding: 12 }}>
               <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 4 }}>
                 {leaderboard.seasonName}
@@ -323,7 +358,12 @@ export function OnlineModal({
 
         {/* ABA 2: DESAFIO DO DIA */}
         {tab === 'diario' && dailyInfo && (
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(290px, 1fr))', gap: 14 }}>
+          <div
+            role="tabpanel"
+            id="panel-online-diario"
+            aria-labelledby="tab-online-diario"
+            style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(290px, 1fr))', gap: 14 }}
+          >
             <div class="panel-paper" style={{ padding: 14 }}>
               <div style={{ fontSize: '0.875rem', textTransform: 'uppercase', letterSpacing: 1, color: 'var(--cyan)' }}>
                 Semente UTC · {dailyInfo.dateKey}
@@ -398,7 +438,12 @@ export function OnlineModal({
 
         {/* ABA 3: PARTIDA POR LINK & ASSÍNCRONA */}
         {tab === 'salas' && (
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(290px, 1fr))', gap: 14 }}>
+          <div
+            role="tabpanel"
+            id="panel-online-salas"
+            aria-labelledby="tab-online-salas"
+            style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(290px, 1fr))', gap: 14 }}
+          >
             <div class="panel-paper" style={{ padding: 14 }}>
               <h3 style={{ margin: '0 0 8px' }}>Criar Sala por Link (sem cadastro)</h3>
               <div style={{ display: 'grid', gap: 8, fontSize: '0.875rem' }}>
@@ -630,7 +675,13 @@ export function OnlineModal({
 
         {/* ABA 4: PERFIL & ESTADO DE CORAÇÃO */}
         {tab === 'perfil' && (
-          <div class="panel-paper" style={{ padding: 14, maxWidth: 540, margin: '0 auto' }}>
+          <div
+            role="tabpanel"
+            id="panel-online-perfil"
+            aria-labelledby="tab-online-perfil"
+            class="panel-paper"
+            style={{ padding: 14, maxWidth: 540, margin: '0 auto' }}
+          >
             <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 8 }}>
               <StateFlag uf={data.tribes[heartInput]?.code ?? 'SP'} width={42} height={28} />
               <h3 style={{ margin: 0 }}>Seu Perfil — Estado de Coração</h3>
