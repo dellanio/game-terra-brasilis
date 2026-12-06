@@ -2,6 +2,7 @@ import { useState } from 'preact/hooks'
 import type { GameData, ScenarioDef } from '../core'
 import { isChapterUnlocked, totalCampaignStars } from '../storage/campaignProgress'
 import type { CampaignProgress } from '../storage/campaignProgress'
+import { StateFlag } from './StateFlag'
 
 interface CampaignModalProps {
   data: GameData
@@ -28,12 +29,12 @@ export function CampaignModal({ data, progress, onLaunchScenario, onClose }: Cam
       <div class="panel-paper modal-card" style={{ maxWidth: 740 }} onClick={e => e.stopPropagation()}>
         <div class="context-header">
           <span class="context-title">Campanha Histórica do Brasil (10 Capítulos)</span>
-          <button class="btn" onClick={onClose}>Fechar</button>
+          <button class="btn btn-close-x" onClick={onClose}>Fechar</button>
         </div>
 
-        <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8, marginBottom: 10, fontSize: '0.82rem', color: '#4c2f19' }}>
-          <span>De Pindorama antes de 1500 à inauguração de Brasília em 1960. Conclua cada capítulo para liberar o próximo e sua variante <strong>"E se?"</strong>.</span>
-          <strong>Estrelas: {earnedStars}/{maxStars} ★ · Guerra dos Estados: +{progress.campaignWarPoints} pts</strong>
+        <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8, marginBottom: 10, fontSize: '0.82rem', color: 'var(--ink-muted)' }}>
+          <span>Da Terra Brasilis antes de 1500 à inauguração de Brasília em 1960. Conclua cada capítulo para liberar o próximo e sua variante <strong>"E se?"</strong>.</span>
+          <strong style={{ color: '#ffe066' }}>Estrelas: {earnedStars}/{maxStars} ★ · Guerra dos Estados: +{progress.campaignWarPoints} pts</strong>
         </div>
 
         <div class="prod-list" style={{ maxHeight: '66vh' }}>
@@ -59,20 +60,21 @@ export function CampaignModal({ data, progress, onLaunchScenario, onClose }: Cam
                 }}
               >
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                  <div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap' }}>
+                    {tribeDef && <StateFlag uf={tribeDef.code} width={24} height={16} />}
                     <strong>{ch.name}</strong>{' '}
-                    <span style={{ fontSize: '0.76rem', color: '#7a4b1b' }}>
+                    <span style={{ fontSize: '0.76rem', color: 'var(--cyan)' }}>
                       ({ch.period}) · {tribeDef?.name ?? chosenTribe}
                     </span>
                   </div>
-                  <div style={{ fontSize: '0.9rem', color: '#b57b11', fontWeight: 700 }}>
+                  <div style={{ fontSize: '0.92rem', color: '#ffe066', fontWeight: 800 }}>
                     {'★'.repeat(stars)}{'☆'.repeat(3 - stars)}
                   </div>
                 </div>
 
-                <div style={{ fontSize: '0.78rem', color: '#3b2818' }}>{ch.description}</div>
+                <div style={{ fontSize: '0.78rem', color: '#d6e4fb' }}>{ch.description}</div>
                 {ch.systemTaught && (
-                  <div style={{ fontSize: '0.74rem', color: '#2d6a4f' }}>
+                  <div style={{ fontSize: '0.74rem', color: '#5efca8' }}>
                     <strong>Sistema ensinado:</strong> {ch.systemTaught}
                   </div>
                 )}

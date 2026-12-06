@@ -125,6 +125,10 @@ export function computeTileYields(
 
   // Bônus específicos da tribo
   const tribe = owner ? data.tribes[owner.tribeId] : undefined
+  const leaderHero = tribe ? data.heroes[tribe.heroId] : undefined
+  if (leaderHero?.economyTrait?.kind === 'forest_gold' && tile.nativeForest && !tile.deforested) {
+    y.gold += leaderHero.economyTrait.value
+  }
   if (tribe) {
     const b = tribe.bonus
     if (b.kind === 'resource_gold_double' && tile.resource === b.target) y.gold *= 2
@@ -275,6 +279,11 @@ export function computeCityStability(city: CityState, state: GameState, owner: P
     const rec = data.recipes[dish.recipeId]
     if (rec?.effectType === 'stability') stability += rec.effectValue
   }
+  // Traço econômico de estabilidade do Herói Líder
+  const leaderEcoStab = tribe ? data.heroes[tribe.heroId]?.economyTrait : undefined
+  if (leaderEcoStab?.kind === 'stability_bonus') {
+    stability += leaderEcoStab.value
+  }
 
   return Math.max(-5, Math.min(12, stability))
 }
@@ -353,6 +362,43 @@ export function computeCityYields(city: CityState, state: GameState, owner: Play
   }
   if (tribe?.bonus.kind === 'science_and_coffee') {
     total.science = Math.ceil(total.science * (1 + tribe.bonus.value))
+  }
+
+  // Traço econômico do Herói Líder da tribo
+  const leaderEco = tribe ? data.heroes[tribe.heroId]?.economyTrait : undefined
+  if (leaderEco) {
+    if (leaderEco.kind === 'capital_gold' && city.isCapital) {
+      total.gold += leaderEco.value
+    } else if (leaderEco.kind === 'city_production') {
+      total.production += leaderEco.value
+    } else if (leaderEco.kind === 'city_food') {
+      total.food += leaderEco.value
+    } else if (leaderEco.kind === 'city_science') {
+      total.science += leaderEco.value
+    } else if (leaderEco.kind === 'city_gold') {
+      total.gold += leaderEco.value
+    } else if (leaderEco.kind === 'river_food_gold') {
+      const ct = state.tiles[coordKey(city.coord)]
+      const isRiverCity = Boolean(
+        ct?.navigableRiver ||
+          (ct?.riverEdges.length ?? 0) > 0 ||
+          hexNeighbors(city.coord).some(nb => {
+            const nt = state.tiles[coordKey(nb)]
+            return Boolean(nt && (nt.navigableRiver || nt.riverEdges.length > 0))
+          }),
+      )
+      if (isRiverCity) {
+        total.food += leaderEco.value
+        total.gold += leaderEco.value
+      }
+    } else if (leaderEco.kind === 'coastal_gold') {
+      const isCoastal =
+        city.districts.some(d => d.type === 'porto') ||
+        hexNeighbors(city.coord).some(nb => state.tiles[coordKey(nb)]?.biome === 'agua')
+      if (isCoastal) {
+        total.gold += leaderEco.value
+      }
+    }
   }
 
   // Tecnologias multiplicadoras (Casa de Fundição +15% ouro, Imprensa +15% ciência)

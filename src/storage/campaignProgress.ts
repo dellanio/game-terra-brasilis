@@ -12,7 +12,7 @@ export interface CampaignProgress {
   campaignWarPoints: number
 }
 
-const STORAGE_KEY = 'pindorama_campaign_progress_v1'
+const STORAGE_KEY = 'terra_brasilis_campaign_progress_v1'
 
 let memoryFallback: CampaignProgress = {
   chapters: {},

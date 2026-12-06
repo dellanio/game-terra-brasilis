@@ -94,6 +94,8 @@ export interface UnitDef {
   readonly ignoresRiverPenalty?: boolean
   readonly siegeBonus?: number
   readonly naval?: boolean
+  readonly navalRole?: 'fluvial' | 'escolta' | 'capital' | 'submarino' | 'porta_avioes'
+  readonly coastalBombardBonus?: number
   readonly canEmbarkFree?: boolean
   readonly canFoundCity?: boolean
   readonly buildCharges?: number
@@ -112,6 +114,43 @@ export interface HeroDef {
   readonly name: string
   readonly tribeId: string
   readonly heroClass: HeroClass
+  readonly leaderTitle?: string
+  readonly portraitUrl?: string
+  readonly economyTrait?: {
+    readonly name: string
+    readonly kind:
+      | 'capital_gold'
+      | 'city_production'
+      | 'city_food'
+      | 'city_science'
+      | 'city_gold'
+      | 'trade_gold_pct'
+      | 'tech_discount_pct'
+      | 'building_discount_pct'
+      | 'forest_gold'
+      | 'river_food_gold'
+      | 'coastal_gold'
+      | 'stability_bonus'
+    readonly value: number
+    readonly description: string
+  }
+  readonly strategyTrait?: {
+    readonly name: string
+    readonly kind:
+      | 'forest_combat_pct'
+      | 'home_defense_pct'
+      | 'attack_bonus_pct'
+      | 'cavalry_attack_pct'
+      | 'ranged_attack_pct'
+      | 'naval_combat_pct'
+      | 'city_defense_flat'
+      | 'siege_city_pct'
+      | 'extra_vision'
+      | 'fortify_heal_bonus'
+      | 'xp_gain_pct'
+    readonly value: number
+    readonly description: string
+  }
   readonly bio: string
   readonly abilityId: string
   readonly abilityName: string
@@ -301,7 +340,18 @@ export interface ScenarioDef {
     readonly whatHappened: string
   }
   readonly whatIfVariantId?: string
-  readonly mapType: 'pequeno_m0' | 'duelo_m1' | 'aleatorio' | 'brasil_historico' | 'campanha'
+  readonly mapType:
+    | 'pequeno_m0'
+    | 'duelo_m1'
+    | 'aleatorio'
+    | 'brasil_historico'
+    | 'campanha'
+    | 'continente'
+    | 'ilhas'
+    | 'dois_continentes'
+    | 'bacia_amazonica'
+    | 'sertao_cerrado'
+    | 'peninsulas_sul'
   readonly mapWidth: number
   readonly mapHeight: number
   readonly allowedBiomes?: readonly string[]

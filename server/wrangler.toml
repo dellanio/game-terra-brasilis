@@ -1,4 +1,4 @@
-name = "pindorama-edge"
+name = "terra-brasilis-edge"
 main = "src/index.ts"
 compatibility_date = "2026-04-01"
 compatibility_flags = ["nodejs_compat"]
@@ -7,7 +7,7 @@ compatibility_flags = ["nodejs_compat"]
 ALLOWED_ORIGIN = "*"
 SEASON_LENGTH_DAYS = "28"
 MAX_ROOM_IDLE_HOURS = "168"
-PUBLIC_GAME_URL = "https://pindorama-kcbjys7n.manus.game"
+PUBLIC_GAME_URL = "https://terra-brasilis.manus.game"
 
 [[durable_objects.bindings]]
 name = "MATCH_ROOMS"

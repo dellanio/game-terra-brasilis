@@ -1,4 +1,4 @@
-# Catálogo de Assets 3D e Orçamentos Técnicos — Pindorama (Terra Brasilis)
+# Catálogo de Assets 3D e Orçamentos Técnicos — Terra Brasilis
 
 Este documento lista todos os modelos 3D necessários para substituir os placeholders procedurais por malhas `.glb` definitivas (GDD seção 11), incluindo IDs exatos em `public/assets/manifest.json`, orçamentos de triângulos, tamanho de textura, animações e fluxo de integração.
 

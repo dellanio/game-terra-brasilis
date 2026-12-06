@@ -1,7 +1,17 @@
+import brazilGeoRaw from '../data/brazilGeo.json'
 import { coordKey, hexDirectionIndex, hexDistance, hexInRadius, hexNeighbors, offsetToAxial } from './hex'
 import type { AxialCoord, HexKey } from './hex'
 import { nextInt, nextRandom } from './rng'
-import type { EnchantedState, FreePeopleState, FreePeopleType, GameData, HexTile, ReliefType, RiverBasin, ScenarioDef } from './types'
+import type {
+  EnchantedState,
+  FreePeopleState,
+  FreePeopleType,
+  GameData,
+  HexTile,
+  ReliefType,
+  RiverBasin,
+  ScenarioDef,
+} from './types'
 
 export interface GeneratedMapResult {
   tiles: Record<HexKey, HexTile>
@@ -11,71 +21,118 @@ export interface GeneratedMapResult {
   rngState: number
 }
 
+export interface MapPresetInfo {
+  readonly id: ScenarioDef['mapType']
+  readonly name: string
+  readonly tag: string
+  readonly description: string
+  readonly biomesLabel: string
+}
+
+export const SELECTABLE_MAPS: readonly MapPresetInfo[] = [
+  {
+    id: 'continente',
+    name: 'Continente Terra Brasilis',
+    tag: 'Equilibrado',
+    description: 'Grande massa continental com todos os 6 biomas brasileiros, serras centrais e grandes rios navegáveis.',
+    biomesLabel: 'Todos os 6 Biomas',
+  },
+  {
+    id: 'ilhas',
+    name: 'Arquipélago & Ilhas Tropicais',
+    tag: 'Naval',
+    description: 'Múltiplas ilhas cercadas por mar aberto — domínio de portos, frotas de guerra e desembarques anfíbios.',
+    biomesLabel: 'Mata Atlântica · Amazônia · Mares',
+  },
+  {
+    id: 'dois_continentes',
+    name: 'Dois Continentes',
+    tag: 'Expansão',
+    description: 'Duas grandes massas de terra separadas por um canal oceânico estratégico — conquiste sua margem e cruze o mar.',
+    biomesLabel: 'Norte/Sul · Canal Naval',
+  },
+  {
+    id: 'bacia_amazonica',
+    name: 'Bacia Amazônica & Pantanal',
+    tag: 'Fluvial',
+    description: 'Selva densa, várzeas sazonais e rios navegáveis entrelaçados — ideal para emboscadas e Pactos dos Encantados.',
+    biomesLabel: 'Amazônia · Pantanal · Rios',
+  },
+  {
+    id: 'sertao_cerrado',
+    name: 'Sertão, Caatinga & Cerrado',
+    tag: 'Árido & Ouro',
+    description: 'Chapadões dourados, caatinga severa, colinas ricas em minério e oásis ao longo do Rio São Francisco.',
+    biomesLabel: 'Caatinga · Cerrado · Colinas',
+  },
+  {
+    id: 'peninsulas_sul',
+    name: 'Penínsulas & Pampas do Sul',
+    tag: 'Costeiro & Cavalaria',
+    description: 'Litoral recortado com baías profundas, Serras do Mar e vastos Pampas para cavalaria e marinha costeira.',
+    biomesLabel: 'Pampa · Mata Atlântica · Baías',
+  },
+  {
+    id: 'brasil_historico',
+    name: 'Mapa Histórico do Brasil',
+    tag: 'Oficial',
+    description: 'Contorno geográfico fiel aos 27 estados brasileiros com biomas autênticos e as 4 grandes bacias fluviais.',
+    biomesLabel: 'Geografia Real do Brasil',
+  },
+]
+
 const FREE_PEOPLE_NAMES: Record<FreePeopleType, readonly string[]> = {
   aldeia: ['Aldeia Tupinambá', 'Aldeia Guarani', 'Aldeia Yanomami', 'Aldeia Munduruku', 'Aldeia Xavante', 'Aldeia Cariri'],
   quilombo: ['Quilombo dos Palmares', 'Quilombo Kalunga', 'Quilombo do Piolho', 'Quilombo do Ambrósio'],
   missao: ['Missão São Miguel', 'Missão de Ibiapaba', 'Missão do Tapajós', 'Missão São Nicolau'],
 }
 
-// Polígono estilizado fiel ao contorno geográfico do Brasil em coordenadas normalizadas [0..1]
-const BRAZIL_POLYGON: ReadonlyArray<readonly [number, number]> = [
-  [0.50, 0.04], // Oiapoque (AP)
-  [0.58, 0.16], // Foz do Amazonas (PA)
-  [0.68, 0.22], // São Luís (MA)
-  [0.81, 0.25], // Fortaleza (CE)
-  [0.91, 0.30], // Natal (RN)
-  [0.90, 0.39], // Recife (PE)
-  [0.86, 0.46], // Maceió / Aracaju (AL/SE)
-  [0.80, 0.52], // Salvador (BA)
-  [0.79, 0.60], // Sul da Bahia
-  [0.79, 0.67], // Vitória (ES)
-  [0.74, 0.74], // Rio de Janeiro (RJ)
-  [0.64, 0.76], // Santos (SP)
-  [0.60, 0.85], // Florianópolis (SC)
-  [0.52, 0.96], // Chuí (RS)
-  [0.42, 0.91], // Fronteira Oeste RS
-  [0.48, 0.79], // Foz do Iguaçu (PR)
-  [0.38, 0.66], // Corumbá / Pantanal (MS)
-  [0.34, 0.52], // Cáceres (MT)
-  [0.22, 0.42], // Guajará-Mirim (RO)
-  [0.07, 0.36], // Cruzeiro do Sul (AC)
-  [0.12, 0.22], // Tabatinga (AM)
-  [0.18, 0.12], // Cabeça do Cachorro (AM)
-  [0.34, 0.04], // Monte Roraima (RR)
-  [0.44, 0.09], // Fronteira Norte
-]
+interface BrazilGeoEntry {
+  center: [number, number]
+  polygons: Array<Array<[number, number]>>
+}
 
-function isInsideBrazilPolygon(x: number, y: number): boolean {
+const BRAZIL_GEO = brazilGeoRaw as unknown as Record<string, BrazilGeoEntry>
+const BRAZIL_STATE_RINGS: ReadonlyArray<ReadonlyArray<readonly [number, number]>> = Object.values(BRAZIL_GEO).flatMap(
+  st => st.polygons,
+)
+
+function pointInRing(x: number, y: number, ring: ReadonlyArray<readonly [number, number]>): boolean {
   let inside = false
-  for (let i = 0, j = BRAZIL_POLYGON.length - 1; i < BRAZIL_POLYGON.length; j = i, i += 1) {
-    const xi = BRAZIL_POLYGON[i]![0]
-    const yi = BRAZIL_POLYGON[i]![1]
-    const xj = BRAZIL_POLYGON[j]![0]
-    const yj = BRAZIL_POLYGON[j]![1]
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i, i += 1) {
+    const xi = ring[i]![0]
+    const yi = ring[i]![1]
+    const xj = ring[j]![0]
+    const yj = ring[j]![1]
     const intersect = (yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi + 1e-9) + xi
     if (intersect) inside = !inside
   }
   return inside
 }
 
+/** Verifica se (normCol, normRow) cai dentro do contorno real do Brasil (com margem costeira de 6%). */
+function isInsideRealBrazil(normCol: number, normRow: number): boolean {
+  const bx = (normCol - 0.06) / 0.88
+  const by = (normRow - 0.05) / 0.9
+  if (bx < 0 || bx > 1 || by < 0 || by > 1) return false
+  for (const ring of BRAZIL_STATE_RINGS) {
+    if (pointInRing(bx, by, ring)) return true
+  }
+  return false
+}
+
 function pickHistoricalBrazilBiome(nx: number, ny: number, noise: number): string {
-  const j = (noise - 0.5) * 0.04
-  const x = nx + j
-  const y = ny + j
-  // Pampa no extremo Sul (RS)
-  if (y >= 0.85) return 'pampa'
-  // Pantanal a oeste de MS e sudoeste de MT
-  if (x >= 0.33 && x <= 0.48 && y >= 0.55 && y <= 0.72) return 'pantanal'
-  // Amazônia no Norte e Noroeste
-  if (y < 0.43 && x < 0.65) return 'amazonia'
-  if (y < 0.30 && x < 0.70) return 'amazonia'
-  // Faixa costeira da Mata Atlântica (RN até SC + interior de PR/SP/RJ/ES)
-  if (y >= 0.34 && y < 0.52 && x >= 0.83) return 'mata_atlantica'
-  if (y >= 0.52 && y < 0.75 && x >= 0.72) return 'mata_atlantica'
-  if (y >= 0.70 && y < 0.85 && x >= 0.50) return 'mata_atlantica'
-  // Caatinga no semiárido nordestino
-  if (y >= 0.25 && y <= 0.56 && x >= 0.67 && x < 0.84) return 'caatinga'
-  // Cerrado no Planalto Central (GO, DF, TO, MG, MT, oeste da BA)
+  const j = (noise - 0.5) * 0.035
+  const x = (nx - 0.06) / 0.88 + j
+  const y = (ny - 0.05) / 0.9 + j
+  if (y >= 0.84) return 'pampa'
+  if (x >= 0.36 && x <= 0.52 && y >= 0.54 && y <= 0.72) return 'pantanal'
+  if (y < 0.42 && x < 0.64) return 'amazonia'
+  if (y < 0.28 && x < 0.72) return 'amazonia'
+  if (y >= 0.32 && y < 0.54 && x >= 0.87) return 'mata_atlantica'
+  if (y >= 0.54 && y < 0.76 && x >= 0.74) return 'mata_atlantica'
+  if (y >= 0.71 && y < 0.84 && x >= 0.52) return 'mata_atlantica'
+  if (y >= 0.22 && y <= 0.55 && x >= 0.72 && x < 0.9) return 'caatinga'
   return 'cerrado'
 }
 
@@ -125,13 +182,77 @@ function deterministicNoise(q: number, r: number, seedInt: number): number {
   return ((n ^ (n >>> 16)) >>> 0) / 4294967296
 }
 
-function pickBiomeByLatitude(
+/** Ruído suave interpolado 2D para formas de ilhas, continentes e penínsulas naturais. */
+function smoothNoise(x: number, y: number, freq: number, seedInt: number): number {
+  const sx = x * freq
+  const sy = y * freq
+  const x0 = Math.floor(sx)
+  const y0 = Math.floor(sy)
+  const fx = sx - x0
+  const fy = sy - y0
+  const ux = fx * fx * (3 - 2 * fx)
+  const uy = fy * fy * (3 - 2 * fy)
+  const v00 = deterministicNoise(x0, y0, seedInt)
+  const v10 = deterministicNoise(x0 + 1, y0, seedInt)
+  const v01 = deterministicNoise(x0, y0 + 1, seedInt)
+  const v11 = deterministicNoise(x0 + 1, y0 + 1, seedInt)
+  const top = v00 + (v10 - v00) * ux
+  const bot = v01 + (v11 - v01) * ux
+  return top + (bot - top) * uy
+}
+
+function fbmNoise(x: number, y: number, seedInt: number): number {
+  return (
+    smoothNoise(x, y, 4.2, seedInt) * 0.58 +
+    smoothNoise(x + 3.1, y - 1.7, 8.5, seedInt ^ 0x3c79) * 0.28 +
+    smoothNoise(x - 2.3, y + 4.9, 15.0, seedInt ^ 0x91e5) * 0.14
+  )
+}
+
+function pickBiomeByMapType(
+  mapType: ScenarioDef['mapType'],
   normRow: number,
   normCol: number,
   noise: number,
+  noise2: number,
   allowedBiomes: readonly string[],
 ): string {
   const has = (id: string) => allowedBiomes.includes(id)
+  const pickFallback = (prefs: string[]) => prefs.find(p => has(p)) ?? allowedBiomes[0] ?? 'cerrado'
+
+  if (mapType === 'ilhas') {
+    if (normRow < 0.32) return pickFallback(noise > 0.45 ? ['amazonia', 'mata_atlantica'] : ['mata_atlantica', 'amazonia'])
+    if (normRow < 0.7) {
+      if (noise > 0.62) return pickFallback(['mata_atlantica', 'cerrado'])
+      if (noise > 0.34) return pickFallback(['cerrado', 'mata_atlantica'])
+      return pickFallback(['caatinga', 'pantanal', 'cerrado'])
+    }
+    return pickFallback(noise > 0.5 ? ['mata_atlantica', 'pampa'] : ['pampa', 'mata_atlantica'])
+  }
+
+  if (mapType === 'bacia_amazonica') {
+    if (noise > 0.66 && normRow > 0.48) return pickFallback(['pantanal', 'amazonia'])
+    if (noise2 > 0.78) return pickFallback(['cerrado', 'pantanal', 'amazonia'])
+    if (normRow > 0.62 && normCol > 0.68) return pickFallback(['mata_atlantica', 'pantanal', 'amazonia'])
+    return pickFallback(['amazonia', 'pantanal'])
+  }
+
+  if (mapType === 'sertao_cerrado') {
+    const r = normRow + (noise - 0.5) * 0.16
+    if (r < 0.48 && normCol > 0.32) return pickFallback(['caatinga', 'cerrado'])
+    if (noise2 > 0.84) return pickFallback(['pantanal', 'mata_atlantica', 'cerrado'])
+    if (r > 0.84 && noise > 0.55) return pickFallback(['pampa', 'cerrado'])
+    return pickFallback(['cerrado', 'caatinga'])
+  }
+
+  if (mapType === 'peninsulas_sul') {
+    const r = normRow + (noise - 0.5) * 0.12
+    if (r > 0.52) return pickFallback(noise2 > 0.64 ? ['mata_atlantica', 'pampa'] : ['pampa', 'mata_atlantica'])
+    if (normCol > 0.58) return pickFallback(['mata_atlantica', 'cerrado'])
+    if (r < 0.25 && noise > 0.55) return pickFallback(['pantanal', 'cerrado'])
+    return pickFallback(['cerrado', 'mata_atlantica', 'pampa'])
+  }
+
   if (allowedBiomes.length <= 3) {
     if (normRow < 0.36 + (noise - 0.5) * 0.14 && has('amazonia')) return 'amazonia'
     if (normRow < 0.68 + (noise - 0.5) * 0.14 && has('cerrado')) return 'cerrado'
@@ -139,7 +260,7 @@ function pickBiomeByLatitude(
     return allowedBiomes[0] ?? 'cerrado'
   }
 
-  // Distribuição dos 6 biomas inspirada na geografia do Brasil (com transição orgânica)
+  // Distribuição continental / dois_continentes inspirada na geografia do Brasil
   const jitter = (noise - 0.5) * 0.08
   const r = normRow + jitter
   const c = normCol + (noise - 0.5) * 0.06
@@ -164,6 +285,108 @@ function pickBiomeByLatitude(
   return allowedBiomes[Math.floor(noise * allowedBiomes.length) % allowedBiomes.length] ?? 'cerrado'
 }
 
+interface IslandCenter {
+  x: number
+  y: number
+  radius: number
+}
+
+function buildArchipelagoCenters(playerCount: number, seedInt: number): IslandCenter[] {
+  const count = Math.max(6, Math.min(10, playerCount + 2))
+  const centers: IslandCenter[] = []
+  let rng = seedInt ^ 0x71ab
+  const cols = count <= 6 ? 3 : 4
+  const rows = Math.ceil(count / cols)
+  for (let i = 0; i < count; i += 1) {
+    const c = i % cols
+    const r = Math.floor(i / cols)
+    const jx = nextRandom(rng)
+    rng = jx.nextState
+    const jy = nextRandom(rng)
+    rng = jy.nextState
+    const baseX = (c + 0.5) / cols
+    const baseY = (r + 0.5) / rows
+    centers.push({
+      x: Math.max(0.14, Math.min(0.86, baseX + (jx.value - 0.5) * 0.12)),
+      y: Math.max(0.14, Math.min(0.86, baseY + (jy.value - 0.5) * 0.12)),
+      radius: 0.145 + (jx.value * 0.035),
+    })
+  }
+  return centers
+}
+
+function computeIsWaterTile(
+  mapType: ScenarioDef['mapType'],
+  col: number,
+  row: number,
+  width: number,
+  height: number,
+  normCol: number,
+  normRow: number,
+  n1: number,
+  fbm: number,
+  islandCenters: readonly IslandCenter[],
+): boolean {
+  if (col === 0 || col === width - 1 || row === 0 || row === height - 1) return true
+
+  if (mapType === 'brasil_historico') {
+    return !isInsideRealBrazil(normCol, normRow)
+  }
+
+  if (mapType === 'ilhas') {
+    let minNormDist = Infinity
+    for (const isl of islandCenters) {
+      const d = Math.hypot((normCol - isl.x) * 1.05, normRow - isl.y) / isl.radius
+      if (d < minNormDist) minNormDist = d
+    }
+    const coastWarp = (fbm - 0.5) * 0.48
+    return minNormDist + coastWarp > 1.02
+  }
+
+  if (mapType === 'dois_continentes') {
+    const channelCenter = 0.5 + (fbm - 0.5) * 0.14
+    const channelHalfWidth = 0.085 + (n1 - 0.5) * 0.025
+    if (Math.abs(normCol - channelCenter) < channelHalfWidth) return true
+    const sideCenter = normCol < channelCenter ? 0.24 : 0.76
+    const dx = (normCol - sideCenter) / 0.24
+    const dy = (normRow - 0.5) / 0.45
+    return Math.hypot(dx, dy) > 1.04 + (fbm - 0.5) * 0.22
+  }
+
+  if (mapType === 'bacia_amazonica') {
+    const dx = (normCol - 0.5) * 2
+    const dy = (normRow - 0.5) * 2
+    const edge = Math.hypot(dx * 0.9, dy * 0.9)
+    // Baía larga na foz a leste + lagos interiores sutis
+    const riverMouthBay = normCol > 0.8 && Math.abs(normRow - 0.46) < 0.12
+    const interiorLake = fbm < 0.24 && edge < 0.72
+    return edge > 0.98 + (fbm - 0.5) * 0.14 || riverMouthBay || interiorLake
+  }
+
+  if (mapType === 'sertao_cerrado') {
+    const dx = (normCol - 0.5) * 2
+    const dy = (normRow - 0.5) * 2
+    const edge = Math.hypot(dx * 0.88, dy * 0.88)
+    return edge > 1.02 + (fbm - 0.5) * 0.14
+  }
+
+  if (mapType === 'peninsulas_sul') {
+    const dx = (normCol - 0.5) * 2
+    const dy = (normRow - 0.5) * 2
+    const angle = Math.atan2(dy, dx)
+    const lobes = 0.22 * Math.sin(angle * 3 + 0.7) + 0.12 * Math.cos(angle * 5 - 0.4)
+    const dist = Math.hypot(dx * 0.96, dy * 0.96)
+    const centralGulf = normCol > 0.58 && normCol < 0.82 && normRow > 0.36 && normRow < 0.62 && fbm < 0.55
+    return dist > 0.86 + lobes + (fbm - 0.5) * 0.18 || centralGulf
+  }
+
+  // 'continente' ou 'aleatorio' (padrão equilibrado)
+  const dx = (normCol - 0.5) * 2
+  const dy = (normRow - 0.5) * 2
+  const distEdge = Math.hypot(dx * 0.92, dy * 0.92)
+  return distEdge > 0.95 + (n1 - 0.5) * 0.14
+}
+
 export function generateMap(
   scenario: ScenarioDef,
   playerCount: number,
@@ -174,10 +397,13 @@ export function generateMap(
   let rng = seedInt
   const width = scenario.mapWidth
   const height = scenario.mapHeight
-  const isHistoricalBrazil = scenario.mapType === 'brasil_historico'
+  const mapType: ScenarioDef['mapType'] = scenario.mapType ?? 'continente'
+  const isHistoricalBrazil = mapType === 'brasil_historico'
   const allowedBiomes = scenario.allowedBiomes?.length
     ? scenario.allowedBiomes
     : data.biomeList.filter(b => b.enabled && b.id !== 'agua').map(b => b.id)
+
+  const islandCenters = mapType === 'ilhas' ? buildArchipelagoCenters(playerCount, seedInt) : []
 
   const tiles: Record<HexKey, HexTile> = {}
   const landCoords: AxialCoord[] = []
@@ -189,20 +415,22 @@ export function generateMap(
       const normRow = height > 1 ? row / (height - 1) : 0.5
       const n1 = deterministicNoise(coord.q, coord.r, seedInt)
       const n2 = deterministicNoise(coord.q + 17, coord.r - 11, seedInt ^ 0x55aa)
+      const fbm = fbmNoise(normCol, normRow, seedInt)
 
-      const dx = (normCol - 0.5) * 2
-      const dy = (normRow - 0.5) * 2
-      const distEdge = Math.hypot(dx * 0.92, dy * 0.92)
-      const isBorderWater =
-        col === 0 ||
-        col === width - 1 ||
-        row === 0 ||
-        row === height - 1 ||
-        (isHistoricalBrazil
-          ? !isInsideBrazilPolygon(normCol, normRow)
-          : distEdge > 0.95 + (n1 - 0.5) * 0.14)
+      const isWater = computeIsWaterTile(
+        mapType,
+        col,
+        row,
+        width,
+        height,
+        normCol,
+        normRow,
+        n1,
+        fbm,
+        islandCenters,
+      )
 
-      if (isBorderWater) {
+      if (isWater) {
         tiles[coordKey(coord)] = {
           q: coord.q,
           r: coord.r,
@@ -225,17 +453,37 @@ export function generateMap(
 
       const biome = isHistoricalBrazil
         ? pickHistoricalBrazilBiome(normCol, normRow, n1)
-        : pickBiomeByLatitude(normRow, normCol, n1, allowedBiomes)
+        : pickBiomeByMapType(mapType, normRow, normCol, n1, n2, allowedBiomes)
+
       let relief: ReliefType = 'plano'
       let elevation = 1
       const isSerraZone =
-        isHistoricalBrazil &&
-        ((normCol >= 0.62 && normCol <= 0.76 && normRow >= 0.58 && normRow <= 0.74) || // Espinhaço / Serra do Mar
-          (normCol >= 0.54 && normCol <= 0.62 && normRow >= 0.77 && normRow <= 0.86)) // Serra Geral
-      if (n2 > (isSerraZone ? 0.72 : 0.85)) {
+        (isHistoricalBrazil &&
+          ((normCol >= 0.62 && normCol <= 0.78 && normRow >= 0.56 && normRow <= 0.74) ||
+            (normCol >= 0.52 && normCol <= 0.64 && normRow >= 0.75 && normRow <= 0.86))) ||
+        (mapType === 'peninsulas_sul' && normRow >= 0.35 && normRow <= 0.68 && normCol >= 0.45 && normCol <= 0.72)
+
+      const serraThreshold =
+        mapType === 'sertao_cerrado'
+          ? 0.83
+          : mapType === 'bacia_amazonica'
+            ? 0.94
+            : isSerraZone
+              ? 0.72
+              : 0.86
+      const colinaThreshold =
+        mapType === 'sertao_cerrado'
+          ? 0.52
+          : mapType === 'bacia_amazonica'
+            ? 0.82
+            : isSerraZone
+              ? 0.45
+              : 0.66
+
+      if (n2 > serraThreshold) {
         relief = 'serra'
         elevation = 3
-      } else if (n2 > (isSerraZone ? 0.45 : 0.65)) {
+      } else if (n2 > colinaThreshold) {
         relief = 'colina'
         elevation = 2
       }
@@ -262,58 +510,72 @@ export function generateMap(
     }
   }
 
-  // Rios navegáveis (1 a 3 grandes bacias cortando o continente)
+  // Rios navegáveis específicos de cada mapa
   if (isHistoricalBrazil) {
-    // 4 grandes bacias navegáveis reais do Brasil (GDD seção 3)
-    carveRiverPath(tiles, width, height, [[0.13, 0.24], [0.31, 0.22], [0.46, 0.20], [0.56, 0.18]], 'solimoes')
-    carveRiverPath(tiles, width, height, [[0.65, 0.62], [0.71, 0.52], [0.76, 0.44], [0.85, 0.44]], 'sao_francisco')
-    carveRiverPath(tiles, width, height, [[0.58, 0.64], [0.54, 0.72], [0.50, 0.78]], 'parana')
-    carveRiverPath(tiles, width, height, [[0.41, 0.52], [0.40, 0.62], [0.41, 0.68]], 'paraguai')
-  } else {
+    carveRiverPath(tiles, width, height, [[0.14, 0.25], [0.32, 0.23], [0.46, 0.21], [0.58, 0.18]], 'solimoes')
+    carveRiverPath(tiles, width, height, [[0.66, 0.61], [0.72, 0.51], [0.78, 0.43], [0.87, 0.41]], 'sao_francisco')
+    carveRiverPath(tiles, width, height, [[0.6, 0.63], [0.55, 0.72], [0.5, 0.79]], 'parana')
+    carveRiverPath(tiles, width, height, [[0.43, 0.52], [0.43, 0.62], [0.44, 0.69]], 'paraguai')
+  } else if (mapType === 'bacia_amazonica') {
+    carveRiverPath(tiles, width, height, [[0.08, 0.45], [0.32, 0.42], [0.58, 0.46], [0.88, 0.46]], 'solimoes')
+    carveRiverPath(tiles, width, height, [[0.18, 0.16], [0.36, 0.3], [0.48, 0.44]], 'solimoes')
+    carveRiverPath(tiles, width, height, [[0.22, 0.82], [0.42, 0.64], [0.56, 0.47]], 'paraguai')
+    carveRiverPath(tiles, width, height, [[0.66, 0.82], [0.68, 0.62], [0.74, 0.46]], 'parana')
+  } else if (mapType === 'sertao_cerrado') {
+    carveRiverPath(tiles, width, height, [[0.22, 0.78], [0.42, 0.56], [0.64, 0.38], [0.88, 0.34]], 'sao_francisco')
+    carveRiverPath(tiles, width, height, [[0.16, 0.3], [0.38, 0.48], [0.46, 0.56]], 'parana')
+  } else if (mapType === 'peninsulas_sul') {
+    carveRiverPath(tiles, width, height, [[0.26, 0.22], [0.36, 0.48], [0.34, 0.78]], 'parana')
+    carveRiverPath(tiles, width, height, [[0.42, 0.66], [0.58, 0.76], [0.78, 0.74]], 'paraguai')
+  } else if (mapType === 'dois_continentes') {
+    carveRiverPath(tiles, width, height, [[0.12, 0.32], [0.26, 0.46], [0.38, 0.48]], 'solimoes')
+    carveRiverPath(tiles, width, height, [[0.88, 0.34], [0.74, 0.52], [0.62, 0.56]], 'sao_francisco')
+  } else if (mapType !== 'ilhas') {
     const riverCount = width >= 20 ? 3 : 1
     for (let rIdx = 0; rIdx < riverCount; rIdx += 1) {
-    const startRow = Math.max(1, Math.min(height - 2, Math.floor(((rIdx + 1) / (riverCount + 1)) * height)))
-    let col = 1
-    let row = startRow
-    const basin: RiverBasin = rIdx === 0 ? 'solimoes' : rIdx === 1 ? 'sao_francisco' : 'parana'
-    let prevCoord: AxialCoord | null = null
-    while (col < width - 1) {
-      const cur = offsetToAxial(col, row)
-      const tile = tiles[coordKey(cur)]
-      if (tile && tile.biome !== 'agua') {
-        tile.navigableRiver = true
-        tile.riverBasin = basin
-        if (tile.relief === 'serra') {
-          tile.relief = 'plano'
-          tile.elevation = 1
-        }
-        if (prevCoord) {
-          const dir = hexDirectionIndex(prevCoord, cur)
-          if (dir >= 0) {
-            const prevTile = tiles[coordKey(prevCoord)]
-            if (prevTile && !prevTile.riverEdges.includes(dir)) prevTile.riverEdges.push(dir)
-            const opp = (dir + 3) % 6
-            if (!tile.riverEdges.includes(opp)) tile.riverEdges.push(opp)
+      const startRow = Math.max(1, Math.min(height - 2, Math.floor(((rIdx + 1) / (riverCount + 1)) * height)))
+      let col = 1
+      let row = startRow
+      const basin: RiverBasin = rIdx === 0 ? 'solimoes' : rIdx === 1 ? 'sao_francisco' : 'parana'
+      let prevCoord: AxialCoord | null = null
+      while (col < width - 1) {
+        const cur = offsetToAxial(col, row)
+        const tile = tiles[coordKey(cur)]
+        if (tile && tile.biome !== 'agua') {
+          tile.navigableRiver = true
+          tile.riverBasin = basin
+          if (tile.relief === 'serra') {
+            tile.relief = 'plano'
+            tile.elevation = 1
+          }
+          if (prevCoord) {
+            const dir = hexDirectionIndex(prevCoord, cur)
+            if (dir >= 0) {
+              const prevTile = tiles[coordKey(prevCoord)]
+              if (prevTile && !prevTile.riverEdges.includes(dir)) prevTile.riverEdges.push(dir)
+              const opp = (dir + 3) % 6
+              if (!tile.riverEdges.includes(opp)) tile.riverEdges.push(opp)
+            }
           }
         }
+        prevCoord = cur
+        col += 1
+        const step = nextInt(rng, -1, 1)
+        rng = step.nextState
+        if (step.value !== 0) {
+          row = Math.max(1, Math.min(height - 2, row + step.value))
+        }
       }
-      prevCoord = cur
-      col += 1
-      const step = nextInt(rng, -1, 1)
-      rng = step.nextState
-      if (step.value !== 0) {
-        row = Math.max(1, Math.min(height - 2, row + step.value))
-      }
-    }
     }
   }
 
   // Distribuição de recursos conforme bioma e relevo
+  const resourceChance = mapType === 'sertao_cerrado' ? 0.31 : 0.25
   for (const coord of landCoords) {
     const tile = tiles[coordKey(coord)]!
     const roll = nextRandom(rng)
     rng = roll.nextState
-    if (roll.value > 0.25) continue
+    if (roll.value > resourceChance) continue
     const matching = data.resourceList.filter(res => {
       if (!res.biomes.includes(tile.biome)) return false
       if (res.relief && !res.relief.includes(tile.relief)) return false
@@ -326,7 +588,8 @@ export function generateMap(
     }
   }
 
-  // Peixe em algumas casas costeiras
+  // Peixe em casas costeiras (mais abundante em mapas navais: ilhas e penínsulas)
+  const fishChance = mapType === 'ilhas' ? 0.28 : mapType === 'peninsulas_sul' ? 0.22 : 0.16
   for (const tile of Object.values(tiles)) {
     if (tile.biome !== 'agua') continue
     const nearLand = hexNeighbors(tile).some(nb => {
@@ -336,32 +599,36 @@ export function generateMap(
     if (!nearLand) continue
     const roll = nextRandom(rng)
     rng = roll.nextState
-    if (roll.value < 0.16 && data.resources.peixe) {
+    if (roll.value < fishChance && data.resources.peixe) {
       tile.resource = 'peixe'
     }
   }
 
   // Escolha de posições iniciais bem espaçadas para os jogadores
+  const minNeighbors = mapType === 'ilhas' ? 3 : 5
   const validStarts = landCoords.filter(c => {
     const t = tiles[coordKey(c)]!
     if (t.relief === 'serra') return false
     const landAround = hexInRadius(c, 1).filter(n => {
       const nt = tiles[coordKey(n)]
-      return nt && nt.biome !== 'agua'
+      return nt && nt.biome !== 'agua' && nt.relief !== 'serra'
     })
-    return landAround.length >= 5
+    return landAround.length >= minNeighbors
   })
 
   const starts: AxialCoord[] = []
-  const pool = validStarts.length > 0 ? validStarts : landCoords
+  const pool = validStarts.length >= playerCount ? validStarts : landCoords.filter(c => tiles[coordKey(c)]?.relief !== 'serra')
+  const finalPool = pool.length > 0 ? pool : landCoords
   const minDist = Math.max(4, Math.floor(Math.min(width, height) / Math.max(2, Math.ceil(Math.sqrt(playerCount)))))
 
-  if (isHistoricalBrazil && tribeIds && tribeIds.length > 0 && pool.length > 0) {
-    // Posiciona cada tribo na localização geográfica real de sua capital (historicalCapitalNorm)
+  if (isHistoricalBrazil && tribeIds && tribeIds.length > 0 && finalPool.length > 0) {
     for (const tid of tribeIds) {
       const tribe = data.tribes[tid]
-      const targetCol = Math.round((tribe?.historicalCapitalNorm.x ?? 0.5) * (width - 1))
-      const targetRow = Math.round((tribe?.historicalCapitalNorm.y ?? 0.5) * (height - 1))
+      const geoEntry = tribe ? BRAZIL_GEO[tribe.code] : undefined
+      const normX = geoEntry ? 0.06 + geoEntry.center[0] * 0.88 : (tribe?.historicalCapitalNorm.x ?? 0.5)
+      const normY = geoEntry ? 0.05 + geoEntry.center[1] * 0.9 : (tribe?.historicalCapitalNorm.y ?? 0.5)
+      const targetCol = Math.round(normX * (width - 1))
+      const targetRow = Math.round(normY * (height - 1))
       const targetAxial = offsetToAxial(targetCol, targetRow)
       let bestCoord: AxialCoord | null = null
       let bestScore = Infinity
@@ -381,15 +648,15 @@ export function generateMap(
       }
       starts.push(bestCoord)
     }
-  } else if (pool.length > 0) {
-    const firstIdx = nextInt(rng, 0, Math.max(0, Math.floor(pool.length * 0.22)))
+  } else if (finalPool.length > 0) {
+    const firstIdx = nextInt(rng, 0, Math.max(0, Math.floor(finalPool.length * 0.25)))
     rng = firstIdx.nextState
-    starts.push(pool[firstIdx.value]!)
+    starts.push(finalPool[firstIdx.value]!)
 
-    while (starts.length < playerCount && starts.length < pool.length) {
+    while (starts.length < playerCount && starts.length < finalPool.length) {
       let bestCoord: AxialCoord | null = null
       let bestMinD = -1
-      for (const candidate of pool) {
+      for (const candidate of finalPool) {
         if (starts.some(s => coordKey(s) === coordKey(candidate))) continue
         let nearest = Infinity
         for (const s of starts) {
@@ -415,6 +682,21 @@ export function generateMap(
     const nbs = hexNeighbors(s)
       .map(n => tiles[coordKey(n)])
       .filter((t): t is HexTile => Boolean(t && t.biome !== 'agua'))
+    // Garante pelo menos 2 vizinhos caminháveis ao lado da capital (mesmo em ilhas compactas)
+    if (nbs.length < 2) {
+      for (const nb of hexNeighbors(s)) {
+        const nt = tiles[coordKey(nb)]
+        if (nt && nt.biome === 'agua') {
+          nt.biome = st?.biome && st.biome !== 'agua' ? st.biome : 'mata_atlantica'
+          nt.relief = 'plano'
+          nt.elevation = 1
+          nt.nativeForest = nt.biome === 'mata_atlantica' || nt.biome === 'amazonia'
+          nbs.push(nt)
+          landCoords.push({ q: nt.q, r: nt.r })
+          if (nbs.length >= 2) break
+        }
+      }
+    }
     if (nbs.length > 0 && !nbs.some(t => t.resource)) {
       nbs[0]!.resource = data.resources.mandioca ? 'mandioca' : data.resourceList[0]?.id
     }
@@ -470,7 +752,6 @@ export function generateMap(
         if (usedEncCoords.some(u => hexDistance(u, t) < 2)) return false
         return true
       })
-      // Fallback suave para rios se não encontrou tile com riverEdges no bioma
       const poolEnc =
         candidates.length > 0
           ? candidates
@@ -487,7 +768,6 @@ export function generateMap(
       rng = pick.nextState
       const chosen = poolEnc[pick.value]!
       usedEncCoords.push(chosen)
-      // Mapinguari guarda um recurso raro no coração da mata
       if (encDef.isBoss && !chosen.resource) {
         chosen.resource = data.resources.ouro ? 'ouro' : data.resources.borracha ? 'borracha' : data.resourceList[0]?.id
       }

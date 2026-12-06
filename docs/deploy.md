@@ -1,4 +1,4 @@
-# Guia de Deploy — Pindorama (Frontend Estático + Backend Edge)
+# Guia de Deploy — Terra Brasilis (Frontend Estático + Backend Edge)
 
 O jogo foi arquitetado para funcionar **100% como site estático sem servidor** no modo padrão (single-player completo, campanha histórica, saves locais em IndexedDB, PWA offline, Desafio do Dia determinístico e modo local/mock de Guerra dos Estados e Partida por Link/Assíncrona). Quando você desejar ativar o placar nacional compartilhado e salas online entre dispositivos diferentes, basta publicar o backend em `server/` usando **Cloudflare Workers + Durable Objects** e configurar a variável `VITE_API_BASE_URL` no frontend.
 
@@ -23,8 +23,8 @@ Nenhuma regra do jogo é duplicada no backend: `MatchRoomDO.ts` importa `createG
 
 | Variável | Obrigatória | Padrão | Descrição |
 | --- | --- | --- | --- |
-| `ALLOWED_ORIGIN` | Recomendada | `*` | Origem permitida no CORS (ex.: `https://pindorama-kcbjys7n.manus.game`) |
-| `PUBLIC_GAME_URL` | Recomendada | `https://pindorama-kcbjys7n.manus.game` | URL pública usada para montar os links compartilháveis `?sala=PIN-XXXX` |
+| `ALLOWED_ORIGIN` | Recomendada | `*` | Origem permitida no CORS (ex.: `https://terra-brasilis.manus.game`) |
+| `PUBLIC_GAME_URL` | Recomendada | `https://terra-brasilis.manus.game` | URL pública usada para montar os links compartilháveis `?sala=PIN-XXXX` |
 | `SEASON_LENGTH_DAYS` | Opcional | `28` | Duração de cada temporada da Guerra dos Estados em dias (4 semanas) |
 | `MAX_ROOM_IDLE_HOURS` | Opcional | `168` | Tempo de referência para salas assíncronas ociosas (7 dias) |
 
@@ -32,7 +32,7 @@ Nenhuma regra do jogo é duplicada no backend: `MatchRoomDO.ts` importa `createG
 
 | Variável | Obrigatória | Padrão | Descrição |
 | --- | --- | --- | --- |
-| `VITE_API_BASE_URL` | Opcional | *(vazia — modo local/mock)* | URL base do Worker publicado (ex.: `https://pindorama-edge.SEU-SUBDOMINIO.workers.dev`). Quando vazia, o jogo utiliza `LocalRankingService`, `LocalDailyService` e `LocalMatchService` automaticamente |
+| `VITE_API_BASE_URL` | Opcional | *(vazia — modo local/mock)* | URL base do Worker publicado (ex.: `https://terra-brasilis-edge.SEU-SUBDOMINIO.workers.dev`). Quando vazia, o jogo utiliza `LocalRankingService`, `LocalDailyService` e `LocalMatchService` automaticamente |
 
 ---
 
@@ -59,7 +59,7 @@ Nenhuma regra do jogo é duplicada no backend: `MatchRoomDO.ts` importa `createG
    ```bash
    npm run deploy
    ```
-   O Wrangler retornará a URL do serviço, por exemplo `https://pindorama-edge.<seu-usuario>.workers.dev`.
+   O Wrangler retornará a URL do serviço, por exemplo `https://terra-brasilis-edge.<seu-usuario>.workers.dev`.
 
 ---
 
@@ -67,7 +67,7 @@ Nenhuma regra do jogo é duplicada no backend: `MatchRoomDO.ts` importa `createG
 
 1. Crie um arquivo `.env.production` na raiz do projeto (ou configure no seu provedor estático — Cloudflare Pages, Vercel, Netlify ou Manus Webdev):
    ```dotenv
-   VITE_API_BASE_URL=https://pindorama-edge.<seu-usuario>.workers.dev
+   VITE_API_BASE_URL=https://terra-brasilis-edge.<seu-usuario>.workers.dev
    ```
 2. Gere o build de produção:
    ```bash

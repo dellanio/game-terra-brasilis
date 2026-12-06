@@ -100,6 +100,13 @@ describe('Marco M3 — Sistemas completos do jogo base', () => {
     expect(fortCity.fortificationLevel).toBe(4)
     expect(fortCity.maxWallHp).toBe(160)
 
+    // Remove eventual guarnição em cima da cidade para testar diretamente o bombardeio da Fortaleza Nível 4
+    for (const [uid, u] of Object.entries(state.units)) {
+      if (u.ownerId === fortCity.ownerId && coordKey(u.coord) === coordKey(fortCity.coord)) {
+        delete state.units[uid]
+      }
+    }
+
     // Coloca infantaria sem cerco e artilharia com cerco adjacentes à cidade para validar regra da Fortaleza nível 4
     const adj = hexNeighbors(fortCity.coord).find(n => {
       const t = state.tiles[coordKey(n)]

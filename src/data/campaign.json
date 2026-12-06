@@ -1,7 +1,7 @@
 [
   {
-    "id": "camp_01_pindorama",
-    "name": "Cap. 1 — Pindorama",
+    "id": "camp_01_terra_brasilis",
+    "name": "Cap. 1 — Terras Originárias",
     "kind": "campanha",
     "chapterNumber": 1,
     "period": "Antes de 1500",
@@ -9,7 +9,7 @@
     "description": "Antes das caravelas, Ajuricaba guia seu povo pela Amazônia. Aprenda a explorar, fundar aldeias, firmar alianças com Povos Livres e respeitar os Encantados — até que velas surjam no horizonte.",
     "openingCordel": [
       "Antes das velas cruzarem o mar,",
-      "Pindorama pulsava em verde esplendor,",
+      "A Terra Brasilis pulsava em verde esplendor,",
       "Ajuricaba chamava seu povo a remar,",
       "Sob o canto da mata e do rio protetor."
     ],
@@ -18,7 +18,7 @@
       "figures": ["Ajuricaba (guia narrativo)", "Povos originários Tupi, Macro-Jê, Arawak e Karib"],
       "whatHappened": "Antes da chegada portuguesa em 1500, o território hoje chamado Brasil abrigava milhões de pessoas organizadas em centenas de povos indígenas com línguas, redes fluviais, manejo agroflorestal da Amazônia e saberes próprios. Ajuricaba, chefe Manaó do início do século XVIII, atua aqui como guia narrativo da ancestralidade amazônica."
     },
-    "whatIfVariantId": "whatif_01_pindorama",
+    "whatIfVariantId": "whatif_01_terra_brasilis",
     "mapType": "campanha",
     "mapWidth": 18,
     "mapHeight": 15,
@@ -33,9 +33,9 @@
     "playerTribeId": "amazonas",
     "aiTribeIds": ["para"],
     "aiCount": 1,
-    "seed": "campanha-cap-01-pindorama",
+    "seed": "campanha-cap-01-terra-brasilis",
     "tutorialSteps": [
-      "1. Clique no seu Batedor ou Guerreiro e mova-o para um hexágono iluminado para revelar a mata.",
+      "1. Selecione seu Batedor ou Guerreiro (botão esquerdo) e use o botão direito do mouse em um hexágono iluminado para revelar a mata.",
       "2. Clique no botão de Tecnologia no topo e escolha sua primeira pesquisa.",
       "3. Selecione um Colono e clique em Fundar Cidade a pelo menos 3 hexágonos da capital.",
       "4. Aproxime-se de uma Aldeia ou Povo Livre (ícone de tenda) e escolha Aliar.",
@@ -77,7 +77,7 @@
         "turn": 12,
         "id": "c1_evt_velas",
         "title": "Velas no Horizonte (1500)",
-        "description": "Mensageiros do litoral anunciam grandes embarcações de pano branco no mar. Um novo tempo se aproxima de Pindorama.",
+        "description": "Mensageiros do litoral anunciam grandes embarcações de pano branco no mar. Um novo tempo se aproxima da Terra Brasilis.",
         "effect": "message_only"
       }
     ],
@@ -856,8 +856,8 @@
   },
 
   {
-    "id": "whatif_01_pindorama",
-    "name": "E se? — Confederação de Pindorama",
+    "id": "whatif_01_terra_brasilis",
+    "name": "E se? — Confederação das Terras Originárias",
     "kind": "e_se",
     "period": "Variante Cap. 1 (1500+)",
     "description": "E se os povos originários tivessem formado uma confederação continental antes da chegada europeia? Partida curta de final aberto.",
@@ -878,7 +878,7 @@
     "playerTribeId": "amazonas",
     "aiTribeIds": ["para", "bahia", "rio_de_janeiro"],
     "aiCount": 3,
-    "seed": "whatif-01-pindorama",
+    "seed": "whatif-01-terra-brasilis",
     "victoryTypes": ["dominacao", "guardiao", "pontuacao"]
   },
   {

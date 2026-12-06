@@ -1,14 +1,14 @@
-# Pindorama — Terra Brasilis (Guerra dos Estados)
+# Terra Brasilis (Guerra dos Estados)
 
 Jogo de estratégia **4X por turnos em mapa hexagonal 3D** ambientado no Brasil, desenvolvido com **TypeScript estrito**, **Three.js (WebGL 2)**, **Preact** e **Vite**, com núcleo de regras 100% puro e determinístico compartilhado entre o cliente no navegador e o servidor de borda (**Cloudflare Workers + Durable Objects**).
 
 - **27 Tribos Brasileiras** (todos os 26 estados + Distrito Federal), cada uma com bônus próprio, unidade única, construção única, festa regional, falas regionais e herói histórico.
 - **6 Biomas Brasileiros ativos** (Amazônia, Mata Atlântica, Cerrado, Caatinga, Pantanal e Pampa — mais 5 biomas da expansão América do Sul prontos em dados desativados).
 - **6 Eras e 36 Tecnologias**, 7 Maravilhas Nacionais, distritos com bônus de adjacência, fortificações níveis 1–4, suprimento militar, ciclos econômicos, fenômenos naturais sazonais e vassalagem.
-- **Cultura Brasileira**: 8 Encantados do folclore, Vitória Guardião (Floresta em Pé), 27 Festas Regionais, 20 receitas de Cozinha Regional, 4 modos de Jeitinho Brasileiro, rivalidades históricas, Gazeta de Pindorama + cordel de 4 estrofes e replay acelerado exportável.
+- **Cultura Brasileira**: 8 Encantados do folclore, Vitória Guardião (Floresta em Pé), 27 Festas Regionais, 20 receitas de Cozinha Regional, 4 modos de Jeitinho Brasileiro, rivalidades históricas, Gazeta da Terra Brasilis + cordel de 4 estrofes e replay acelerado exportável.
 - **Campanha Histórica**: 10 capítulos históricos (com tutorial guiado no Capítulo 1), 3 estrelas por capítulo (30★), fichas históricas e 10 variantes liberáveis *“E se?”*.
 - **Online e Social**: Guerra dos Estados por temporada (placar ponderado por `pontos / √jogadores`), Desafio do Dia (semente diária UTC de 30 turnos com grade hexagonal compartilhável), Partida por Link e modo Assíncrono.
-- **Acabamento e Acessibilidade**: PWA offline, salvamento local em IndexedDB, Opções (áudio, qualidade gráfica, velocidade de animação e 4 modos de daltonismo/alto contraste), atalhos completos de teclado e **Pindorama-pédia** gerada a partir dos dados.
+- **Acabamento e Acessibilidade**: PWA offline, salvamento local em IndexedDB, Configurações (áudio, qualidade gráfica, velocidade de animação e 4 modos de daltonismo/alto contraste), atalhos completos de teclado e **Enciclopédia Terra Brasilis** gerada a partir dos dados.
 
 ---
 
@@ -53,7 +53,7 @@ Outros comandos disponíveis (todos sem passos manuais):
 │   │   ├── engine.ts           # Estado imutável + applyCommand(state, cmd, data) + vitórias
 │   │   ├── ai.ts               # IA por pontuação de ações respeitando névoa de guerra
 │   │   ├── campaign.ts         # Objetivos, estrelas, eventos datados e tutorial guiado
-│   │   ├── chronicle.ts        # Manchete da Gazeta de Pindorama + Cordel de 4 estrofes
+│   │   ├── chronicle.ts        # Manchete da Gazeta da Terra Brasilis + Cordel de 4 estrofes
 │   │   ├── daily.ts            # Desafio do Dia determinístico, grade hexagonal e placar ponderado
 │   │   └── save.ts             # Serialização determinística e verificação de replay
 │   ├── data/                   # TODO conteúdo balanceável do jogo em JSON puro
@@ -94,7 +94,7 @@ Outros comandos disponíveis (todos sem passos manuais):
 
 ## Como Adicionar Conteúdo Editando Apenas Arquivos JSON
 
-Todo o conteúdo do jogo é carregado e validado em tempo de inicialização por `src/core/dataLoader.ts` e automaticamente refletido na interface, na IA e na **Pindorama-pédia**. Nenhuma recompilação de regras é necessária para expandir o conteúdo abaixo.
+Todo o conteúdo do jogo é carregado e validado em tempo de inicialização por `src/core/dataLoader.ts` e automaticamente refletido na interface, na IA e na **Enciclopédia Terra Brasilis**. Nenhuma recompilação de regras é necessária para expandir o conteúdo abaixo.
 
 ### 1. Adicionar uma Nova Tribo
 

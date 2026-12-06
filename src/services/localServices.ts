@@ -28,11 +28,11 @@ import type {
   StateSeasonStanding,
 } from './types'
 
-const PROFILE_KEY = 'pindorama_profile_v1'
-const SEASON_KEY = 'pindorama_season_v1'
-const DAILY_KEY_PREFIX = 'pindorama_daily_scores_v1_'
-const ROOMS_KEY = 'pindorama_rooms_v1'
-const ROOM_TOKENS_KEY = 'pindorama_room_tokens_v1'
+const PROFILE_KEY = 'terra_brasilis_profile_v1'
+const SEASON_KEY = 'terra_brasilis_season_v1'
+const DAILY_KEY_PREFIX = 'terra_brasilis_daily_scores_v1_'
+const ROOMS_KEY = 'terra_brasilis_rooms_v1'
+const ROOM_TOKENS_KEY = 'terra_brasilis_room_tokens_v1'
 
 const memStorage = new Map<string, string>()
 
@@ -132,7 +132,7 @@ function buildInitialSeasonEntries(seasonNumber: number, data: GameData): Record
     roraima: 18,
   }
 
-  let rng = hashSeed(`pindorama-guerra-season-${seasonNumber}`)
+  let rng = hashSeed(`terra-brasilis-guerra-season-${seasonNumber}`)
   const entries: Record<string, { rawPoints: number; activePlayers: number }> = {}
   for (const tribe of data.tribeList) {
     const activePlayers = popTier[tribe.id] ?? 40
@@ -299,7 +299,7 @@ export class LocalDailyService implements DailyService {
   }
 
   private buildSeededDailyEntries(dateKey: string, tribeId: string): DailyScoreEntry[] {
-    let rng = hashSeed(`pindorama-daily-board-${dateKey}`)
+    let rng = hashSeed(`terra-brasilis-daily-board-${dateKey}`)
     const samplePlayers = [
       { name: 'BandeiranteSul', heart: 'rio_grande_do_sul' },
       { name: 'SertaoForte', heart: 'ceara' },
@@ -407,7 +407,7 @@ function getOriginSafe(): string {
   } catch {
     // Node
   }
-  return 'https://pindorama-kcbjys7n.manus.game'
+  return 'https://terra-brasilis.manus.game'
 }
 
 export class LocalMatchService implements MatchService {
@@ -419,7 +419,7 @@ export class LocalMatchService implements MatchService {
     this.data = data ?? loadGameData()
     try {
       if (typeof BroadcastChannel !== 'undefined') {
-        this.channel = new BroadcastChannel('pindorama_rooms_sync')
+        this.channel = new BroadcastChannel('terra_brasilis_rooms_sync')
       }
     } catch {
       this.channel = null
@@ -513,7 +513,7 @@ export class LocalMatchService implements MatchService {
     const scenario: ScenarioDef = {
       id: `sala_${roomId}`,
       name: `Sala ${roomId} (${options.turnMode === 'assincrono' ? 'Assíncrona' : 'Ao Vivo'})`,
-      description: 'Partida multijogador por link em Pindorama.',
+      description: 'Partida multijogador por link em Terra Brasilis.',
       kind: 'link_async',
       mapType: options.mapType,
       mapWidth: options.mapType === 'brasil_historico' ? 24 : 20,

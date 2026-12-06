@@ -6,6 +6,7 @@ import {
   canFoundCityAt,
   findBestDistrictTile,
   getAvailableTechsForPlayer,
+  getCityAt,
   getProductionCost,
   getTechCostForPlayer,
   getUnitReachableMap,
@@ -286,6 +287,13 @@ function pickCityProduction(
       const power = Math.max(u.strength, u.rangedStrength)
       score = (24 + power * 1.4 + deficit * 9 - cost * 0.25) * weights.aggression
       if (u.uniqueToTribe === player.tribeId) score += 10
+      if (u.naval && canBuildNaval) {
+        const ownShips = Object.values(state.units).filter(
+          x => x.ownerId === player.id && data.units[x.defId]?.naval && !data.units[x.defId]?.tradeType,
+        ).length
+        if (ownShips < Math.max(1, Math.floor(cityCount))) score += 14
+        if (u.navalRole === 'capital' || u.navalRole === 'porta_avioes') score += 6
+      }
     }
     score += rand() * weights.noise
     candidates.push({
@@ -586,8 +594,11 @@ function pickBestAttack(
     if (!preview.canAttack) continue
     const killBonus = preview.expectedDefenderDamage >= enemy.hp ? 48 : 0
     const deathPenalty = preview.expectedAttackerDamage >= unit.hp ? -36 : 0
+    // Prioridade tática para eliminar guarnição que protege uma cidade inimiga
+    const cityHere = getCityAt(state, enemy.coord)
+    const garrisonBonus = cityHere && cityHere.ownerId === enemy.ownerId ? 26 : 0
     const score =
-      (20 + preview.expectedDefenderDamage - preview.expectedAttackerDamage * 0.75 + killBonus + deathPenalty) *
+      (20 + preview.expectedDefenderDamage - preview.expectedAttackerDamage * 0.75 + killBonus + deathPenalty + garrisonBonus) *
       weights.aggression
     candidates.push({
       command: { type: 'ATTACK_UNIT', playerId: player.id, attackerId: unit.id, defenderId: enemy.id },

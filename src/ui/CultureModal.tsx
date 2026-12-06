@@ -42,7 +42,7 @@ export function CultureModal({
       <div class="panel-paper modal-card" style={{ maxWidth: 660 }} onClick={e => e.stopPropagation()}>
         <div class="context-header">
           <span class="context-title">Cultura, Folclore & Guardião (Seção 13)</span>
-          <button class="btn" onClick={onClose}>Fechar</button>
+          <button class="btn btn-close-x" onClick={onClose}>Fechar</button>
         </div>
 
         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 12 }}>
@@ -62,11 +62,11 @@ export function CultureModal({
 
         {tab === 'cozinha' && (
           <div>
-            <p style={{ fontSize: '0.82rem', color: '#4c2f19', marginBottom: 8 }}>
+            <p style={{ fontSize: '0.82rem', color: 'var(--ink-muted)', marginBottom: 8 }}>
               Combine dois recursos acessíveis (território ou rota comercial) para descobrir pratos regionais que concedem bônus por 6 turnos.
             </p>
             {player.activeDishes.length > 0 && (
-              <div style={{ padding: '6px 10px', marginBottom: 10, background: 'rgba(58,138,62,0.12)', borderRadius: 4, fontSize: '0.8rem' }}>
+              <div style={{ padding: '6px 10px', marginBottom: 10, background: 'rgba(34, 226, 125, 0.14)', border: '1px solid rgba(34, 226, 125, 0.4)', borderRadius: 6, fontSize: '0.8rem' }}>
                 <strong>Pratos ativos:</strong>{' '}
                 {player.activeDishes
                   .map(d => `${data.recipes[d.recipeId]?.name ?? d.recipeId} (${d.turnsRemaining}t)`)
@@ -96,7 +96,7 @@ export function CultureModal({
               </button>
             </div>
             {availableResources.length < 2 && (
-              <div style={{ fontSize: '0.78rem', color: '#8c3c19', marginBottom: 8 }}>
+              <div style={{ fontSize: '0.78rem', color: '#ffb86c', marginBottom: 8 }}>
                 Recursos disponíveis no momento: {availableResources.length === 0 ? 'nenhum' : availableResources.map(r => data.resources[r]?.name ?? r).join(', ')}. Expanda fronteiras ou abra rotas comerciais para reunir mais ingredientes.
               </div>
             )}
@@ -109,8 +109,8 @@ export function CultureModal({
                   <div key={rec.id} class="prod-item">
                     <div>
                       <strong>{discovered ? rec.name : 'Receita a descobrir'}</strong>{' '}
-                      <span style={{ fontSize: '0.76rem', color: '#5c4128' }}>({discovered ? ingNames : 'Experimente combinar recursos'})</span>
-                      <div style={{ fontSize: '0.76rem', color: '#4c2f19' }}>{discovered ? rec.description : `Região: ${rec.region}`}</div>
+                      <span style={{ fontSize: '0.76rem', color: 'var(--cyan)' }}>({discovered ? ingNames : 'Experimente combinar recursos'})</span>
+                      <div style={{ fontSize: '0.76rem', color: 'var(--ink-muted)' }}>{discovered ? rec.description : `Região: ${rec.region}`}</div>
                     </div>
                     {discovered && (
                       <button
@@ -138,7 +138,7 @@ export function CultureModal({
               <div class="prod-item">
                 <div>
                   <strong>Mover após atacar</strong>
-                  <div style={{ fontSize: '0.76rem', color: '#5a432d' }}>Permite que a unidade selecionada volte a se movimentar (+2 MP) mesmo depois de atacar.</div>
+                  <div style={{ fontSize: '0.76rem', color: 'var(--ink-muted)' }}>Permite que a unidade selecionada volte a se movimentar (+2 MP) mesmo depois de atacar.</div>
                 </div>
                 <button
                   class="btn btn-gold"
@@ -160,7 +160,7 @@ export function CultureModal({
               <div class="prod-item">
                 <div>
                   <strong>Concluir obra na hora</strong>
-                  <div style={{ fontSize: '0.76rem', color: '#5a432d' }}>Conclui imediatamente a produção civil/militar atual (ou +60 produção em Maravilha).</div>
+                  <div style={{ fontSize: '0.76rem', color: 'var(--ink-muted)' }}>Conclui imediatamente a produção civil/militar atual (ou +60 produção em Maravilha).</div>
                 </div>
                 <button
                   class="btn btn-gold"
@@ -182,7 +182,7 @@ export function CultureModal({
               <div class="prod-item">
                 <div>
                   <strong>Atravessar fronteiras fechadas</strong>
-                  <div style={{ fontSize: '0.76rem', color: '#5a432d' }}>Todas as suas unidades ignoram fronteiras fechadas até o fim deste turno.</div>
+                  <div style={{ fontSize: '0.76rem', color: 'var(--ink-muted)' }}>Todas as suas unidades ignoram fronteiras fechadas até o fim deste turno.</div>
                 </div>
                 <button
                   class="btn btn-gold"
@@ -199,7 +199,7 @@ export function CultureModal({
               <div class="prod-item">
                 <div>
                   <strong>Desfazer última jogada</strong>
-                  <div style={{ fontSize: '0.76rem', color: '#5a432d' }}>Volta exatamente ao estado anterior ao último comando deste turno.</div>
+                  <div style={{ fontSize: '0.76rem', color: 'var(--ink-muted)' }}>Volta exatamente ao estado anterior ao último comando deste turno.</div>
                 </div>
                 <button
                   class="btn btn-primary"
@@ -218,7 +218,7 @@ export function CultureModal({
 
         {tab === 'encantados' && (
           <div>
-            <p style={{ fontSize: '0.8rem', color: '#4c2f19', marginBottom: 8 }}>
+            <p style={{ fontSize: '0.8rem', color: 'var(--ink-muted)', marginBottom: 8 }}>
               Os 8 Encantados representam tradições vivas do Brasil. Aproxime uma unidade no mapa para firmar pacto, oferecer tributo, capturar o Saci ou enfrentar o Mapinguari.
               {state.cucaActiveTurns > 0 && ` ALERTA: A Cuca ronda o mapa (${state.cucaActiveTurns}t restantes) — mantenha guarnição nas cidades!`}
             </p>
@@ -244,9 +244,9 @@ export function CultureModal({
                 return (
                   <div key={def.id} class="prod-item">
                     <div>
-                      <strong>{def.name}</strong> <span style={{ fontSize: '0.75rem', color: '#7a4b1b' }}>· {statusLabel}</span>
-                      <div style={{ fontSize: '0.76rem', color: '#3a2a1a' }}>{def.mechanicDescription}</div>
-                      <div style={{ fontSize: '0.72rem', color: '#6b533b', fontStyle: 'italic' }}>{def.folkloreNote}</div>
+                      <strong>{def.name}</strong> <span style={{ fontSize: '0.75rem', color: '#ffe066' }}>· {statusLabel}</span>
+                      <div style={{ fontSize: '0.76rem', color: '#dbe8fd' }}>{def.mechanicDescription}</div>
+                      <div style={{ fontSize: '0.72rem', color: 'var(--ink-muted)', fontStyle: 'italic' }}>{def.folkloreNote}</div>
                     </div>
                     {inst && isVisible && inst.active && (
                       <button
@@ -272,7 +272,7 @@ export function CultureModal({
             <p style={{ fontSize: '0.84rem', marginBottom: 10 }}>
               <strong>Vitória Guardião (Floresta em Pé):</strong> a partir da Era 3, mantenha pelo menos 5 hexágonos de floresta nativa intactos (≥ 60% do seu território florestal preservado), seja o líder nacional em área preservada e atinja a meta de ouro por 3 turnos seguidos.
             </p>
-            <div style={{ display: 'grid', gap: 8, padding: 10, background: 'rgba(45,106,79,0.1)', borderRadius: 6, fontSize: '0.84rem' }}>
+            <div style={{ display: 'grid', gap: 8, padding: 10, background: 'rgba(34, 226, 125, 0.12)', border: '1px solid rgba(34, 226, 125, 0.35)', borderRadius: 6, fontSize: '0.84rem' }}>
               <div><strong>Era mínima:</strong> Era {guardian.currentEra} / {guardian.minEra} {guardian.currentEra >= guardian.minEra ? '(Liberada)' : '(Avance até a Era 3)'}</div>
               <div><strong>Floresta nativa em pé:</strong> {guardian.preservedNativeTiles} / {guardian.totalNativeTiles} hexágonos ({Math.round(guardian.preservedRatio * 100)}%)</div>
               <div><strong>Líder nacional em preservação:</strong> {guardian.isLeader ? 'Sim (1º lugar)' : 'Ainda não'}</div>

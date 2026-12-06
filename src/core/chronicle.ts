@@ -94,7 +94,7 @@ export function generateEndgameChronicle(state: GameState, data: GameData): Endg
 
   const rivalBeaten = runnerUp && tribe?.rivalTribeIds.includes(runnerUp.tribeId)
 
-  let headline = `${winner.name.toUpperCase()} CONQUISTA PINDORAMA!`
+  let headline = `${winner.name.toUpperCase()} CONQUISTA A TERRA BRASILIS!`
   if (vType === 'guardiao') {
     headline = `FLORESTA EM PÉ VENCE: ${winner.name.toUpperCase()} É O GUARDIÃO DO BRASIL!`
   } else if (vType === 'economica') {
@@ -178,7 +178,7 @@ export function generateEndgameChronicle(state: GameState, data: GameData): Endg
   const warPointsAwarded = rivalBeaten ? Math.round(baseWarPoints * 1.5) : baseWarPoints
 
   return {
-    paperName: 'GAZETA DE PINDORAMA',
+    paperName: 'GAZETA DA TERRA BRASILIS',
     editionLabel: `Edição Especial · Turno ${state.turn} · Era ${winner.era}`,
     headline,
     subheadline,

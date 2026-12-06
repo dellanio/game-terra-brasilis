@@ -2,34 +2,90 @@ import * as THREE from 'three'
 import { axialToWorld } from '../core/hex'
 import type { AxialCoord } from '../core/hex'
 import type { GameData, GameState } from '../core/types'
+import { CloudSystem } from './CloudSystem'
 import { EntityRenderer } from './EntityRenderer'
 import type { AssetManifest } from './EntityRenderer'
 import { HEX_RADIUS, MapMesh } from './MapMesh'
 import type { HighlightSet } from './MapMesh'
+import { VfxSystem } from './VfxSystem'
+import { SUN_DIR, SUN_OFFSET } from './lighting'
+import { GltfLibrary } from './assets/GltfLibrary'
+
+export { SUN_DIR, SUN_OFFSET } from './lighting'
 
 export type GraphicsQuality = 'baixa' | 'media' | 'alta'
 
+export interface CameraViewBounds {
+  readonly minX: number
+  readonly maxX: number
+  readonly minZ: number
+  readonly maxZ: number
+}
+
 export interface SceneCallbacks {
-  onHexClick: (coord: AxialCoord) => void
+  onHexClick: (coord: AxialCoord, pointerType?: string) => void
   onHexRightClick?: (coord: AxialCoord) => void
   onHexHover?: (coord: AxialCoord | null) => void
   onCameraRegionChange?: (normY: number) => void
+  onCameraBoundsChange?: (bounds: CameraViewBounds) => void
 }
+
+const SKY_VERTEX_SHADER = /* glsl */ `
+  varying vec3 vDir;
+  void main() {
+    vDir = normalize(position);
+    vec4 wp = modelMatrix * vec4(position, 1.0);
+    gl_Position = projectionMatrix * viewMatrix * wp;
+  }
+`
+
+const SKY_FRAGMENT_SHADER = /* glsl */ `
+  varying vec3 vDir;
+  uniform vec3 uSunDir;
+  void main() {
+    vec3 dir = normalize(vDir);
+    float h = clamp(dir.y, -0.2, 1.0);
+    // Cores autoradas em espaço linear para NeutralToneMapping + colorspace_fragment
+    vec3 horizon = vec3(0.76, 0.64, 0.45);
+    vec3 midSky = vec3(0.24, 0.52, 0.68);
+    vec3 zenith = vec3(0.06, 0.22, 0.46);
+
+    vec3 col = mix(horizon, midSky, smoothstep(-0.04, 0.36, h));
+    col = mix(col, zenith, smoothstep(0.28, 0.92, h));
+
+    // Soft warm tropical sun disk + aureole
+    float sunDot = max(dot(dir, normalize(uSunDir)), 0.0);
+    float halo = pow(sunDot, 12.0) * 0.26;
+    float sunCore = smoothstep(0.992, 0.999, sunDot) * 0.85;
+    col += vec3(1.0, 0.86, 0.58) * (halo + sunCore);
+
+    gl_FragColor = vec4(col, 1.0);
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
+  }
+`
 
 export class SceneManager {
   readonly renderer: THREE.WebGLRenderer
   readonly scene = new THREE.Scene()
   readonly camera: THREE.PerspectiveCamera
-  readonly mapMesh = new MapMesh()
+  readonly gltfLibrary = new GltfLibrary()
+  readonly mapMesh = new MapMesh(this.gltfLibrary)
   readonly entityRenderer = new EntityRenderer()
+  readonly cloudSystem = new CloudSystem()
+  readonly vfxSystem = new VfxSystem()
 
   private target = new THREE.Vector3(10, 0, 10)
+  private desiredTarget = new THREE.Vector3(10, 0, 10)
+  private smoothFocusActive = false
   private distance = 16
   private yaw = 0
   private pitch = 0.88 // ~50° top-down maquete
   private isDragging = false
   private isRotating = false
+  private activeButton = -1
   private dragMoved = false
+  private downPointer = { x: 0, y: 0 }
   private lastPointer = { x: 0, y: 0 }
   private pinchDist = 0
   private raycaster = new THREE.Raycaster()
@@ -41,9 +97,21 @@ export class SceneManager {
   private fpsSamples: number[] = []
   private currentFps = 60
   private mapBounds = { minX: -10, maxX: 40, minZ: -10, maxZ: 40 }
+  private quality: GraphicsQuality = 'alta'
+  private currentPixelRatio = 1
+  private lowFpsDuration = 0
+  private qualityWarmupSec = 1.5
+  private lastShadowD = 0
+  private lastEmittedBounds: CameraViewBounds | null = null
+  private groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0)
+  private rayTmp = new THREE.Vector3()
   private sunLight: THREE.DirectionalLight
+  private fillLight: THREE.DirectionalLight
+  private skyDome: THREE.Mesh
   private activeKeys = new Set<string>()
   private animationSpeed = 1
+  private shakeIntensity = 0
+  private lastSyncArgs: { state: GameState; viewerPlayerId: string; data: GameData; highlights: HighlightSet } | null = null
 
   constructor(private canvas: HTMLCanvasElement, callbacks: SceneCallbacks) {
     this.callbacks = callbacks
@@ -52,42 +120,76 @@ export class SceneManager {
       antialias: true,
       powerPreference: 'high-performance',
     })
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2))
+    this.currentPixelRatio = Math.min(window.devicePixelRatio || 1, 2)
+    this.renderer.setPixelRatio(this.currentPixelRatio)
     this.renderer.setSize(window.innerWidth, window.innerHeight)
     this.renderer.shadowMap.enabled = true
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap
-    this.renderer.toneMapping = THREE.ACESFilmicToneMapping
-    this.renderer.toneMappingExposure = 1.08
+    this.renderer.toneMapping = THREE.NeutralToneMapping
+    this.renderer.toneMappingExposure = 1.0
 
-    // Céu tropical claro
-    this.scene.background = new THREE.Color('#a7d7e8')
-    this.scene.fog = new THREE.Fog('#a7d7e8', 35, 95)
+    // Atmosfera tropical quente harmonizada com a cartografia em pergaminho
+    this.scene.background = new THREE.Color('#e6d4b1')
+    this.scene.fog = new THREE.FogExp2('#e6d4b1', 0.0068)
 
-    this.camera = new THREE.PerspectiveCamera(48, window.innerWidth / window.innerHeight, 0.5, 220)
+    this.camera = new THREE.PerspectiveCamera(48, window.innerWidth / window.innerHeight, 0.5, 260)
 
-    // Iluminação tropical: sol alto, sombras curtas e nítidas
-    const hemi = new THREE.HemisphereLight('#fff8e6', '#5b7d53', 0.85)
+    // Sky Dome procedural com gradiente atmosférico e brilho solar
+    this.skyDome = new THREE.Mesh(
+      new THREE.SphereGeometry(160, 24, 16),
+      new THREE.ShaderMaterial({
+        vertexShader: SKY_VERTEX_SHADER,
+        fragmentShader: SKY_FRAGMENT_SHADER,
+        uniforms: { uSunDir: { value: SUN_DIR.clone() } },
+        side: THREE.BackSide,
+        depthWrite: false,
+      }),
+    )
+    this.skyDome.raycast = () => {}
+    this.scene.add(this.skyDome)
+
+    // Iluminação 3-pontos tropical: hemisfério quente + sol ~42° + contraluz sutil
+    const hemi = new THREE.HemisphereLight('#fff3dc', '#5a4630', 0.62)
     this.scene.add(hemi)
 
-    this.sunLight = new THREE.DirectionalLight('#fff6db', 1.45)
-    this.sunLight.position.set(18, 34, 14)
+    this.sunLight = new THREE.DirectionalLight('#ffe9c2', 2.1)
+    this.sunLight.position.copy(SUN_OFFSET)
     this.sunLight.castShadow = true
-    this.sunLight.shadow.mapSize.set(1024, 1024)
+    this.sunLight.shadow.mapSize.set(2048, 2048)
     this.sunLight.shadow.camera.near = 2
     this.sunLight.shadow.camera.far = 120
-    const d = 32
-    this.sunLight.shadow.camera.left = -d
-    this.sunLight.shadow.camera.right = d
-    this.sunLight.shadow.camera.top = d
-    this.sunLight.shadow.camera.bottom = -d
+    this.sunLight.shadow.bias = -0.0005
+    this.sunLight.shadow.normalBias = 0.035
+    this.updateShadowFrustum(true)
     this.scene.add(this.sunLight)
     this.scene.add(this.sunLight.target)
 
-    this.scene.add(this.mapMesh.group)
-    this.scene.add(this.entityRenderer.group)
+    this.fillLight = new THREE.DirectionalLight('#8ad0f0', 0.30)
+    this.fillLight.position.set(-SUN_OFFSET.x * 0.85, 18, -SUN_OFFSET.z * 0.85)
+    this.scene.add(this.fillLight)
+
+    this.scene.add(
+      this.mapMesh.group,
+      this.entityRenderer.group,
+      this.cloudSystem.group,
+      this.vfxSystem.group,
+    )
 
     this.bindEvents()
     this.updateCameraTransform()
+
+    // Pré-carregar tiles e relevo GLB (Fase 1) em segundo plano sem bloquear o menu
+    this.mapMesh.preloadPhase1Assets(() => {
+      if (this.lastSyncArgs) {
+        const { state, viewerPlayerId, data, highlights } = this.lastSyncArgs
+        this.mapMesh.rebuild(state, viewerPlayerId, data)
+        this.mapMesh.updateHighlights(state, highlights)
+      }
+    })
+  }
+
+  setCallbacks(callbacks: Partial<SceneCallbacks>): void {
+    this.callbacks = { ...this.callbacks, ...callbacks }
   }
 
   setManifest(manifest: AssetManifest): void {
@@ -95,16 +197,97 @@ export class SceneManager {
   }
 
   setQuality(quality: GraphicsQuality): void {
+    const changed = this.quality !== quality
+    this.quality = quality
+    this.lowFpsDuration = 0
+    this.qualityWarmupSec = 1.5
+    this.fpsSamples = []
+    this.mapMesh.setQuality(quality)
+    this.cloudSystem.setQuality(quality)
+    this.vfxSystem.setQuality(quality)
     if (quality === 'baixa') {
+      this.currentPixelRatio = 1
       this.renderer.setPixelRatio(1)
       this.renderer.shadowMap.enabled = false
     } else if (quality === 'media') {
-      this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5))
+      this.currentPixelRatio = Math.min(window.devicePixelRatio || 1, 1.5)
+      this.renderer.setPixelRatio(this.currentPixelRatio)
       this.renderer.shadowMap.enabled = true
+      if (this.sunLight.shadow.mapSize.width !== 1024) {
+        this.sunLight.shadow.mapSize.set(1024, 1024)
+        this.sunLight.shadow.map?.dispose()
+        this.sunLight.shadow.map = null
+      }
     } else {
-      this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2))
+      this.currentPixelRatio = Math.min(window.devicePixelRatio || 1, 2)
+      this.renderer.setPixelRatio(this.currentPixelRatio)
       this.renderer.shadowMap.enabled = true
+      if (this.sunLight.shadow.mapSize.width !== 2048) {
+        this.sunLight.shadow.mapSize.set(2048, 2048)
+        this.sunLight.shadow.map?.dispose()
+        this.sunLight.shadow.map = null
+      }
     }
+    if (changed && this.lastSyncArgs) {
+      const { state, viewerPlayerId, data, highlights } = this.lastSyncArgs
+      this.mapMesh.rebuild(state, viewerPlayerId, data)
+      this.mapMesh.updateHighlights(state, highlights)
+    }
+  }
+
+  getQuality(): GraphicsQuality {
+    return this.quality
+  }
+
+  getPixelRatio(): number {
+    return this.currentPixelRatio
+  }
+
+  getRenderInfo(): { drawCalls: number; triangles: number; geometries: number; textures: number } {
+    return {
+      drawCalls: this.renderer.info.render.calls,
+      triangles: this.renderer.info.render.triangles,
+      geometries: this.renderer.info.memory.geometries,
+      textures: this.renderer.info.memory.textures,
+    }
+  }
+
+  getCameraViewBounds(): CameraViewBounds {
+    this.camera.updateMatrixWorld()
+    const corners: ReadonlyArray<readonly [number, number]> = [
+      [-1, -1],
+      [1, -1],
+      [1, 1],
+      [-1, 1],
+    ]
+    let minX = Infinity
+    let maxX = -Infinity
+    let minZ = Infinity
+    let maxZ = -Infinity
+    let hits = 0
+    for (const [nx, ny] of corners) {
+      this.pointerNdc.set(nx, ny)
+      this.raycaster.setFromCamera(this.pointerNdc, this.camera)
+      const hit = this.raycaster.ray.intersectPlane(this.groundPlane, this.rayTmp)
+      if (hit) {
+        hits += 1
+        if (hit.x < minX) minX = hit.x
+        if (hit.x > maxX) maxX = hit.x
+        if (hit.z < minZ) minZ = hit.z
+        if (hit.z > maxZ) maxZ = hit.z
+      }
+    }
+    if (hits < 4 || !Number.isFinite(minX)) {
+      const halfH = Math.max(3, this.distance * 0.45)
+      const halfW = halfH * Math.max(0.8, this.camera.aspect)
+      return {
+        minX: this.target.x - halfW,
+        maxX: this.target.x + halfW,
+        minZ: this.target.z - halfH,
+        maxZ: this.target.z + halfH,
+      }
+    }
+    return { minX, maxX, minZ, maxZ }
   }
 
   setFov(fov: number): void {
@@ -120,7 +303,19 @@ export class SceneManager {
     return Math.round(this.currentFps)
   }
 
+  triggerScreenShake(intensity = 0.24): void {
+    this.shakeIntensity = Math.min(0.45, Math.max(this.shakeIntensity, intensity))
+  }
+
+  getCoordWorldPos(state: GameState, coord: AxialCoord): THREE.Vector3 {
+    const { x, z } = axialToWorld(coord, HEX_RADIUS)
+    const tile = state.tiles[`${coord.q},${coord.r}`]
+    const y = tile ? this.mapMesh.getTileSurfaceY(tile) : 0.24
+    return new THREE.Vector3(x, y, z)
+  }
+
   syncState(state: GameState, viewerPlayerId: string, data: GameData, highlights: HighlightSet): void {
+    this.lastSyncArgs = { state, viewerPlayerId, data, highlights }
     let minX = Infinity
     let maxX = -Infinity
     let minZ = Infinity
@@ -137,17 +332,34 @@ export class SceneManager {
     this.mapMesh.rebuild(state, viewerPlayerId, data)
     this.mapMesh.updateHighlights(state, highlights)
     this.entityRenderer.sync(state, viewerPlayerId, data, this.mapMesh)
+    this.cloudSystem.sync(state, viewerPlayerId)
+    this.vfxSystem.syncAmbient(state, viewerPlayerId, data, this.mapMesh)
   }
 
   updateHighlightsOnly(state: GameState, highlights: HighlightSet): void {
     this.mapMesh.updateHighlights(state, highlights)
   }
 
-  focusOnCoord(coord: AxialCoord): void {
+  updateHoverPreview(
+    state: GameState | null,
+    origin: AxialCoord | null,
+    target: AxialCoord | null,
+    mode: 'move' | 'attack' | null,
+  ): void {
+    this.mapMesh.updateHoverPreview(state, origin, target, mode)
+  }
+
+  focusOnCoord(coord: AxialCoord, instant = false): void {
     const { x, z } = axialToWorld(coord, HEX_RADIUS)
-    this.target.set(x, 0, z)
-    this.clampTarget()
-    this.updateCameraTransform()
+    this.desiredTarget.set(x, 0, z)
+    if (instant) {
+      this.target.copy(this.desiredTarget)
+      this.smoothFocusActive = false
+      this.clampTarget()
+      this.updateCameraTransform()
+    } else {
+      this.smoothFocusActive = true
+    }
   }
 
   start(): void {
@@ -162,10 +374,47 @@ export class SceneManager {
       if (this.fpsSamples.length > 30) this.fpsSamples.shift()
       this.currentFps = this.fpsSamples.reduce((a, b) => a + b, 0) / this.fpsSamples.length
 
+      // Resolução dinâmica: se FPS médio < 40 por 2s, reduz pixelRatio em 0.25 até 1.0 e depois cai para 'baixa'
+      if (this.qualityWarmupSec > 0) {
+        this.qualityWarmupSec = Math.max(0, this.qualityWarmupSec - dt)
+      } else if (this.fpsSamples.length >= 20) {
+        if (this.currentFps < 40) {
+          this.lowFpsDuration += dt
+          if (this.lowFpsDuration >= 2.0) {
+            this.lowFpsDuration = 0
+            this.fpsSamples = []
+            if (this.currentPixelRatio > 1.001) {
+              this.currentPixelRatio = Math.max(1.0, Math.round((this.currentPixelRatio - 0.25) * 100) / 100)
+              this.renderer.setPixelRatio(this.currentPixelRatio)
+              this.qualityWarmupSec = 1.0
+            } else if (this.quality !== 'baixa') {
+              this.setQuality('baixa')
+            }
+          }
+        } else if (this.currentFps >= 42) {
+          this.lowFpsDuration = Math.max(0, this.lowFpsDuration - dt * 0.5)
+        }
+      }
+
       this.handleKeyboardPan(dt)
-      const animDt = dt * this.animationSpeed
+
+      if (this.smoothFocusActive) {
+        this.target.lerp(this.desiredTarget, Math.min(1, dt * 8))
+        this.clampTarget()
+        this.updateCameraTransform()
+        if (this.target.distanceTo(this.desiredTarget) < 0.05) {
+          this.smoothFocusActive = false
+        }
+      } else if (this.shakeIntensity > 0.002) {
+        this.shakeIntensity = Math.max(0, this.shakeIntensity - dt * 1.4)
+        this.updateCameraTransform()
+      }
+
+      const animDt = dt * (this.animationSpeed > 0 ? this.animationSpeed : 0.25)
       this.mapMesh.updateAnimation(animDt)
-      this.entityRenderer.update(animDt, this.elapsed * (this.animationSpeed || 0))
+      this.cloudSystem.update(animDt)
+      this.vfxSystem.update(animDt)
+      this.entityRenderer.update(animDt, this.elapsed * (this.animationSpeed || 0), this.camera)
       this.renderer.render(this.scene, this.camera)
     }
     this.rafId = requestAnimationFrame(loop)
@@ -173,6 +422,9 @@ export class SceneManager {
 
   dispose(): void {
     cancelAnimationFrame(this.rafId)
+    this.cloudSystem.dispose()
+    this.vfxSystem.dispose()
+    this.gltfLibrary.dispose()
     this.renderer.dispose()
   }
 
@@ -199,11 +451,11 @@ export class SceneManager {
       moved = true
     }
     if (this.activeKeys.has('KeyQ')) {
-      this.yaw = Math.max(-0.85, Math.min(0.85, this.yaw - 1.15 * dt))
+      this.yaw = Math.max(-0.9, Math.min(0.9, this.yaw - 1.15 * dt))
       moved = true
     }
     if (this.activeKeys.has('KeyE')) {
-      this.yaw = Math.max(-0.85, Math.min(0.85, this.yaw + 1.15 * dt))
+      this.yaw = Math.max(-0.9, Math.min(0.9, this.yaw + 1.15 * dt))
       moved = true
     }
     if (this.activeKeys.has('Equal') || this.activeKeys.has('NumpadAdd')) {
@@ -215,6 +467,7 @@ export class SceneManager {
       moved = true
     }
     if (moved) {
+      this.smoothFocusActive = false
       this.clampTarget()
       this.updateCameraTransform()
     }
@@ -233,14 +486,57 @@ export class SceneManager {
   private updateCameraTransform(): void {
     const horiz = Math.cos(this.pitch) * this.distance
     const vert = Math.sin(this.pitch) * this.distance
+    const sx = this.shakeIntensity > 0.002 ? (Math.random() - 0.5) * this.shakeIntensity : 0
+    const sz = this.shakeIntensity > 0.002 ? (Math.random() - 0.5) * this.shakeIntensity : 0
+
     this.camera.position.set(
-      this.target.x + Math.sin(this.yaw) * horiz,
+      this.target.x + Math.sin(this.yaw) * horiz + sx,
       this.target.y + vert,
-      this.target.z + Math.cos(this.yaw) * horiz,
+      this.target.z + Math.cos(this.yaw) * horiz + sz,
     )
     this.camera.lookAt(this.target)
-    this.sunLight.position.set(this.target.x + 14, 32, this.target.z + 12)
+    this.skyDome.position.copy(this.camera.position)
+    this.sunLight.position.set(
+      this.target.x + SUN_OFFSET.x,
+      SUN_OFFSET.y,
+      this.target.z + SUN_OFFSET.z,
+    )
     this.sunLight.target.position.copy(this.target)
+    this.fillLight.position.set(
+      this.target.x - SUN_OFFSET.x * 0.85,
+      18,
+      this.target.z - SUN_OFFSET.z * 0.85,
+    )
+    this.updateShadowFrustum(false)
+    this.emitCameraBoundsIfChanged()
+  }
+
+  private updateShadowFrustum(force: boolean): void {
+    const d = Math.max(12, Math.min(34, this.distance * 0.9))
+    if (!force && Math.abs(d - this.lastShadowD) <= 1) return
+    this.lastShadowD = d
+    this.sunLight.shadow.camera.left = -d
+    this.sunLight.shadow.camera.right = d
+    this.sunLight.shadow.camera.top = d
+    this.sunLight.shadow.camera.bottom = -d
+    this.sunLight.shadow.camera.updateProjectionMatrix()
+  }
+
+  private emitCameraBoundsIfChanged(): void {
+    if (!this.callbacks.onCameraBoundsChange) return
+    const next = this.getCameraViewBounds()
+    const prev = this.lastEmittedBounds
+    if (
+      prev &&
+      Math.abs(next.minX - prev.minX) < 0.15 &&
+      Math.abs(next.maxX - prev.maxX) < 0.15 &&
+      Math.abs(next.minZ - prev.minZ) < 0.15 &&
+      Math.abs(next.maxZ - prev.maxZ) < 0.15
+    ) {
+      return
+    }
+    this.lastEmittedBounds = next
+    this.callbacks.onCameraBoundsChange(next)
   }
 
   private pickHexAt(clientX: number, clientY: number): AxialCoord | null {
@@ -248,11 +544,11 @@ export class SceneManager {
     this.pointerNdc.x = ((clientX - rect.left) / rect.width) * 2 - 1
     this.pointerNdc.y = -((clientY - rect.top) / rect.height) * 2 + 1
     this.raycaster.setFromCamera(this.pointerNdc, this.camera)
-    const mesh = this.mapMesh.getRaycastTarget()
-    if (!mesh) return null
-    const hits = this.raycaster.intersectObject(mesh, false)
-    if (hits.length === 0 || hits[0]!.instanceId === undefined) return null
-    return this.mapMesh.getCoordFromInstanceId(hits[0]!.instanceId)
+    const targets = this.mapMesh.getRaycastTargets()
+    if (targets.length === 0) return null
+    const hits = this.raycaster.intersectObjects(targets, false)
+    if (hits.length === 0) return null
+    return this.mapMesh.getCoordFromRaycastHit(hits[0]!)
   }
 
   private bindEvents(): void {
@@ -260,6 +556,7 @@ export class SceneManager {
       this.camera.aspect = window.innerWidth / window.innerHeight
       this.camera.updateProjectionMatrix()
       this.renderer.setSize(window.innerWidth, window.innerHeight)
+      this.emitCameraBoundsIfChanged()
     })
 
     window.addEventListener('keydown', e => {
@@ -271,30 +568,37 @@ export class SceneManager {
       this.activeKeys.delete(e.code)
     })
 
+    // Sempre bloquear menu de contexto no canvas para que o botão direito controle as unidades com precisão
     this.canvas.addEventListener('contextmenu', e => e.preventDefault())
 
     this.canvas.addEventListener('pointerdown', e => {
-      if (e.button === 2 || (e.button === 0 && e.shiftKey)) {
+      this.activeButton = e.button
+      this.dragMoved = false
+      this.downPointer = { x: e.clientX, y: e.clientY }
+      this.lastPointer = { x: e.clientX, y: e.clientY }
+      if (e.button === 2 || e.button === 1 || (e.button === 0 && e.shiftKey)) {
         this.isRotating = true
       } else if (e.button === 0) {
         this.isDragging = true
       }
-      this.dragMoved = false
-      this.lastPointer = { x: e.clientX, y: e.clientY }
     })
 
     window.addEventListener('pointermove', e => {
       const dx = e.clientX - this.lastPointer.x
       const dy = e.clientY - this.lastPointer.y
       if (this.isDragging || this.isRotating) {
-        if (Math.hypot(dx, dy) > 4) this.dragMoved = true
+        const totalDist = Math.hypot(e.clientX - this.downPointer.x, e.clientY - this.downPointer.y)
+        if (totalDist > 6) this.dragMoved = true
       }
 
-      if (this.isRotating) {
-        this.yaw = Math.max(-0.85, Math.min(0.85, this.yaw - dx * 0.005))
-        this.pitch = Math.max(0.55, Math.min(1.22, this.pitch + dy * 0.004))
+      // Só gira a câmera se realmente arrastou > 6px (clique direito curto move unidade sem tremer a câmera!)
+      if (this.isRotating && this.dragMoved) {
+        this.smoothFocusActive = false
+        this.yaw = Math.max(-0.9, Math.min(0.9, this.yaw - dx * 0.005))
+        this.pitch = Math.max(0.52, Math.min(1.22, this.pitch + dy * 0.004))
         this.updateCameraTransform()
       } else if (this.isDragging && this.dragMoved) {
+        this.smoothFocusActive = false
         const panScale = this.distance * 0.0018
         const right = new THREE.Vector3(Math.cos(this.yaw), 0, -Math.sin(this.yaw))
         const forward = new THREE.Vector3(-Math.sin(this.yaw), 0, -Math.cos(this.yaw))
@@ -310,18 +614,19 @@ export class SceneManager {
     })
 
     window.addEventListener('pointerup', e => {
-      if (!this.dragMoved) {
+      if (!this.dragMoved && this.activeButton >= 0) {
         const picked = this.pickHexAt(e.clientX, e.clientY)
         if (picked) {
           if (e.button === 2 && this.callbacks.onHexRightClick) {
             this.callbacks.onHexRightClick(picked)
           } else if (e.button === 0) {
-            this.callbacks.onHexClick(picked)
+            this.callbacks.onHexClick(picked, e.pointerType)
           }
         }
       }
       this.isDragging = false
       this.isRotating = false
+      this.activeButton = -1
     })
 
     this.canvas.addEventListener('wheel', e => {

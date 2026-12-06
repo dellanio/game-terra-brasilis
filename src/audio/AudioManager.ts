@@ -1,6 +1,17 @@
 import type { RegionId } from '../core/types'
 
-export type SfxKind = 'click' | 'move' | 'attack' | 'city' | 'tech' | 'turn' | 'victory' | 'festival' | 'enchanted'
+export type SfxKind =
+  | 'click'
+  | 'page'
+  | 'stamp'
+  | 'move'
+  | 'attack'
+  | 'city'
+  | 'tech'
+  | 'turn'
+  | 'victory'
+  | 'festival'
+  | 'enchanted'
 
 const REGION_SCALES: Record<RegionId, number[]> = {
   norte: [261.63, 293.66, 329.63, 392.0, 440.0, 523.25],
@@ -88,7 +99,19 @@ export class AudioManager {
 
     switch (kind) {
       case 'click':
-        this.playTone(ctx, 520, 0.05, 'triangle', v * 0.6)
+        // Clique seco de madeira jacarandá + latão sutil
+        this.playTone(ctx, 310, 0.036, 'triangle', v * 0.55)
+        this.playTone(ctx, 740, 0.025, 'sine', v * 0.28, 0.008)
+        break
+      case 'page':
+        // Som procedural de virar folha de pergaminho velino
+        this.playPageTurn(ctx, v * 0.55)
+        break
+      case 'stamp':
+        // Carimbo de lacre / moeda de latão ao encerrar turno
+        this.playTone(ctx, 132, 0.11, 'triangle', v * 0.85)
+        this.playTone(ctx, 418, 0.09, 'sine', v * 0.45, 0.03)
+        this.playTone(ctx, 628, 0.14, 'triangle', v * 0.32, 0.055)
         break
       case 'move':
         this.playTone(ctx, 210, 0.08, 'sine', v * 0.7)
@@ -158,5 +181,33 @@ export class AudioManager {
     gain.connect(ctx.destination)
     osc.start(now)
     osc.stop(now + duration + 0.02)
+  }
+
+  private playPageTurn(ctx: AudioContext, gainLevel: number): void {
+    const dur = 0.14
+    const sampleCount = Math.floor(ctx.sampleRate * dur)
+    const buffer = ctx.createBuffer(1, sampleCount, ctx.sampleRate)
+    const ch = buffer.getChannelData(0)
+    for (let i = 0; i < sampleCount; i++) {
+      const env = Math.sin((i / sampleCount) * Math.PI)
+      ch[i] = (Math.random() * 2 - 1) * env
+    }
+    const src = ctx.createBufferSource()
+    src.buffer = buffer
+    const filter = ctx.createBiquadFilter()
+    filter.type = 'bandpass'
+    const now = ctx.currentTime
+    filter.frequency.setValueAtTime(1650, now)
+    filter.frequency.exponentialRampToValueAtTime(580, now + dur)
+    filter.Q.setValueAtTime(1.4, now)
+    const gain = ctx.createGain()
+    gain.gain.setValueAtTime(0.0001, now)
+    gain.gain.linearRampToValueAtTime(gainLevel, now + 0.025)
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + dur)
+    src.connect(filter)
+    filter.connect(gain)
+    gain.connect(ctx.destination)
+    src.start(now)
+    src.stop(now + dur + 0.02)
   }
 }

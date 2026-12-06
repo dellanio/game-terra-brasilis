@@ -83,31 +83,45 @@ try {
   await page.waitForTimeout(500)
   await page.screenshot({ path: `${out}/01-title.png` })
 
+  // Verificar Configurar Nova Partida com Retrato 3D do Herói e História
+  await page.click('[data-action="setup"]')
+  await page.waitForSelector('[data-screen="setup"]', { timeout: 10_000 })
+  await page.waitForSelector('[data-hero-id]', { timeout: 10_000 })
+  await page.waitForTimeout(450)
+  await page.screenshot({ path: `${out}/01b-setup-hero3d.png` })
+  await page.click('button:has-text("Voltar")')
+  await page.waitForSelector('[data-screen="title"]', { timeout: 10_000 })
+
+  // Abrir modal Mods e iniciar o Mod Mapa Histórico do Brasil
+  await page.click('[data-action="mods"]')
+  await page.waitForSelector('[data-modal="mods"]', { timeout: 10_000 })
+  await page.waitForTimeout(300)
+  await page.screenshot({ path: `${out}/01c-mods.png` })
   await page.click('[data-action="play"]')
   await page.waitForSelector('[data-screen="hud"]', { timeout: 15_000 })
   await page.waitForTimeout(900)
   await page.screenshot({ path: `${out}/02-hud-desktop.png` })
 
-  const beforeTurn = await page.evaluate(() => window.__pindorama?.getState()?.turn ?? 0)
+  const beforeTurn = await page.evaluate(() => window.__terraBrasilis?.getState()?.turn ?? 0)
   await page.click('[data-action="end-turn"]')
   await page.waitForTimeout(450)
   await page.click('[data-action="end-turn"]')
   await page.waitForTimeout(450)
-  const afterTurn = await page.evaluate(() => window.__pindorama?.getState()?.turn ?? 0)
+  const afterTurn = await page.evaluate(() => window.__terraBrasilis?.getState()?.turn ?? 0)
   if (!(afterTurn >= beforeTurn + 2)) {
     throw new Error(`Turno não avançou com IA (antes=${beforeTurn}, depois=${afterTurn})`)
   }
 
   // Testar salvamento e carregamento exato em IndexedDB no navegador
   const savedSnap = await page.evaluate(async () => {
-    const st = window.__pindorama?.getState()
-    await window.__pindorama?.saveNow('smoke_slot', 'Smoke Save')
+    const st = window.__terraBrasilis?.getState()
+    await window.__terraBrasilis?.saveNow('smoke_slot', 'Smoke Save')
     return JSON.stringify(st)
   })
   const loadedSnap = await page.evaluate(async () => {
-    const ok = await window.__pindorama?.loadNow('smoke_slot')
+    const ok = await window.__terraBrasilis?.loadNow('smoke_slot')
     if (!ok) return null
-    return JSON.stringify(window.__pindorama?.getState())
+    return JSON.stringify(window.__terraBrasilis?.getState())
   })
   if (savedSnap !== loadedSnap) {
     throw new Error('Estado carregado do IndexedDB difere do estado salvo!')
@@ -115,15 +129,15 @@ try {
 
   // M8: Testar Enciclopédia via atalho 'h' e fechar via 'Escape'
   await page.keyboard.press('h')
-  await page.waitForSelector('[aria-label="Enciclopédia Pindorama-pédia"]', { timeout: 5_000 })
+  await page.waitForSelector('[aria-label="Enciclopédia Terra Brasilis"]', { timeout: 5_000 })
   await page.waitForTimeout(250)
   await page.screenshot({ path: `${out}/04-encyclopedia.png` })
   await page.keyboard.press('Escape')
   await page.waitForTimeout(150)
 
-  // M8: Testar Opções via atalho 'o' e alternar modo de daltonismo
+  // M8: Testar Configurações via atalho 'o' e alternar modo de daltonismo
   await page.keyboard.press('o')
-  await page.waitForSelector('[aria-label="Opções do jogo"]', { timeout: 5_000 })
+  await page.waitForSelector('[aria-label="Configurações do jogo"]', { timeout: 5_000 })
   await page.selectOption('[data-control="colorblind-select"]', 'deuteranopia')
   await page.waitForFunction(() => document.documentElement.dataset.colorblind === 'deuteranopia', null, { timeout: 3_000 })
   await page.selectOption('[data-control="colorblind-select"]', 'padrao')
@@ -131,8 +145,8 @@ try {
   await page.keyboard.press('Escape')
   await page.waitForTimeout(150)
 
-  const fps = await page.evaluate(() => window.__pindorama?.getFps() ?? 0)
-  console.log(`smoke: desktop OK (carga ${loadMs}ms, turno ${beforeTurn} -> ${afterTurn}, save/load OK, enciclopédia/opções/teclado OK, fps ~${fps})`)
+  const fps = await page.evaluate(() => window.__terraBrasilis?.getFps() ?? 0)
+  console.log(`smoke: desktop OK (carga ${loadMs}ms, turno ${beforeTurn} -> ${afterTurn}, save/load OK, mods/heroi3d/enciclopédia/configurações OK, fps ~${fps})`)
   await desktop.close()
 
   // Celular vertical 390x844
@@ -148,10 +162,12 @@ try {
   mPage.on('pageerror', e => errors.push(String(e)))
   await mPage.goto(url, { waitUntil: 'domcontentloaded' })
   await mPage.waitForSelector('[data-screen="title"]', { timeout: 20_000 })
+  await mPage.tap('[data-action="mods"]')
+  await mPage.waitForSelector('[data-modal="mods"]', { timeout: 10_000 })
   await mPage.tap('[data-action="play"]')
   await mPage.waitForSelector('[data-screen="hud"]', { timeout: 15_000 })
   await mPage.waitForTimeout(800)
-  const mFps = await mPage.evaluate(() => window.__pindorama?.getFps() ?? 0)
+  const mFps = await mPage.evaluate(() => window.__terraBrasilis?.getFps() ?? 0)
   await mPage.screenshot({ path: `${out}/03-hud-mobile.png` })
   console.log(`smoke: mobile OK (390x844, fps ~${mFps})`)
   await mobile.close()

@@ -15,9 +15,11 @@ export function recomputeFogForPlayer(state: GameState, player: PlayerState, dat
   }
 
   const tribe = data.tribes[player.tribeId]
+  const leaderHero = tribe ? data.heroes[tribe.heroId] : undefined
   let visionBonus = 0
   if (player.completedTechs.includes('cartografia')) visionBonus += 1
   if (tribe?.bonus.kind === 'free_people_friendly_and_vision') visionBonus += tribe.bonus.value
+  if (leaderHero?.strategyTrait?.kind === 'extra_vision') visionBonus += leaderHero.strategyTrait.value
 
   const revealFrom = (origin: AxialCoord, radius: number, elevated: boolean) => {
     const candidates = hexInRadius(origin, radius)

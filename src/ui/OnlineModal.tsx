@@ -11,6 +11,7 @@ import type {
   SeasonLeaderboard,
 } from '../services'
 import { BrazilWarMap } from './BrazilWarMap'
+import { StateFlag } from './StateFlag'
 
 export type OnlineTab = 'guerra' | 'perfil' | 'diario' | 'salas'
 
@@ -167,14 +168,14 @@ export function OnlineModal({
       >
         <div class="context-header" style={{ marginBottom: 8 }}>
           <div>
-            <h2 style={{ margin: 0 }}>Pindorama Online — Guerra dos Estados</h2>
-            <div style={{ fontSize: 11.5, color: '#6b4e2e' }}>
+            <h2 style={{ margin: 0 }}>Terra Brasilis Online — Guerra dos Estados</h2>
+            <div style={{ fontSize: 11.5, color: 'var(--ink-muted)' }}>
               {services.mode === 'remote'
                 ? `Conectado ao servidor edge (${services.apiBaseUrl})`
                 : 'Modo local/offline ativo (pronto para conectar ao Cloudflare Worker via VITE_API_BASE_URL)'}
             </div>
           </div>
-          <button class="btn" onClick={onClose}>
+          <button class="btn btn-close-x" onClick={onClose}>
             Fechar
           </button>
         </div>
@@ -202,8 +203,10 @@ export function OnlineModal({
           <button
             class={`btn ${tab === 'perfil' ? 'btn-primary' : ''}`}
             onClick={() => setTab('perfil')}
+            style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
           >
-            Perfil ({data.tribes[profile.heartStateId]?.code ?? 'BR'})
+            <StateFlag uf={data.tribes[profile.heartStateId]?.code ?? 'SP'} width={20} height={14} />
+            Perfil
           </button>
         </div>
 
@@ -214,7 +217,7 @@ export function OnlineModal({
               <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 4 }}>
                 {leaderboard.seasonName}
               </div>
-              <div style={{ fontSize: 11.5, color: '#5c4327', marginBottom: 10 }}>
+              <div style={{ fontSize: 11.5, color: 'var(--ink-muted)', marginBottom: 10 }}>
                 Temporada de 4 semanas ({leaderboard.startsAt} a {leaderboard.endsAt}) ·{' '}
                 <b>{leaderboard.daysRemaining} dias restantes</b>
               </div>
@@ -239,24 +242,27 @@ export function OnlineModal({
                   textAlign: 'center',
                 }}
               >
-                <div style={{ padding: 6, borderRadius: 6, background: '#fdf1c8', border: '1px solid #c9971c' }}>
-                  <div style={{ fontWeight: 700 }}>1º Campeão</div>
+                <div style={{ padding: 6, borderRadius: 7, background: 'rgba(255, 190, 36, 0.16)', border: '1px solid rgba(255, 190, 36, 0.65)' }}>
+                  <div style={{ fontWeight: 800, color: '#ffe066', marginBottom: 3 }}>1º Campeão</div>
+                  <StateFlag uf={leaderboard.champion.uf} width={28} height={19} style={{ margin: '0 auto 3px' }} />
                   <div>{leaderboard.champion.stateName}</div>
-                  <div style={{ fontSize: 10.5 }}>{leaderboard.champion.weightedScore} pts</div>
+                  <div style={{ fontSize: 10.5, color: '#ffe066' }}>{leaderboard.champion.weightedScore} pts</div>
                 </div>
-                <div style={{ padding: 6, borderRadius: 6, background: '#edf0f4', border: '1px solid #8a95a5' }}>
-                  <div style={{ fontWeight: 700 }}>2º Vice</div>
+                <div style={{ padding: 6, borderRadius: 7, background: 'rgba(148, 163, 184, 0.16)', border: '1px solid rgba(203, 213, 225, 0.5)' }}>
+                  <div style={{ fontWeight: 800, color: '#e2e8f0', marginBottom: 3 }}>2º Vice</div>
+                  <StateFlag uf={leaderboard.runnerUp.uf} width={28} height={19} style={{ margin: '0 auto 3px' }} />
                   <div>{leaderboard.runnerUp.stateName}</div>
-                  <div style={{ fontSize: 10.5 }}>{leaderboard.runnerUp.weightedScore} pts</div>
+                  <div style={{ fontSize: 10.5, color: '#cbd5e1' }}>{leaderboard.runnerUp.weightedScore} pts</div>
                 </div>
-                <div style={{ padding: 6, borderRadius: 6, background: '#fbe5e2', border: '1px solid #b84a3c' }}>
-                  <div style={{ fontWeight: 700 }}>27º Lanterna</div>
+                <div style={{ padding: 6, borderRadius: 7, background: 'rgba(240, 68, 56, 0.16)', border: '1px solid rgba(240, 68, 56, 0.6)' }}>
+                  <div style={{ fontWeight: 800, color: '#fca5a5', marginBottom: 3 }}>27º Lanterna</div>
+                  <StateFlag uf={leaderboard.lanterna.uf} width={28} height={19} style={{ margin: '0 auto 3px' }} />
                   <div>{leaderboard.lanterna.stateName}</div>
-                  <div style={{ fontSize: 10.5 }}>{leaderboard.lanterna.weightedScore} pts</div>
+                  <div style={{ fontSize: 10.5, color: '#fca5a5' }}>{leaderboard.lanterna.weightedScore} pts</div>
                 </div>
               </div>
 
-              <p style={{ fontSize: 11, color: '#5c4327', margin: '10px 0 0' }}>
+              <p style={{ fontSize: 11, color: 'var(--ink-muted)', margin: '10px 0 0' }}>
                 Pontuação ponderada por <code>pontos / √jogadores ativos</code>: assim estados menores como
                 Roraima ou Acre competem de igual para igual com São Paulo e Minas Gerais.
               </p>
@@ -266,14 +272,14 @@ export function OnlineModal({
               <div class="context-header" style={{ marginBottom: 8 }}>
                 <b>Classificação Nacional (27 Estados)</b>
                 {heartStanding && (
-                  <span style={{ fontSize: 11.5, fontWeight: 700, color: '#245c36' }}>
-                    Seu estado: #{heartStanding.rank} {heartStanding.uf}
+                  <span style={{ fontSize: 11.5, fontWeight: 700, color: '#5efca8', display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                    Seu estado: #{heartStanding.rank} <StateFlag uf={heartStanding.uf} width={20} height={14} />
                   </span>
                 )}
               </div>
               <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}>
                 <thead>
-                  <tr style={{ borderBottom: '1px solid #bca27a', textAlign: 'left' }}>
+                  <tr style={{ borderBottom: '1px solid rgba(112, 168, 240, 0.35)', textAlign: 'left', color: 'var(--ink-muted)' }}>
                     <th style={{ padding: '4px 3px' }}>#</th>
                     <th style={{ padding: '4px 3px' }}>Estado</th>
                     <th style={{ padding: '4px 3px', textAlign: 'right' }}>Ponderado</th>
@@ -287,30 +293,23 @@ export function OnlineModal({
                       <tr
                         key={st.tribeId}
                         style={{
-                          background: isHeart ? 'rgba(212,160,23,0.18)' : 'transparent',
-                          borderBottom: '1px solid rgba(150,120,80,0.2)',
+                          background: isHeart ? 'rgba(255, 190, 36, 0.16)' : 'transparent',
+                          borderBottom: '1px solid rgba(112, 168, 240, 0.16)',
                           fontWeight: isHeart ? 700 : 400,
                         }}
                       >
                         <td style={{ padding: '4px 3px' }}>{st.rank}º</td>
-                        <td style={{ padding: '4px 3px' }}>
-                          <span
-                            style={{
-                              display: 'inline-block',
-                              width: 8,
-                              height: 8,
-                              borderRadius: '50%',
-                              background: st.color,
-                              marginRight: 6,
-                            }}
-                          />
-                          {st.stateName} ({st.uf})
-                          {st.badge === 'campeao' ? ' ★' : st.badge === 'lanterna' ? ' 🔻' : ''}
+                        <td style={{ padding: '4px 3px', display: 'flex', alignItems: 'center', gap: 6 }}>
+                          <StateFlag uf={st.uf} width={22} height={15} />
+                          <span>
+                            {st.stateName}
+                            {st.badge === 'campeao' ? ' ★' : st.badge === 'lanterna' ? ' ▼' : ''}
+                          </span>
                         </td>
-                        <td style={{ padding: '4px 3px', textAlign: 'right', fontWeight: 700 }}>
+                        <td style={{ padding: '4px 3px', textAlign: 'right', fontWeight: 700, color: '#ffe066' }}>
                           {st.weightedScore.toFixed(1)}
                         </td>
-                        <td style={{ padding: '4px 3px', textAlign: 'right', color: '#6b4e2e' }}>
+                        <td style={{ padding: '4px 3px', textAlign: 'right', color: 'var(--ink-muted)' }}>
                           {st.activePlayers}
                         </td>
                       </tr>
@@ -326,16 +325,17 @@ export function OnlineModal({
         {tab === 'diario' && dailyInfo && (
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(290px, 1fr))', gap: 14 }}>
             <div class="panel-paper" style={{ padding: 14 }}>
-              <div style={{ fontSize: 11.5, textTransform: 'uppercase', letterSpacing: 1, color: '#6b4e2e' }}>
+              <div style={{ fontSize: 11.5, textTransform: 'uppercase', letterSpacing: 1, color: 'var(--cyan)' }}>
                 Semente UTC · {dailyInfo.dateKey}
               </div>
               <h3 style={{ margin: '4px 0 8px' }}>{dailyInfo.scenario.name}</h3>
               <p style={{ fontSize: 12.5, lineHeight: 1.45, margin: '0 0 10px' }}>
                 {dailyInfo.scenario.description}
               </p>
-              <div style={{ fontSize: 12, marginBottom: 12, color: '#4e371f' }}>
-                <div>
+              <div style={{ fontSize: 12, marginBottom: 12, color: 'var(--ink-muted)' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                   <b>Tribo do dia:</b>{' '}
+                  <StateFlag uf={data.tribes[dailyInfo.scenario.playerTribeId ?? '']?.code ?? 'SP'} width={22} height={15} />
                   {data.tribes[dailyInfo.scenario.playerTribeId ?? '']?.name ?? dailyInfo.scenario.playerTribeId}
                 </div>
                 <div>
@@ -343,7 +343,7 @@ export function OnlineModal({
                   {dailyInfo.scenario.mapType === 'brasil_historico' ? 'Brasil Histórico' : 'Gerado pela Data'}
                 </div>
                 {dailyInfo.playerBestScore !== null && (
-                  <div style={{ color: '#245c36', fontWeight: 700, marginTop: 4 }}>
+                  <div style={{ color: '#5efca8', fontWeight: 700, marginTop: 4 }}>
                     Seu melhor hoje: {dailyInfo.playerBestScore} pts ({dailyInfo.attemptsToday} tentativa(s))
                   </div>
                 )}
@@ -355,7 +355,7 @@ export function OnlineModal({
               >
                 Jogar Desafio de Hoje (30 turnos)
               </button>
-              <p style={{ fontSize: 11, color: '#6b4e2e', marginTop: 8 }}>
+              <p style={{ fontSize: 11, color: 'var(--ink-muted)', marginTop: 8 }}>
                 Ao concluir, você recebe uma grade de hexágonos coloridos pronta para copiar e enviar sem revelar sua estratégia.
               </p>
             </div>
@@ -364,7 +364,7 @@ export function OnlineModal({
               <b>Placar de Hoje ({dailyInfo.dateKey})</b>
               <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12, marginTop: 8 }}>
                 <thead>
-                  <tr style={{ borderBottom: '1px solid #bca27a', textAlign: 'left' }}>
+                  <tr style={{ borderBottom: '1px solid rgba(112, 168, 240, 0.35)', textAlign: 'left', color: 'var(--ink-muted)' }}>
                     <th style={{ padding: 4 }}>#</th>
                     <th style={{ padding: 4 }}>Jogador</th>
                     <th style={{ padding: 4, textAlign: 'right' }}>Pts</th>
@@ -376,16 +376,17 @@ export function OnlineModal({
                     <tr
                       key={`${e.rank}-${e.playerName}-${e.submittedAt}`}
                       style={{
-                        background: e.isMe ? 'rgba(212,160,23,0.18)' : 'transparent',
-                        borderBottom: '1px solid rgba(150,120,80,0.2)',
+                        background: e.isMe ? 'rgba(255, 190, 36, 0.16)' : 'transparent',
+                        borderBottom: '1px solid rgba(112, 168, 240, 0.16)',
                         fontWeight: e.isMe ? 700 : 400,
                       }}
                     >
                       <td style={{ padding: 4 }}>{e.rank}º</td>
-                      <td style={{ padding: 4 }}>
-                        {e.playerName} ({data.tribes[e.heartStateId]?.code ?? 'BR'})
+                      <td style={{ padding: 4, display: 'flex', alignItems: 'center', gap: 6 }}>
+                        <StateFlag uf={data.tribes[e.heartStateId]?.code ?? 'SP'} width={20} height={14} />
+                        <span>{e.playerName}</span>
                       </td>
-                      <td style={{ padding: 4, textAlign: 'right', fontWeight: 700 }}>{e.score}</td>
+                      <td style={{ padding: 4, textAlign: 'right', fontWeight: 700, color: '#ffe066' }}>{e.score}</td>
                       <td style={{ padding: 4, textAlign: 'right' }}>T{e.turnsUsed}</td>
                     </tr>
                   ))}
@@ -455,7 +456,7 @@ export function OnlineModal({
                   >
                     {data.tribeList.map(t => (
                       <option key={t.id} value={t.id}>
-                        {t.name} ({t.code})
+                        {t.name}
                       </option>
                     ))}
                   </select>
@@ -485,8 +486,8 @@ export function OnlineModal({
                     marginTop: 10,
                     padding: 10,
                     borderRadius: 8,
-                    background: '#f5ecd8',
-                    border: '1px solid #b5925d',
+                    background: 'rgba(16, 28, 50, 0.92)',
+                    border: '1px solid rgba(255, 190, 36, 0.5)',
                     fontSize: 12,
                   }}
                 >
@@ -509,7 +510,7 @@ export function OnlineModal({
                       target="_blank"
                       rel="noreferrer"
                       href={`https://wa.me/?text=${encodeURIComponent(
-                        `Vem jogar Pindorama comigo! Abra a sala sem cadastro: ${lastCreatedRoom.summary.shareUrl}`,
+                        `Vem jogar Terra Brasilis comigo! Abra a sala sem cadastro: ${lastCreatedRoom.summary.shareUrl}`,
                       )}`}
                     >
                       Enviar no WhatsApp
@@ -545,8 +546,9 @@ export function OnlineModal({
                   style={{
                     padding: '6px 8px',
                     borderRadius: 6,
-                    background: '#fff3cd',
-                    border: '1px solid #d4a017',
+                    background: 'rgba(255, 190, 36, 0.16)',
+                    border: '1px solid rgba(255, 190, 36, 0.55)',
+                    color: '#ffe066',
                     fontSize: 12,
                     marginBottom: 8,
                   }}
@@ -559,7 +561,7 @@ export function OnlineModal({
                 Salas Ativas ({rooms.length})
               </div>
               {rooms.length === 0 ? (
-                <p style={{ fontSize: 12, color: '#6b4e2e' }}>
+                <p style={{ fontSize: 12, color: 'var(--ink-muted)' }}>
                   Nenhuma sala aberta ainda. Crie uma sala ao lado e envie o link pelo WhatsApp.
                 </p>
               ) : (
@@ -570,8 +572,8 @@ export function OnlineModal({
                       style={{
                         padding: 8,
                         borderRadius: 6,
-                        border: rm.isYourTurn ? '2px solid #245c36' : '1px solid #bca27a',
-                        background: rm.isYourTurn ? '#edf8ef' : '#faf4e6',
+                        border: rm.isYourTurn ? '2px solid #22e27d' : '1px solid rgba(112, 168, 240, 0.32)',
+                        background: rm.isYourTurn ? 'rgba(34, 226, 125, 0.12)' : 'rgba(16, 28, 48, 0.85)',
                         fontSize: 12,
                       }}
                     >
@@ -580,12 +582,12 @@ export function OnlineModal({
                           {rm.roomId} ({rm.turnMode === 'assincrono' ? 'Assíncrona' : 'Ao Vivo'})
                         </b>
                         {rm.isYourTurn ? (
-                          <span style={{ color: '#1b6b33', fontWeight: 800 }}>● SUA VEZ!</span>
+                          <span style={{ color: '#5efca8', fontWeight: 800 }}>● SUA VEZ!</span>
                         ) : (
-                          <span style={{ color: '#7a5c3a' }}>Vez de {rm.activePlayerName}</span>
+                          <span style={{ color: 'var(--ink-muted)' }}>Vez de {rm.activePlayerName}</span>
                         )}
                       </div>
-                      <div style={{ fontSize: 11, color: '#5c4327', margin: '2px 0 6px' }}>
+                      <div style={{ fontSize: 11, color: 'var(--ink-muted)', margin: '2px 0 6px' }}>
                         Turno {rm.turn} · Humanos: {rm.joinedHumans}/{rm.maxHumans}
                       </div>
                       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
@@ -605,7 +607,7 @@ export function OnlineModal({
               )}
 
               {/* Troca assíncrona offline via Código da Rodada */}
-              <div style={{ marginTop: 10, paddingTop: 8, borderTop: '1px solid #d4bfa0' }}>
+              <div style={{ marginTop: 10, paddingTop: 8, borderTop: '1px solid rgba(112, 168, 240, 0.25)' }}>
                 <div style={{ fontSize: 11.5, fontWeight: 700, marginBottom: 4 }}>
                   Importar Código da Rodada (Assíncrono sem servidor)
                 </div>
@@ -629,8 +631,11 @@ export function OnlineModal({
         {/* ABA 4: PERFIL & ESTADO DE CORAÇÃO */}
         {tab === 'perfil' && (
           <div class="panel-paper" style={{ padding: 14, maxWidth: 540, margin: '0 auto' }}>
-            <h3 style={{ margin: '0 0 8px' }}>Seu Perfil — Estado de Coração</h3>
-            <p style={{ fontSize: 12.5, color: '#5c4327', margin: '0 0 12px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 8 }}>
+              <StateFlag uf={data.tribes[heartInput]?.code ?? 'SP'} width={42} height={28} />
+              <h3 style={{ margin: 0 }}>Seu Perfil — Estado de Coração</h3>
+            </div>
+            <p style={{ fontSize: 12.5, color: 'var(--ink-muted)', margin: '0 0 12px' }}>
               Toda vitória — com qualquer tribo e em qualquer modo — soma pontos para o seu Estado de Coração
               no placar nacional da Guerra dos Estados.
             </p>
@@ -655,7 +660,7 @@ export function OnlineModal({
                 >
                   {data.tribeList.map(t => (
                     <option key={t.id} value={t.id}>
-                      {t.name} ({t.code})
+                      {t.name}
                     </option>
                   ))}
                 </select>
@@ -664,15 +669,15 @@ export function OnlineModal({
                 Salvar Perfil e Estado de Coração
               </button>
               {profileSavedMsg && (
-                <div style={{ fontSize: 12, color: '#1e6b35', fontWeight: 700 }}>{profileSavedMsg}</div>
+                <div style={{ fontSize: 12, color: '#5efca8', fontWeight: 700 }}>{profileSavedMsg}</div>
               )}
               <div
                 style={{
                   marginTop: 6,
                   padding: 10,
                   borderRadius: 8,
-                  background: '#f7efe0',
-                  border: '1px solid #c9b28d',
+                  background: 'rgba(10, 18, 34, 0.85)',
+                  border: '1px solid rgba(112, 168, 240, 0.32)',
                   fontSize: 12,
                 }}
               >

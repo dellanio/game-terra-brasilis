@@ -46,7 +46,7 @@ export default {
         return withCors(
           Response.json({
             ok: true,
-            service: 'pindorama-edge',
+            service: 'terra-brasilis-edge',
             runtime: 'cloudflare-workers-durable-objects',
             timestamp: new Date().toISOString(),
           }),
@@ -78,7 +78,7 @@ export default {
             body: JSON.stringify({
               ...body,
               roomId,
-              publicGameUrl: env.PUBLIC_GAME_URL ?? 'https://pindorama-kcbjys7n.manus.game',
+              publicGameUrl: env.PUBLIC_GAME_URL ?? 'https://terra-brasilis.manus.game',
             }),
           }),
         )

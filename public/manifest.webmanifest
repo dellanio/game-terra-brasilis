@@ -1,6 +1,6 @@
 {
-  "name": "Pindorama — Terra Brasilis (Guerra dos Estados)",
-  "short_name": "Pindorama",
+  "name": "Terra Brasilis — Guerra dos Estados",
+  "short_name": "Terra Brasilis",
   "description": "Jogo brasileiro de estratégia 4X por turnos em mapa hexagonal 3D.",
   "start_url": "./",
   "display": "standalone",

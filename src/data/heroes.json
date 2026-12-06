@@ -4,6 +4,20 @@
     "name": "Plácido de Castro",
     "tribeId": "acre",
     "heroClass": "general",
+    "leaderTitle": "Libertador do Acre",
+    "portraitUrl": "/assets/heroes/placido_castro.jpg",
+    "economyTrait": {
+      "name": "Rota dos Seringais",
+      "kind": "forest_gold",
+      "value": 1,
+      "description": "+1 Ouro em cada hexágono de floresta preservada trabalhado pela tribo."
+    },
+    "strategyTrait": {
+      "name": "Tática da Floresta",
+      "kind": "forest_combat_pct",
+      "value": 0.15,
+      "description": "+15% força em ataque e defesa lutando na Amazônia ou Mata Atlântica."
+    },
     "bio": "Líder militar da Revolução Acreana (1902–1903), que garantiu a incorporação do Acre ao Brasil.",
     "abilityId": "marcha_acreana",
     "abilityName": "Marcha da Selva",
@@ -19,6 +33,20 @@
     "name": "Cabralzinho",
     "tribeId": "amapa",
     "heroClass": "general",
+    "leaderTitle": "Guardião do Oiapoque",
+    "portraitUrl": "/assets/heroes/cabralzinho.jpg",
+    "economyTrait": {
+      "name": "Engenharia de Fronteira",
+      "kind": "building_discount_pct",
+      "value": 0.15,
+      "description": "-15% custo de produção para construções e distritos."
+    },
+    "strategyTrait": {
+      "name": "Muralhas de Macapá",
+      "kind": "city_defense_flat",
+      "value": 6,
+      "description": "+6 de força defensiva permanente em todas as cidades da tribo."
+    },
     "bio": "Francisco Xavier da Veiga Cabral, defensor do Amapá contra a incursão francesa de 1895.",
     "abilityId": "defesa_macapa",
     "abilityName": "Bastião do Norte",
@@ -34,6 +62,20 @@
     "name": "Ajuricaba",
     "tribeId": "amazonas",
     "heroClass": "general",
+    "leaderTitle": "Senhor do Rio Negro",
+    "portraitUrl": "/assets/heroes/ajuricaba.jpg",
+    "economyTrait": {
+      "name": "Fartura das Águas Negras",
+      "kind": "river_food_gold",
+      "value": 1,
+      "description": "+1 Comida e +1 Ouro extras em cada cidade ribeirinha."
+    },
+    "strategyTrait": {
+      "name": "Guerrilha da Selva",
+      "kind": "forest_combat_pct",
+      "value": 0.15,
+      "description": "+15% força em combate dentro de florestas nativas."
+    },
     "bio": "Chefe dos Manaós que liderou a resistência no Rio Negro na década de 1720.",
     "abilityId": "emboscada_fluvial",
     "abilityName": "Emboscada do Rio Negro",
@@ -49,6 +91,20 @@
     "name": "Eduardo Angelim",
     "tribeId": "para",
     "heroClass": "general",
+    "leaderTitle": "Tribuno Cabano",
+    "portraitUrl": "/assets/heroes/eduardo_angelim.jpg",
+    "economyTrait": {
+      "name": "Comércio do Grão-Pará",
+      "kind": "trade_gold_pct",
+      "value": 0.25,
+      "description": "+25% de ouro gerado por todas as rotas comerciais da tribo."
+    },
+    "strategyTrait": {
+      "name": "Ímpeto Popular",
+      "kind": "attack_bonus_pct",
+      "value": 0.1,
+      "description": "+10% de força de ataque para todas as unidades militares."
+    },
     "bio": "Líder popular da Cabanagem (1835) que governou o Grão-Pará a partir da mobilização ribeirinha.",
     "abilityId": "cabanagem_fluvial",
     "abilityName": "Avanço Cabano",
@@ -64,6 +120,20 @@
     "name": "Aluízio Ferreira",
     "tribeId": "rondonia",
     "heroClass": "governador",
+    "leaderTitle": "Engenheiro do Guaporé",
+    "portraitUrl": "/assets/heroes/aluizio_ferreira.jpg",
+    "economyTrait": {
+      "name": "Logística Ferroviária",
+      "kind": "city_production",
+      "value": 2,
+      "description": "+2 Produção por turno em todas as cidades da tribo."
+    },
+    "strategyTrait": {
+      "name": "Acampamento Disciplinado",
+      "kind": "fortify_heal_bonus",
+      "value": 6,
+      "description": "+6 HP extras de cura sempre que uma unidade se fortifica."
+    },
     "bio": "Primeiro governador do Território do Guaporé (1943), ligado à ferrovia Madeira-Mamoré.",
     "abilityId": "trilhos_guapore",
     "abilityName": "Engenharia do Guaporé",
@@ -79,6 +149,20 @@
     "name": "Lobo d'Almada",
     "tribeId": "roraima",
     "heroClass": "governador",
+    "leaderTitle": "Comandante da Fronteira",
+    "portraitUrl": "/assets/heroes/lobo_dalmada.jpg",
+    "economyTrait": {
+      "name": "Fazendas Reais",
+      "kind": "city_food",
+      "value": 2,
+      "description": "+2 Comida por turno em todas as cidades da tribo."
+    },
+    "strategyTrait": {
+      "name": "Patrulha do Lavrado",
+      "kind": "extra_vision",
+      "value": 1,
+      "description": "+1 alcance de visão estratégica para todas as unidades."
+    },
     "bio": "Administrador e militar que consolidou a fronteira norte e introduziu o gado no vale do Rio Branco em 1789.",
     "abilityId": "vaquejada_lavrado",
     "abilityName": "Fomento do Rio Branco",
@@ -94,6 +178,20 @@
     "name": "Teotônio Segurado",
     "tribeId": "tocantins",
     "heroClass": "governador",
+    "leaderTitle": "Magistrado do Norte",
+    "portraitUrl": "/assets/heroes/teotonio_segurado.jpg",
+    "economyTrait": {
+      "name": "Constituição do Norte",
+      "kind": "stability_bonus",
+      "value": 2,
+      "description": "+2 de Estabilidade permanente em todas as cidades."
+    },
+    "strategyTrait": {
+      "name": "Defesa Cívica",
+      "kind": "home_defense_pct",
+      "value": 0.15,
+      "description": "+15% de força defensiva para tropas lutando em território próprio."
+    },
     "bio": "Magistrado que liderou o movimento pela autonomia do norte de Goiás em 1821.",
     "abilityId": "autonomia_tocantins",
     "abilityName": "Carta do Norte",
@@ -109,6 +207,20 @@
     "name": "Zumbi dos Palmares",
     "tribeId": "alagoas",
     "heroClass": "general",
+    "leaderTitle": "Rei dos Palmares",
+    "portraitUrl": "/assets/heroes/zumbi_palmares.jpg",
+    "economyTrait": {
+      "name": "Oficinas dos Mocambos",
+      "kind": "city_production",
+      "value": 2,
+      "description": "+2 Produção por turno em todas as cidades da tribo."
+    },
+    "strategyTrait": {
+      "name": "Fortaleza da Liberdade",
+      "kind": "home_defense_pct",
+      "value": 0.2,
+      "description": "+20% de força defensiva em território próprio."
+    },
     "bio": "Último e maior líder do Quilombo dos Palmares, símbolo perene de liberdade e estratégia defensiva.",
     "abilityId": "grito_palmares",
     "abilityName": "Bastilha da Serra da Barriga",
@@ -124,6 +236,20 @@
     "name": "Maria Quitéria",
     "tribeId": "bahia",
     "heroClass": "general",
+    "leaderTitle": "Heroína do Dois de Julho",
+    "portraitUrl": "/assets/heroes/maria_quiteria.jpg",
+    "economyTrait": {
+      "name": "Empório de Todos-os-Santos",
+      "kind": "capital_gold",
+      "value": 4,
+      "description": "+4 Ouro por turno diretamente na capital."
+    },
+    "strategyTrait": {
+      "name": "Disciplina dos Periquitos",
+      "kind": "xp_gain_pct",
+      "value": 0.35,
+      "description": "+35% de experiência (XP) ganha em batalha por todas as unidades."
+    },
     "bio": "Heroína que combateu bravamente nas batalhas da Independência da Bahia (1822–1823).",
     "abilityId": "carga_periquitos",
     "abilityName": "Coragem dos Periquitos",
@@ -139,6 +265,20 @@
     "name": "Dragão do Mar",
     "tribeId": "ceara",
     "heroClass": "desbravador",
+    "leaderTitle": "Almirante das Jangadas",
+    "portraitUrl": "/assets/heroes/dragao_do_mar.jpg",
+    "economyTrait": {
+      "name": "Portos da Terra da Luz",
+      "kind": "coastal_gold",
+      "value": 3,
+      "description": "+3 Ouro por turno em cada cidade costeira."
+    },
+    "strategyTrait": {
+      "name": "Mestre dos Ventos",
+      "kind": "naval_combat_pct",
+      "value": 0.2,
+      "description": "+20% de ataque e defesa para toda a frota naval."
+    },
     "bio": "Francisco José do Nascimento, jangadeiro que liderou o bloqueio ao tráfico escravista no Ceará em 1881.",
     "abilityId": "mar_libertador",
     "abilityName": "Vento de Jangada",
@@ -154,6 +294,20 @@
     "name": "Negro Cosme",
     "tribeId": "maranhao",
     "heroClass": "general",
+    "leaderTitle": "Comandante Balaio",
+    "portraitUrl": "/assets/heroes/negro_cosme.jpg",
+    "economyTrait": {
+      "name": "Lavouras dos Cocais",
+      "kind": "city_food",
+      "value": 2,
+      "description": "+2 Comida por turno em todas as cidades."
+    },
+    "strategyTrait": {
+      "name": "Ofensiva da Balaiada",
+      "kind": "attack_bonus_pct",
+      "value": 0.12,
+      "description": "+12% de força de ataque para todas as unidades militares."
+    },
     "bio": "Líder quilombola e educador que comandou milhares de combatentes na Balaiada (1838–1841).",
     "abilityId": "insurreicao_balaia",
     "abilityName": "Resistência Balaia",
@@ -169,6 +323,20 @@
     "name": "André Vidal de Negreiros",
     "tribeId": "paraiba",
     "heroClass": "general",
+    "leaderTitle": "Estrategista dos Guararapes",
+    "portraitUrl": "/assets/heroes/andre_vidal.jpg",
+    "economyTrait": {
+      "name": "Tesouro do Litoral",
+      "kind": "city_gold",
+      "value": 2,
+      "description": "+2 Ouro por turno em todas as cidades da tribo."
+    },
+    "strategyTrait": {
+      "name": "Tomada de Fortalezas",
+      "kind": "siege_city_pct",
+      "value": 0.2,
+      "description": "+20% de força ao atacar cidades e muralhas inimigas."
+    },
     "bio": "Comandante paraibano decisivo na Insurreição Pernambucana contra os holandeses.",
     "abilityId": "retomada_holandesa",
     "abilityName": "Ordem dos Guararapes",
@@ -184,6 +352,20 @@
     "name": "Frei Caneca",
     "tribeId": "pernambuco",
     "heroClass": "governador",
+    "leaderTitle": "Ideólogo do Equador",
+    "portraitUrl": "/assets/heroes/frei_caneca.jpg",
+    "economyTrait": {
+      "name": "Imprensa Livre de Recife",
+      "kind": "tech_discount_pct",
+      "value": 0.12,
+      "description": "-12% no custo de ciência de todas as tecnologias."
+    },
+    "strategyTrait": {
+      "name": "Leão do Norte",
+      "kind": "city_defense_flat",
+      "value": 5,
+      "description": "+5 de força defensiva permanente em todas as cidades."
+    },
     "bio": "Líder intelectual e revolucionário de 1817 e da Confederação do Equador (1824).",
     "abilityId": "manifesto_equador",
     "abilityName": "Manifesto do Equador",
@@ -199,6 +381,20 @@
     "name": "Mandu Ladino",
     "tribeId": "piaui",
     "heroClass": "general",
+    "leaderTitle": "Chefe do Sertão",
+    "portraitUrl": "/assets/heroes/mandu_ladino.jpg",
+    "economyTrait": {
+      "name": "Sustento da Caatinga",
+      "kind": "city_food",
+      "value": 2,
+      "description": "+2 Comida por turno em todas as cidades."
+    },
+    "strategyTrait": {
+      "name": "Resiliência Sertaneja",
+      "kind": "fortify_heal_bonus",
+      "value": 8,
+      "description": "+8 HP extras de recuperação sempre que unidades se fortificam."
+    },
     "bio": "Líder indígena que comandou a grande resistência no Piauí e Maranhão (1712–1719).",
     "abilityId": "resistencia_sertao",
     "abilityName": "Resistência do Sertão",
@@ -214,6 +410,20 @@
     "name": "Felipe Camarão (Poti)",
     "tribeId": "rio_grande_do_norte",
     "heroClass": "general",
+    "leaderTitle": "Arco Potiguar",
+    "portraitUrl": "/assets/heroes/felipe_camarao.jpg",
+    "economyTrait": {
+      "name": "Sal e Costa Potiguar",
+      "kind": "coastal_gold",
+      "value": 2,
+      "description": "+2 Ouro por turno em todas as cidades costeiras."
+    },
+    "strategyTrait": {
+      "name": "Tiro Certeiro Potiguar",
+      "kind": "ranged_attack_pct",
+      "value": 0.18,
+      "description": "+18% de força de ataque para unidades de combate à distância."
+    },
     "bio": "Chefe potiguar que liderou arqueiros e tropas indígenas nas batalhas contra os invasores holandeses.",
     "abilityId": "flechas_potiguares",
     "abilityName": "Saraivada Potiguar",
@@ -229,6 +439,20 @@
     "name": "Serigy",
     "tribeId": "sergipe",
     "heroClass": "general",
+    "leaderTitle": "Cacique das Terras de Serigy",
+    "portraitUrl": "/assets/heroes/serigy.jpg",
+    "economyTrait": {
+      "name": "União das Aldeias",
+      "kind": "stability_bonus",
+      "value": 2,
+      "description": "+2 de Estabilidade em todas as cidades da tribo."
+    },
+    "strategyTrait": {
+      "name": "Guarda do Território",
+      "kind": "home_defense_pct",
+      "value": 0.18,
+      "description": "+18% de força defensiva lutando dentro do próprio território."
+    },
     "bio": "Cacique tupinambá que organizou a defesa das terras sergipanas até 1590.",
     "abilityId": "resistencia_serigy",
     "abilityName": "Escudo das Terras de Serigy",
@@ -244,6 +468,20 @@
     "name": "Juscelino Kubitschek",
     "tribeId": "distrito_federal",
     "heroClass": "governador",
+    "leaderTitle": "Construtor de Brasília",
+    "portraitUrl": "/assets/heroes/juscelino_kubitschek.jpg",
+    "economyTrait": {
+      "name": "Plano de Metas",
+      "kind": "building_discount_pct",
+      "value": 0.18,
+      "description": "-18% no custo de produção de construções, distritos e maravilhas."
+    },
+    "strategyTrait": {
+      "name": "Espírito Bandeirante Moderno",
+      "kind": "xp_gain_pct",
+      "value": 0.25,
+      "description": "+25% de experiência ganha pelas tropas em combate."
+    },
     "bio": "Estadista idealizador de Brasília e do plano de desenvolvimento 50 anos em 5.",
     "abilityId": "cinquenta_anos_em_cinco",
     "abilityName": "50 Anos em 5",
@@ -259,6 +497,20 @@
     "name": "Pedro Ludovico Teixeira",
     "tribeId": "goias",
     "heroClass": "governador",
+    "leaderTitle": "Fundador de Goiânia",
+    "portraitUrl": "/assets/heroes/pedro_ludovico.jpg",
+    "economyTrait": {
+      "name": "Celeiro do Planalto",
+      "kind": "city_food",
+      "value": 2,
+      "description": "+2 Comida por turno em todas as cidades da tribo."
+    },
+    "strategyTrait": {
+      "name": "Hospital de Campanha",
+      "kind": "fortify_heal_bonus",
+      "value": 6,
+      "description": "+6 HP extras de cura quando unidades se fortificam."
+    },
     "bio": "Médico e estadista fundador de Goiânia (1933), impulsionando a integração do Cerrado.",
     "abilityId": "nova_capital",
     "abilityName": "Marcha para o Oeste",
@@ -274,6 +526,20 @@
     "name": "Marechal Cândido Rondon",
     "tribeId": "mato_grosso",
     "heroClass": "desbravador",
+    "leaderTitle": "Integrador do Oeste",
+    "portraitUrl": "/assets/heroes/marechal_rondon.jpg",
+    "economyTrait": {
+      "name": "Linhas Telegráficas",
+      "kind": "city_science",
+      "value": 2,
+      "description": "+2 Ciência por turno em todas as cidades."
+    },
+    "strategyTrait": {
+      "name": "Reconhecimento Avançado",
+      "kind": "extra_vision",
+      "value": 1,
+      "description": "+1 alcance de visão para todas as unidades no mapa."
+    },
     "bio": "Sertanista e engenheiro das linhas telegráficas, defensor da diplomacia pacífica com povos indígenas.",
     "abilityId": "linhas_rondon",
     "abilityName": "Comissão Telegráfica",
@@ -289,6 +555,20 @@
     "name": "Antônio João Ribeiro",
     "tribeId": "mato_grosso_do_sul",
     "heroClass": "general",
+    "leaderTitle": "Guarda de Dourados",
+    "portraitUrl": "/assets/heroes/antonio_joao.jpg",
+    "economyTrait": {
+      "name": "Estâncias do Pantanal",
+      "kind": "city_gold",
+      "value": 2,
+      "description": "+2 Ouro por turno em todas as cidades da tribo."
+    },
+    "strategyTrait": {
+      "name": "Carga da Fronteira",
+      "kind": "cavalry_attack_pct",
+      "value": 0.2,
+      "description": "+20% de força de ataque para todas as unidades de cavalaria."
+    },
     "bio": "Tenente que defendeu heroicamente a Colônia Militar de Dourados em 1864.",
     "abilityId": "defesa_dourados",
     "abilityName": "Defesa de Dourados",
@@ -304,6 +584,20 @@
     "name": "Maria Ortiz",
     "tribeId": "espirito_santo",
     "heroClass": "general",
+    "leaderTitle": "Heroína de Vitória",
+    "portraitUrl": "/assets/heroes/maria_ortiz.jpg",
+    "economyTrait": {
+      "name": "Porto de Vitória",
+      "kind": "coastal_gold",
+      "value": 3,
+      "description": "+3 Ouro por turno em todas as cidades costeiras."
+    },
+    "strategyTrait": {
+      "name": "Barricada Capixaba",
+      "kind": "city_defense_flat",
+      "value": 7,
+      "description": "+7 de força defensiva permanente em todas as cidades."
+    },
     "bio": "Jovem heroína que liderou moradores de Vitória para repelir o ataque holandês de 1625.",
     "abilityId": "defesa_vitoria",
     "abilityName": "Ladeira da Pelourinho",
@@ -319,6 +613,20 @@
     "name": "Tiradentes",
     "tribeId": "minas_gerais",
     "heroClass": "general",
+    "leaderTitle": "Alferes da Liberdade",
+    "portraitUrl": "/assets/heroes/tiradentes.jpg",
+    "economyTrait": {
+      "name": "Iluminismo das Gerais",
+      "kind": "tech_discount_pct",
+      "value": 0.15,
+      "description": "-15% no custo de ciência de todas as tecnologias."
+    },
+    "strategyTrait": {
+      "name": "Bravura Inconfidente",
+      "kind": "attack_bonus_pct",
+      "value": 0.12,
+      "description": "+12% de força de ataque para todas as unidades militares."
+    },
     "bio": "Alferes e principal articulador da Inconfidência Mineira pela liberdade.",
     "abilityId": "grito_liberdade",
     "abilityName": "Libertas Quae Sera Tamen",
@@ -334,6 +642,20 @@
     "name": "Arariboia",
     "tribeId": "rio_de_janeiro",
     "heroClass": "general",
+    "leaderTitle": "Guardião da Guanabara",
+    "portraitUrl": "/assets/heroes/arariboia.jpg",
+    "economyTrait": {
+      "name": "Rotas da Baía",
+      "kind": "trade_gold_pct",
+      "value": 0.25,
+      "description": "+25% de ouro em todas as rotas comerciais da tribo."
+    },
+    "strategyTrait": {
+      "name": "Domínio da Guanabara",
+      "kind": "naval_combat_pct",
+      "value": 0.2,
+      "description": "+20% de força em ataque e defesa para unidades navais."
+    },
     "bio": "Chefe temiminó, estrategista decisivo na Baía de Guanabara e fundador de Niterói.",
     "abilityId": "guarda_guanabara",
     "abilityName": "Guardião da Guanabara",
@@ -349,6 +671,20 @@
     "name": "José Bonifácio",
     "tribeId": "sao_paulo",
     "heroClass": "governador",
+    "leaderTitle": "Patriarca das Ciências",
+    "portraitUrl": "/assets/heroes/jose_bonifacio.jpg",
+    "economyTrait": {
+      "name": "Academia Paulista",
+      "kind": "city_science",
+      "value": 3,
+      "description": "+3 Ciência por turno em todas as cidades da tribo."
+    },
+    "strategyTrait": {
+      "name": "Engenharia de Cerco",
+      "kind": "siege_city_pct",
+      "value": 0.15,
+      "description": "+15% de força ao bombardear e assaltar cidades inimigas."
+    },
     "bio": "Naturalista, mineralogista e articulador da Independência do Brasil.",
     "abilityId": "patriarca_ciencia",
     "abilityName": "Patriarca das Ciências",
@@ -364,6 +700,20 @@
     "name": "Barão do Serro Azul",
     "tribeId": "parana",
     "heroClass": "governador",
+    "leaderTitle": "Pacificador dos Pinhais",
+    "portraitUrl": "/assets/heroes/barao_serro_azul.jpg",
+    "economyTrait": {
+      "name": "Empório da Erva-Mate",
+      "kind": "trade_gold_pct",
+      "value": 0.3,
+      "description": "+30% de ouro gerado por todas as rotas comerciais."
+    },
+    "strategyTrait": {
+      "name": "Defesa de Curitiba",
+      "kind": "city_defense_flat",
+      "value": 5,
+      "description": "+5 de força defensiva permanente em todas as cidades."
+    },
     "bio": "Ildefonso Pereira Correia, grande empreendedor da erva-mate e pacificador de Curitiba.",
     "abilityId": "tropeiros_pinhais",
     "abilityName": "Fomento dos Pinhais",
@@ -379,6 +729,20 @@
     "name": "Bento Gonçalves",
     "tribeId": "rio_grande_do_sul",
     "heroClass": "general",
+    "leaderTitle": "General Farroupilha",
+    "portraitUrl": "/assets/heroes/bento_goncalves.jpg",
+    "economyTrait": {
+      "name": "Charqueadas do Sul",
+      "kind": "capital_gold",
+      "value": 4,
+      "description": "+4 Ouro por turno diretamente na capital."
+    },
+    "strategyTrait": {
+      "name": "Cavalaria dos Pampas",
+      "kind": "cavalry_attack_pct",
+      "value": 0.22,
+      "description": "+22% de força de ataque para todas as unidades de cavalaria."
+    },
     "bio": "Líder militar da Revolução Farroupilha (1835–1845) nos campos do Sul.",
     "abilityId": "carga_farroupilha",
     "abilityName": "Carga Farroupilha",
@@ -394,6 +758,20 @@
     "name": "Anita Garibaldi",
     "tribeId": "santa_catarina",
     "heroClass": "general",
+    "leaderTitle": "Heroína de Dois Mundos",
+    "portraitUrl": "/assets/heroes/anita_garibaldi.jpg",
+    "economyTrait": {
+      "name": "Estaleiros de Laguna",
+      "kind": "coastal_gold",
+      "value": 3,
+      "description": "+3 Ouro por turno em todas as cidades costeiras."
+    },
+    "strategyTrait": {
+      "name": "Fúria Anfíbia",
+      "kind": "naval_combat_pct",
+      "value": 0.18,
+      "description": "+18% de ataque e defesa para unidades navais e operações costeiras."
+    },
     "bio": "Heroína catarinense nascida em Laguna, combatente lendária na República Juliana e na Itália.",
     "abilityId": "heroina_dois_mundos",
     "abilityName": "Impulso de Laguna",

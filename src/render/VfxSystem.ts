@@ -1,0 +1,644 @@
+import * as THREE from 'three'
+import { axialToWorld, coordKey } from '../core/hex'
+import type { GameData, GameState } from '../core/types'
+import { HEX_RADIUS, MapMesh } from './MapMesh'
+
+export type VfxQuality = 'baixa' | 'media' | 'alta'
+
+interface ExpandingRing {
+  mesh: THREE.Mesh
+  mat: THREE.MeshBasicMaterial
+  age: number
+  maxAge: number
+  startScale: number
+  endScale: number
+  baseOpacity: number
+  riseSpeed: number
+}
+
+interface BurstParticle {
+  mesh: THREE.Mesh
+  mat: THREE.MeshBasicMaterial
+  velocity: THREE.Vector3
+  gravity: number
+  age: number
+  maxAge: number
+  startScale: number
+  endScale: number
+  spin: number
+}
+
+interface ProjectileVfx {
+  mesh: THREE.Mesh
+  mat: THREE.MeshBasicMaterial
+  from: THREE.Vector3
+  to: THREE.Vector3
+  arcHeight: number
+  age: number
+  maxAge: number
+  color: string
+  trailTimer: number
+  onImpact?: () => void
+}
+
+interface CelebrationBeam {
+  mesh: THREE.Mesh
+  mat: THREE.MeshBasicMaterial
+  age: number
+  maxAge: number
+}
+
+interface FloatingLabel {
+  sprite: THREE.Sprite
+  mat: THREE.SpriteMaterial
+  tex: THREE.CanvasTexture
+  age: number
+  maxAge: number
+  riseSpeed: number
+}
+
+interface SmokeSource {
+  x: number
+  y: number
+  z: number
+  color: string
+  isFestival?: boolean
+  isEnchanted?: boolean
+}
+
+/**
+ * Sistema unificado de efeitos visuais 3D (VFX) do Terra Brasilis:
+ * - Ondas de confirmação de ordem (clique direito para mover/atacar)
+ * - Poeira de marcha e respingos d'água
+ * - Projéteis em arco parabólico, impactos, faíscas e anéis de choque
+ * - Pilares luminosos de fundação, conquista, festa e pacto com Encantados
+ * - Textos flutuantes 3D (dano, conquista, bônus)
+ * - Partículas ambientais por bioma (pólen dourado, névoa, fumaça de aldeias, auras)
+ */
+export class VfxSystem {
+  readonly group = new THREE.Group()
+
+  private dynamicGroup = new THREE.Group()
+  private ambientPoints: THREE.Points | null = null
+  private ambientBaseY: Float32Array | null = null
+  private ambientPhase: Float32Array | null = null
+  private ambientTime = 0
+
+  private rings: ExpandingRing[] = []
+  private particles: BurstParticle[] = []
+  private projectiles: ProjectileVfx[] = []
+  private beams: CelebrationBeam[] = []
+  private labels: FloatingLabel[] = []
+  private smokeSources: SmokeSource[] = []
+  private smokeTimer = 0
+  private quality: VfxQuality = 'alta'
+
+  private sharedRingGeo = new THREE.RingGeometry(0.42, 0.56, 24)
+  private sharedHexRingGeo = new THREE.RingGeometry(HEX_RADIUS * 0.62, HEX_RADIUS * 0.86, 6)
+  private sharedParticleGeo = new THREE.OctahedronGeometry(0.08, 0)
+  private sharedDustGeo = new THREE.IcosahedronGeometry(0.11, 1)
+  private sharedBeamGeo = new THREE.CylinderGeometry(0.22, 0.48, 3.6, 12, 1, true)
+  private sharedProjectileGeo = new THREE.ConeGeometry(0.065, 0.34, 6)
+
+  constructor() {
+    this.sharedProjectileGeo.rotateX(Math.PI / 2)
+    this.group.add(this.dynamicGroup)
+  }
+
+  setQuality(quality: VfxQuality): void {
+    this.quality = quality
+  }
+
+  /** Onda dupla luminosa ao ordenar movimento com botão direito */
+  spawnMoveOrderRipple(x: number, y: number, z: number, color = '#46e6c3'): void {
+    this.addRing(x, y + 0.06, z, color, 0.45, 1.15, 0.48, 0.92, true, 0.1)
+    this.addRing(x, y + 0.08, z, '#fff4b8', 0.25, 0.85, 0.38, 0.85, false, 0.25)
+    const count = this.quality === 'baixa' ? 4 : 8
+    for (let i = 0; i < count; i += 1) {
+      const ang = (i / count) * Math.PI * 2
+      this.addParticle(
+        new THREE.Vector3(x + Math.cos(ang) * 0.28, y + 0.1, z + Math.sin(ang) * 0.28),
+        new THREE.Vector3(Math.cos(ang) * 0.65, 1.15 + Math.random() * 0.55, Math.sin(ang) * 0.65),
+        color,
+        0.52,
+        1.1,
+        0.15,
+        2.2,
+        false,
+      )
+    }
+  }
+
+  /** Anel pulsante rubro ao ordenar ataque com botão direito */
+  spawnAttackOrderRipple(x: number, y: number, z: number): void {
+    this.addRing(x, y + 0.07, z, '#ff4d4d', 1.15, 0.45, 0.44, 0.95, true, 0.05)
+    this.addRing(x, y + 0.09, z, '#ffbe55', 0.4, 1.12, 0.36, 0.82, false, 0.18)
+  }
+
+  /** Poeira ou respingos d'água durante a marcha de uma unidade */
+  spawnMoveDust(from: THREE.Vector3, to: THREE.Vector3, isWater: boolean): void {
+    const count = this.quality === 'baixa' ? 3 : 6
+    const color = isWater ? '#c8f2ff' : '#d8c29d'
+    if (isWater) {
+      this.addRing(to.x, to.y + 0.05, to.z, '#9ce8ff', 0.28, 1.05, 0.55, 0.72, false, 0)
+    }
+    for (let i = 0; i < count; i += 1) {
+      const frac = i / Math.max(1, count - 1)
+      const px = THREE.MathUtils.lerp(from.x, to.x, frac) + (Math.random() - 0.5) * 0.26
+      const pz = THREE.MathUtils.lerp(from.z, to.z, frac) + (Math.random() - 0.5) * 0.26
+      const py = THREE.MathUtils.lerp(from.y, to.y, frac) + 0.08
+      this.addParticle(
+        new THREE.Vector3(px, py, pz),
+        new THREE.Vector3((Math.random() - 0.5) * 0.65, 0.65 + Math.random() * 0.6, (Math.random() - 0.5) * 0.65),
+        color,
+        0.55 + Math.random() * 0.25,
+        isWater ? 0.75 : 1.0,
+        isWater ? 0.12 : 1.6,
+        isWater ? 2.4 : 0.6,
+        true,
+      )
+    }
+  }
+
+  /** Projétil em arco 3D (flecha, bala de canhão, bombardeio de muralha) */
+  spawnProjectile(
+    from: THREE.Vector3,
+    to: THREE.Vector3,
+    kind: 'arrow' | 'cannon' | 'magic' = 'arrow',
+    onImpact?: () => void,
+  ): void {
+    const color = kind === 'cannon' ? '#ff9f43' : kind === 'magic' ? '#4de8d0' : '#fff0a8'
+    const mat = new THREE.MeshBasicMaterial({ color })
+    const mesh = new THREE.Mesh(
+      kind === 'cannon' ? this.sharedDustGeo : this.sharedProjectileGeo,
+      mat,
+    )
+    mesh.position.copy(from)
+    mesh.scale.setScalar(kind === 'cannon' ? 1.05 : 1.1)
+    mesh.raycast = () => {}
+    this.dynamicGroup.add(mesh)
+
+    const dist = from.distanceTo(to)
+    this.projectiles.push({
+      mesh,
+      mat,
+      from: from.clone().add(new THREE.Vector3(0, 0.45, 0)),
+      to: to.clone().add(new THREE.Vector3(0, 0.35, 0)),
+      arcHeight: Math.max(0.75, Math.min(2.6, dist * 0.42)),
+      age: 0,
+      maxAge: Math.max(0.24, Math.min(0.55, dist * 0.14)),
+      color,
+      trailTimer: 0,
+      onImpact,
+    })
+  }
+
+  /** Explosão de impacto de combate com choque e faíscas */
+  spawnImpactBurst(pos: THREE.Vector3, color = '#ff8c42', heavy = false): void {
+    this.addRing(pos.x, pos.y + 0.08, pos.z, color, 0.25, heavy ? 1.55 : 1.1, 0.42, 0.92, false, 0.12)
+    this.addRing(pos.x, pos.y + 0.1, pos.z, '#fff7d6', 0.15, heavy ? 0.95 : 0.7, 0.26, 0.95, false, 0.2)
+
+    const sparkCount = this.quality === 'baixa' ? 6 : heavy ? 18 : 11
+    for (let i = 0; i < sparkCount; i += 1) {
+      const ang = Math.random() * Math.PI * 2
+      const speed = (heavy ? 2.4 : 1.6) + Math.random() * 1.8
+      const sparkCol = i % 3 === 0 ? '#fff4b8' : i % 3 === 1 ? color : '#ff4d4d'
+      this.addParticle(
+        new THREE.Vector3(pos.x, pos.y + 0.35, pos.z),
+        new THREE.Vector3(Math.cos(ang) * speed, 1.5 + Math.random() * 1.8, Math.sin(ang) * speed),
+        sparkCol,
+        0.42 + Math.random() * 0.28,
+        heavy ? 1.25 : 0.95,
+        0.08,
+        5.5,
+        false,
+      )
+    }
+
+    // Smoke puff on heavy strikes / unit defeat
+    if (heavy) {
+      for (let i = 0; i < 5; i += 1) {
+        const ang = (i / 5) * Math.PI * 2
+        this.addParticle(
+          new THREE.Vector3(pos.x + Math.cos(ang) * 0.18, pos.y + 0.3, pos.z + Math.sin(ang) * 0.18),
+          new THREE.Vector3(Math.cos(ang) * 0.7, 0.9 + Math.random() * 0.6, Math.sin(ang) * 0.7),
+          '#e3ddd2',
+          0.75,
+          1.3,
+          2.2,
+          -0.25,
+          true,
+        )
+      }
+    }
+  }
+
+  /** Pilar luminoso de celebração (fundar cidade, conquista, maravilha, festa, encantado) */
+  spawnCelebrationBeam(pos: THREE.Vector3, color = '#ffd166'): void {
+    const mat = new THREE.MeshBasicMaterial({
+      color,
+      transparent: true,
+      opacity: 0.55,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    })
+    const mesh = new THREE.Mesh(this.sharedBeamGeo, mat)
+    mesh.position.set(pos.x, pos.y + 1.8, pos.z)
+    mesh.raycast = () => {}
+    this.dynamicGroup.add(mesh)
+    this.beams.push({ mesh, mat, age: 0, maxAge: 1.05 })
+
+    this.addRing(pos.x, pos.y + 0.08, pos.z, color, 0.35, 1.7, 0.85, 0.95, true, 0.12)
+    const count = this.quality === 'baixa' ? 8 : 16
+    for (let i = 0; i < count; i += 1) {
+      const ang = (i / count) * Math.PI * 2
+      this.addParticle(
+        new THREE.Vector3(pos.x + Math.cos(ang) * 0.36, pos.y + 0.25, pos.z + Math.sin(ang) * 0.36),
+        new THREE.Vector3(Math.cos(ang) * 0.9, 1.8 + Math.random() * 1.4, Math.sin(ang) * 0.9),
+        i % 2 === 0 ? color : '#fff8dc',
+        0.95 + Math.random() * 0.3,
+        1.15,
+        0.1,
+        1.2,
+        false,
+      )
+    }
+  }
+
+  /** Texto flutuante 3D legível (dano, conquista, bônus) */
+  spawnFloatingText(pos: THREE.Vector3, text: string, color = '#fff4c2'): void {
+    if (this.labels.length > 14) return
+    const canvas = document.createElement('canvas')
+    canvas.width = 256
+    canvas.height = 80
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return
+    ctx.clearRect(0, 0, canvas.width, canvas.height)
+    ctx.font = 'bold 40px sans-serif'
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    ctx.lineWidth = 7
+    ctx.strokeStyle = 'rgba(26, 16, 8, 0.92)'
+    ctx.strokeText(text, 128, 42)
+    ctx.fillStyle = color
+    ctx.fillText(text, 128, 42)
+
+    const tex = new THREE.CanvasTexture(canvas)
+    tex.needsUpdate = true
+    const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false })
+    const sprite = new THREE.Sprite(mat)
+    sprite.position.set(pos.x, pos.y + 1.05, pos.z)
+    sprite.scale.set(1.75, 0.55, 1)
+    sprite.renderOrder = 20
+    this.dynamicGroup.add(sprite)
+    this.labels.push({ sprite, mat, tex, age: 0, maxAge: 1.25, riseSpeed: 0.95 })
+  }
+
+  /** Sincroniza partículas ambientais por bioma e emissores de fumaça/auras das cidades e encantados */
+  syncAmbient(state: GameState, viewerPlayerId: string, _data: GameData, mapMesh: MapMesh): void {
+    if (this.ambientPoints) {
+      this.group.remove(this.ambientPoints)
+      this.ambientPoints.geometry.dispose()
+      ;(this.ambientPoints.material as THREE.Material).dispose()
+      this.ambientPoints = null
+    }
+    this.smokeSources = []
+
+    const viewer = state.players.find(p => p.id === viewerPlayerId) ?? state.players[0]
+    const fog = viewer?.fog ?? {}
+
+    // City hearth smoke + festival sparkles
+    for (const city of Object.values(state.cities)) {
+      const k = coordKey(city.coord)
+      if ((fog[k] ?? 0) === 0) continue
+      const tile = state.tiles[k]
+      if (!tile) continue
+      const { x, z } = axialToWorld(city.coord, HEX_RADIUS)
+      this.smokeSources.push({
+        x: x + 0.14,
+        y: mapMesh.getTileSurfaceY(tile) + (city.isCapital ? 0.72 : 0.52),
+        z: z - 0.1,
+        color: city.festivalTurnsRemaining > 0 ? '#ffd166' : '#f2ede4',
+        isFestival: city.festivalTurnsRemaining > 0,
+      })
+    }
+
+    // Enchanted mystical aura motes
+    for (const enc of Object.values(state.enchanted)) {
+      if (!enc.active) continue
+      const k = coordKey(enc.coord)
+      if ((fog[k] ?? 0) < 2) continue
+      const tile = state.tiles[k]
+      if (!tile) continue
+      const { x, z } = axialToWorld(enc.coord, HEX_RADIUS)
+      this.smokeSources.push({
+        x,
+        y: mapMesh.getTileSurfaceY(tile) + 0.45,
+        z,
+        color: enc.pactOwnerId ? '#38e8d2' : '#ffe066',
+        isEnchanted: true,
+      })
+    }
+
+    if (this.quality === 'baixa') return
+
+    // Single GPU Points draw call for biome sunlit motes / fireflies / mist sparkles
+    const positions: number[] = []
+    const colors: number[] = []
+    const baseY: number[] = []
+    const phases: number[] = []
+    const col = new THREE.Color()
+    const maxMotes = this.quality === 'media' ? 90 : 180
+
+    const visibleTiles = Object.values(state.tiles).filter(tile => (fog[coordKey(tile)] ?? 0) === 2)
+    const stride = Math.max(1, Math.floor(visibleTiles.length / maxMotes))
+
+    for (let i = 0; i < visibleTiles.length && baseY.length < maxMotes; i += stride) {
+      const tile = visibleTiles[i]!
+      const { x, z } = axialToWorld(tile, HEX_RADIUS)
+      const surf = mapMesh.getTileSurfaceY(tile)
+      const seed = Math.abs(Math.sin(tile.q * 19.3 + tile.r * 57.1) * 43758.5) % 1
+      const px = x + (seed - 0.5) * 1.15
+      const pz = z + (((seed * 7.3) % 1) - 0.5) * 1.15
+      const py = surf + 0.35 + seed * 0.85
+
+      if (tile.biome === 'amazonia' || tile.biome === 'mata_atlantica') {
+        col.set('#fff3a1') // Golden sunlit pollen / fireflies
+      } else if (tile.biome === 'pantanal' || tile.biome === 'agua') {
+        col.set('#b8f4ff') // Mist / water glint
+      } else if (tile.biome === 'caatinga') {
+        col.set('#f5d69b') // Warm sertão dust mote
+      } else if (tile.biome === 'cerrado') {
+        col.set('#ffe27a') // Golden ipê blossom mote
+      } else {
+        col.set('#e8f7d4') // Pampa breeze sparkle
+      }
+
+      positions.push(px, py, pz)
+      colors.push(col.r, col.g, col.b)
+      baseY.push(py)
+      phases.push(seed * Math.PI * 2)
+    }
+
+    if (positions.length === 0) return
+    const geo = new THREE.BufferGeometry()
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
+    geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3))
+    const mat = new THREE.PointsMaterial({
+      size: 0.14,
+      vertexColors: true,
+      transparent: true,
+      opacity: 0.72,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    })
+    this.ambientPoints = new THREE.Points(geo, mat)
+    this.ambientPoints.raycast = () => {}
+    this.ambientBaseY = new Float32Array(baseY)
+    this.ambientPhase = new Float32Array(phases)
+    this.group.add(this.ambientPoints)
+  }
+
+  update(dt: number): void {
+    this.ambientTime += dt
+
+    // Animate ambient biome motes gently floating
+    if (this.ambientPoints && this.ambientBaseY && this.ambientPhase) {
+      const posAttr = this.ambientPoints.geometry.getAttribute('position') as THREE.BufferAttribute
+      for (let i = 0; i < this.ambientBaseY.length; i += 1) {
+        const ph = this.ambientPhase[i]!
+        posAttr.setY(i, this.ambientBaseY[i]! + Math.sin(this.ambientTime * 1.35 + ph) * 0.22)
+      }
+      posAttr.needsUpdate = true
+    }
+
+    // Subtle rising city hearth smoke & enchanted aura sparkles
+    if (this.smokeSources.length > 0 && this.quality !== 'baixa') {
+      this.smokeTimer += dt
+      const interval = this.quality === 'alta' ? 0.24 : 0.42
+      if (this.smokeTimer >= interval) {
+        this.smokeTimer = 0
+        const src = this.smokeSources[Math.floor(Math.random() * this.smokeSources.length)]!
+        if (src.isEnchanted) {
+          const ang = Math.random() * Math.PI * 2
+          this.addParticle(
+            new THREE.Vector3(src.x + Math.cos(ang) * 0.26, src.y, src.z + Math.sin(ang) * 0.26),
+            new THREE.Vector3(Math.cos(ang) * 0.15, 0.55, Math.sin(ang) * 0.15),
+            src.color,
+            1.0,
+            0.75,
+            0.12,
+            0,
+            false,
+          )
+        } else if (src.isFestival) {
+          const festCols = ['#ff595e', '#ffca3a', '#8ac926', '#1982c4', '#ff924c']
+          const c = festCols[Math.floor(Math.random() * festCols.length)]!
+          this.addParticle(
+            new THREE.Vector3(src.x + (Math.random() - 0.5) * 0.55, src.y + 0.1, src.z + (Math.random() - 0.5) * 0.55),
+            new THREE.Vector3((Math.random() - 0.5) * 0.5, 0.85, (Math.random() - 0.5) * 0.5),
+            c,
+            1.1,
+            0.8,
+            0.15,
+            0.35,
+            false,
+          )
+        } else {
+          // Gentle warm hearth smoke puff drifting with trade winds
+          this.addParticle(
+            new THREE.Vector3(src.x, src.y, src.z),
+            new THREE.Vector3(-0.16 + (Math.random() - 0.5) * 0.08, 0.42, 0.1 + (Math.random() - 0.5) * 0.08),
+            '#f2ece4',
+            1.35,
+            0.48,
+            1.35,
+            -0.05,
+            true,
+          )
+        }
+      }
+    }
+
+    // Update expanding rings
+    for (let i = this.rings.length - 1; i >= 0; i -= 1) {
+      const r = this.rings[i]!
+      r.age += dt
+      const t = r.age / r.maxAge
+      if (t >= 1) {
+        this.dynamicGroup.remove(r.mesh)
+        r.mat.dispose()
+        this.rings.splice(i, 1)
+        continue
+      }
+      const ease = 1 - Math.pow(1 - t, 2.2)
+      r.mesh.scale.setScalar(THREE.MathUtils.lerp(r.startScale, r.endScale, ease))
+      r.mesh.position.y += r.riseSpeed * dt
+      r.mat.opacity = r.baseOpacity * (1 - t)
+    }
+
+    // Update burst particles
+    for (let i = this.particles.length - 1; i >= 0; i -= 1) {
+      const p = this.particles[i]!
+      p.age += dt
+      const t = p.age / p.maxAge
+      if (t >= 1) {
+        this.dynamicGroup.remove(p.mesh)
+        p.mat.dispose()
+        this.particles.splice(i, 1)
+        continue
+      }
+      p.velocity.y -= p.gravity * dt
+      p.mesh.position.addScaledVector(p.velocity, dt)
+      p.mesh.rotation.y += p.spin * dt
+      p.mesh.rotation.x += p.spin * 0.6 * dt
+      p.mesh.scale.setScalar(THREE.MathUtils.lerp(p.startScale, p.endScale, t))
+      p.mat.opacity = (1 - t) * (1 - t * 0.35) * 0.9
+    }
+
+    // Update parabolic projectiles
+    for (let i = this.projectiles.length - 1; i >= 0; i -= 1) {
+      const pr = this.projectiles[i]!
+      pr.age += dt
+      const t = Math.min(1, pr.age / pr.maxAge)
+      const prevPos = pr.mesh.position.clone()
+
+      const pos = new THREE.Vector3().lerpVectors(pr.from, pr.to, t)
+      pos.y += Math.sin(t * Math.PI) * pr.arcHeight
+      pr.mesh.position.copy(pos)
+
+      if (t > 0.02) {
+        const nextT = Math.min(1, t + 0.04)
+        const nextPos = new THREE.Vector3().lerpVectors(pr.from, pr.to, nextT)
+        nextPos.y += Math.sin(nextT * Math.PI) * pr.arcHeight
+        pr.mesh.lookAt(nextPos)
+      }
+
+      pr.trailTimer += dt
+      if (pr.trailTimer >= 0.028) {
+        pr.trailTimer = 0
+        this.addParticle(prevPos, new THREE.Vector3(0, 0.15, 0), pr.color, 0.24, 0.55, 0.05, 0, false)
+      }
+
+      if (t >= 1) {
+        this.dynamicGroup.remove(pr.mesh)
+        pr.mat.dispose()
+        this.projectiles.splice(i, 1)
+        if (pr.onImpact) pr.onImpact()
+      }
+    }
+
+    // Update celebration beams
+    for (let i = this.beams.length - 1; i >= 0; i -= 1) {
+      const b = this.beams[i]!
+      b.age += dt
+      const t = b.age / b.maxAge
+      if (t >= 1) {
+        this.dynamicGroup.remove(b.mesh)
+        b.mat.dispose()
+        this.beams.splice(i, 1)
+        continue
+      }
+      const scaleXZ = 1 + t * 0.65
+      b.mesh.scale.set(scaleXZ, 1 + t * 0.35, scaleXZ)
+      b.mesh.rotation.y += dt * 1.4
+      b.mat.opacity = Math.sin(t * Math.PI) * 0.52
+    }
+
+    // Update floating text sprites
+    for (let i = this.labels.length - 1; i >= 0; i -= 1) {
+      const l = this.labels[i]!
+      l.age += dt
+      const t = l.age / l.maxAge
+      if (t >= 1) {
+        this.dynamicGroup.remove(l.sprite)
+        l.mat.dispose()
+        l.tex.dispose()
+        this.labels.splice(i, 1)
+        continue
+      }
+      l.sprite.position.y += l.riseSpeed * dt * (1 - t * 0.5)
+      l.mat.opacity = t < 0.2 ? t / 0.2 : 1 - (t - 0.2) / 0.8
+    }
+  }
+
+  dispose(): void {
+    if (this.ambientPoints) {
+      this.group.remove(this.ambientPoints)
+      this.ambientPoints.geometry.dispose()
+      ;(this.ambientPoints.material as THREE.Material).dispose()
+      this.ambientPoints = null
+    }
+    this.sharedRingGeo.dispose()
+    this.sharedHexRingGeo.dispose()
+    this.sharedParticleGeo.dispose()
+    this.sharedDustGeo.dispose()
+    this.sharedBeamGeo.dispose()
+    this.sharedProjectileGeo.dispose()
+  }
+
+  private addRing(
+    x: number,
+    y: number,
+    z: number,
+    color: string,
+    startScale: number,
+    endScale: number,
+    maxAge: number,
+    baseOpacity: number,
+    hexShape: boolean,
+    riseSpeed: number,
+  ): void {
+    const mat = new THREE.MeshBasicMaterial({
+      color,
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: baseOpacity,
+      depthWrite: false,
+    })
+    const mesh = new THREE.Mesh(hexShape ? this.sharedHexRingGeo : this.sharedRingGeo, mat)
+    mesh.rotation.x = -Math.PI / 2
+    if (hexShape) mesh.rotation.z = Math.PI / 6
+    mesh.position.set(x, y, z)
+    mesh.scale.setScalar(startScale)
+    mesh.raycast = () => {}
+    this.dynamicGroup.add(mesh)
+    this.rings.push({ mesh, mat, age: 0, maxAge, startScale, endScale, baseOpacity, riseSpeed })
+  }
+
+  private addParticle(
+    pos: THREE.Vector3,
+    velocity: THREE.Vector3,
+    color: string,
+    maxAge: number,
+    startScale: number,
+    endScale: number,
+    gravity: number,
+    isDust: boolean,
+  ): void {
+    if (this.particles.length > 160) return
+    const mat = new THREE.MeshBasicMaterial({
+      color,
+      transparent: true,
+      opacity: 0.85,
+      depthWrite: false,
+    })
+    const mesh = new THREE.Mesh(isDust ? this.sharedDustGeo : this.sharedParticleGeo, mat)
+    mesh.position.copy(pos)
+    mesh.scale.setScalar(startScale)
+    mesh.raycast = () => {}
+    this.dynamicGroup.add(mesh)
+    this.particles.push({
+      mesh,
+      mat,
+      velocity,
+      gravity,
+      age: 0,
+      maxAge,
+      startScale,
+      endScale,
+      spin: (Math.random() - 0.5) * 6,
+    })
+  }
+}

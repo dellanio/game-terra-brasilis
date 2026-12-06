@@ -9,7 +9,7 @@ import { ErrorBoundary } from './ui/ErrorBoundary'
 
 declare global {
   interface Window {
-    __pindorama?: DebugBridge
+    __terraBrasilis?: DebugBridge
   }
 }
 
@@ -23,7 +23,7 @@ async function boot(): Promise<void> {
   const gl = canvas.getContext('webgl2') || canvas.getContext('webgl')
   if (!gl) {
     throw new Error(
-      'Seu navegador ou placa gráfica não suporta WebGL 2. Ative a aceleração por hardware nas configurações do navegador para jogar Pindorama em 3D.',
+      'Seu navegador ou placa gráfica não suporta WebGL 2. Ative a aceleração por hardware nas configurações do navegador para jogar Terra Brasilis em 3D.',
     )
   }
 
@@ -59,7 +59,7 @@ async function boot(): Promise<void> {
       h(App, {
         scene,
         onExposeDebug: bridge => {
-          window.__pindorama = bridge
+          window.__terraBrasilis = bridge
         },
       }),
     ),

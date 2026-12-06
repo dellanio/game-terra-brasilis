@@ -19,7 +19,7 @@ export function isValidDateKey(value: string): boolean {
  */
 export function createDailyScenario(dateKey: string, data: GameData): ScenarioDef {
   const safeKey = isValidDateKey(dateKey) ? dateKey : getTodayUtcDateKey()
-  let rng = hashSeed(`pindorama-daily-v1-${safeKey}`)
+  let rng = hashSeed(`terra-brasilis-daily-v1-${safeKey}`)
 
   const tribes = [...data.tribeList]
   const pickTribe = (exclude: string[]): string => {
@@ -140,7 +140,7 @@ export function buildDailyShareGrid(
   const statusLabel = won ? `Vitória (${state.victoryType ?? 'pontuacao'})` : 'Concluído'
   const linkLine = shareUrl ? `\nJogue hoje: ${shareUrl}` : ''
   const text = [
-    `Pindorama — Desafio do Dia ${dateKey}`,
+    `Terra Brasilis — Desafio do Dia ${dateKey}`,
     `${tribe?.name ?? player.name} · ${statusLabel} · T${state.turn}/${state.maxTurns} · ${player.score} pts`,
     gridText,
     `🟩 Território · 🟨 Capital · 🟥 Rivais · 🟦 Águas · ⬛ Névoa${linkLine}`,

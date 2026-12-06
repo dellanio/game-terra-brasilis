@@ -164,7 +164,7 @@ export class MatchRoomDO {
         seats,
         seatTokens: { 0: hostToken },
         state: gameState,
-        publicGameUrl: body.publicGameUrl ?? 'https://pindorama-kcbjys7n.manus.game',
+        publicGameUrl: body.publicGameUrl ?? 'https://terra-brasilis.manus.game',
         updatedAt: new Date().toISOString(),
       }
       await this.state.storage.put('room', rec)

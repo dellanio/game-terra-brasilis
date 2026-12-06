@@ -1,9 +1,9 @@
-# Decisões de Design e Arquitetura — Pindorama (Terra Brasilis)
+# Decisões de Design e Arquitetura — Terra Brasilis
 
 Este documento registra decisões tomadas onde o GDD é omisso, ambíguo ou permite escolhas de implementação, sempre priorizando a opção mais simples, determinística e fiel ao espírito do projeto.
 
 ## D01 — Título e identidade
-- Adotado **Pindorama — Terra Brasilis** com subtítulo **Guerra dos Estados** (recomendação da seção 14 do GDD).
+- Adotado **Terra Brasilis** com subtítulo **Guerra dos Estados**.
 
 ## D02 — Motor e stack de interface
 - **Three.js sobre WebGL 2** + **TypeScript strict** + **Vite** + **Preact** para interface HTML/CSS por cima do canvas.
@@ -70,5 +70,5 @@ Este documento registra decisões tomadas onde o GDD é omisso, ambíguo ou perm
 
 ## D14 — Acabamento, Daltonismo, Teclado e Enciclopédia Data-Driven (Marco M8)
 - **Modos de daltonismo sem custo de renderização extra**: Protanopia, Deuteranopia e Tritanopia são aplicados via matrizes SVG `feColorMatrix` embutidas em `index.html` e ativadas por atributo `data-colorblind` no `:root`, atuando simultaneamente sobre o canvas WebGL 2 e toda a interface HTML/SVG, acrescidos de um modo `Alto Contraste` com bordas reforçadas e fundo de máximo contraste.
-- **Enciclopédia viva (Pindorama-pédia)**: toda a enciclopédia (`src/ui/EncyclopediaModal.tsx`) lê diretamente `GameData` em tempo de execução — qualquer tribo, unidade, herói, tecnologia, encantado ou receita adicionada aos arquivos JSON aparece automaticamente na enciclopédia e na busca sem edição de código.
+- **Enciclopédia viva (Enciclopédia Terra Brasilis)**: toda a enciclopédia (`src/ui/EncyclopediaModal.tsx`) lê diretamente `GameData` em tempo de execução — qualquer tribo, unidade, herói, tecnologia, encantado ou receita adicionada aos arquivos JSON aparece automaticamente na enciclopédia e na busca sem edição de código.
 - **Velocidade de animação e redução de movimento**: `SceneManager.setAnimationSpeed(0 | 0.5 | 1 | 2)` escala o `dt` das animações de mapa e entidades mantendo a câmera fluida, oferecendo opção `0×` (estática) para jogadores sensíveis a movimento.

@@ -316,7 +316,7 @@ describe('Marco M5 — Inovações culturais offline (Seção 13)', () => {
     expect(combatRes.state.units[u0.id]!.xp).toBeGreaterThanOrEqual(12)
   })
 
-  it('gera Gazeta de Pindorama + Cordel de 4 estrofes e reproduz exatamente a partida no Replay determinístico', () => {
+  it('gera Gazeta da Terra Brasilis + Cordel de 4 estrofes e reproduz exatamente a partida no Replay determinístico', () => {
     let state = createGameFromScenario(
       data.scenarios.m2_mvp!,
       { seed: 'm5-replay-seed', playerTribeId: 'pernambuco', aiTribeIds: ['bahia', 'minas_gerais'] },
@@ -343,7 +343,7 @@ describe('Marco M5 — Inovações culturais offline (Seção 13)', () => {
 
     // Testa geração de Jornal + Cordel de 4 estrofes
     const chronicle = generateEndgameChronicle(state, data)
-    expect(chronicle.paperName).toBe('GAZETA DE PINDORAMA')
+    expect(chronicle.paperName).toBe('GAZETA DA TERRA BRASILIS')
     expect(chronicle.headline.length).toBeGreaterThan(10)
     expect(chronicle.cordelStanzas.length).toBe(4)
     for (const stanza of chronicle.cordelStanzas) {

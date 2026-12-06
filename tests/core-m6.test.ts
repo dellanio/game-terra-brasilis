@@ -52,7 +52,7 @@ describe('Marco M6 — Campanha Histórica (10 capítulos + variantes E se?)', (
   })
 
   it('Capítulo 1 funciona como tutorial guiado passo a passo e dispara eventos datados', () => {
-    const cap1 = data.scenarios.camp_01_pindorama!
+    const cap1 = data.scenarios.camp_01_terra_brasilis!
     let state = createGameFromScenario(cap1, { seed: 'm6-cap1-tut' }, data)
     const p0 = state.players[0]!
 
@@ -91,15 +91,15 @@ describe('Marco M6 — Campanha Histórica (10 capítulos + variantes E se?)', (
     expect(isChapterUnlocked(2, chapters, prog)).toBe(false)
 
     prog = recordChapterCompletion({
-      scenarioId: 'camp_01_pindorama',
-      whatIfVariantId: 'whatif_01_pindorama',
+      scenarioId: 'camp_01_terra_brasilis',
+      whatIfVariantId: 'whatif_01_terra_brasilis',
       stars: 3,
       turn: 12,
       score: 180,
       chosenTribeId: 'amazonas',
     })
     expect(isChapterUnlocked(2, chapters, prog)).toBe(true)
-    expect(prog.unlockedWhatIfs).toContain('whatif_01_pindorama')
+    expect(prog.unlockedWhatIfs).toContain('whatif_01_terra_brasilis')
     expect(totalCampaignStars(prog)).toBe(3)
     expect(prog.campaignWarPoints).toBe(75)
 
@@ -145,6 +145,12 @@ describe('Marco M6 — Campanha Histórica (10 capítulos + variantes E se?)', (
         expect(enemyCity).toBeDefined()
         enemyCity.hp = 5
         enemyCity.wallHp = 0
+        // Pela regra de prioridade de guarnição, derrota-se primeiro quem guarda a cidade antes do assalto final
+        for (const [uid, u] of Object.entries(state.units)) {
+          if (u.ownerId === enemyCity.ownerId && coordKey(u.coord) === coordKey(enemyCity.coord)) {
+            delete state.units[uid]
+          }
+        }
         const attacker = Object.values(state.units).find(u => u.ownerId === p0.id && (u.isHero || data.units[u.defId]!.strength > 0))!
         const adj = hexNeighbors(enemyCity.coord).find(c => state.tiles[coordKey(c)])!
         attacker.coord = { ...adj }

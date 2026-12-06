@@ -105,6 +105,33 @@ export function getPlayerById(state: GameState, id: string): PlayerState | undef
   return state.players.find(p => p.id === id)
 }
 
+export function getPlayerLeaderHero(player: PlayerState | undefined, data: GameData) {
+  if (!player) return undefined
+  const tribe = data.tribes[player.tribeId]
+  return tribe ? data.heroes[tribe.heroId] : undefined
+}
+
+/**
+ * Retorna a unidade militar (ou herói) guarnecida em cima da cidade.
+ * Regra: enquanto houver unidade militar defendendo sobre a cidade, o combate ocorre
+ * primeiro contra essa guarnição antes de reduzir o HP da cidade.
+ */
+export function getCityGarrisonMilitaryUnit(
+  state: GameState,
+  city: CityState,
+  data: GameData,
+): UnitState | undefined {
+  const cityKey = coordKey(city.coord)
+  const defenders = Object.values(state.units).filter(u => {
+    if (u.ownerId !== city.ownerId || coordKey(u.coord) !== cityKey || u.hp <= 0) return false
+    if (u.isHero) return true
+    const def = data.units[u.defId]
+    return Boolean(def && (def.strength > 0 || def.rangedStrength > 0))
+  })
+  // Prioriza tropa militar regular sobre herói quando ambos ocupam a cidade
+  return defenders.find(u => !u.isHero) ?? defenders[0]
+}
+
 function getDishAttackBonus(player: PlayerState | undefined, unitClass: string, data: GameData): number {
   if (!player) return 0
   let bonus = 0
@@ -188,6 +215,7 @@ export function previewUnitCombat(
   const fromTile = state.tiles[coordKey(attacker.coord)]!
   const toTile = state.tiles[coordKey(defender.coord)]!
   const toBiome = data.biomes[toTile.biome]
+  const defDef = defender.isHero ? null : data.units[defender.defId]
   const attPlayer = getPlayerById(state, attacker.ownerId)
   const defPlayer = getPlayerById(state, defender.ownerId)
   const defTribe = defPlayer ? data.tribes[defPlayer.tribeId] : undefined
@@ -262,6 +290,13 @@ export function previewUnitCombat(
     defMult += 0.2
     defMods.push('Fortificado +20%')
   }
+  // Cobertura de cidade quando a unidade está guarnecida protegendo a própria cidade
+  const defCity = toTile.cityId ? state.cities[toTile.cityId] : undefined
+  if (defCity && defCity.ownerId === defender.ownerId) {
+    const cityCover = 0.15 + defCity.fortificationLevel * 0.1
+    defMult += cityCover
+    defMods.push(`Guarnição em ${defCity.name} +${Math.round(cityCover * 100)}%`)
+  }
   if (attacker.promotions.includes('carga') && toTile.relief === 'plano') {
     attMult += 0.15
     attMods.push('Carga Impetuosa +15%')
@@ -270,9 +305,77 @@ export function previewUnitCombat(
     attMult += 0.15
     attMods.push('Tiro Preciso +15%')
   }
+  if (attacker.promotions.includes('abordagem') && attDef?.naval) {
+    attMult += 0.15
+    attMods.push('Abordagem +15%')
+  }
   if (defender.promotions.includes('disciplina') || defender.promotions.includes('cobertura') || defender.promotions.includes('casco_reforcado')) {
     defMult += 0.15
     defMods.push('Promoção defensiva +15%')
+  }
+
+  // === Sistema de Batalha & Balanceamento Naval ===
+  const attRole = attDef?.navalRole
+  const defRole = defDef?.navalRole
+  const isOpenOceanTile = (tile: HexTile): boolean =>
+    tile.biome === 'agua' &&
+    !tile.navigableRiver &&
+    hexNeighbors(tile).every(nb => {
+      const nt = state.tiles[coordKey(nb)]
+      return !nt || nt.biome === 'agua'
+    })
+
+  if (attDef?.naval) {
+    // Triângulo Tático Naval (Submarino > Capital/Porta-Aviões > Escolta > Submarino)
+    if (defDef?.naval) {
+      if (attRole === 'submarino' && (defRole === 'capital' || defRole === 'porta_avioes')) {
+        attMult += 0.35
+        attMods.push('Torpedo anti-capital +35%')
+      } else if (attRole === 'escolta' && defRole === 'submarino') {
+        attMult += 0.35
+        attMods.push('Guerra antissubmarino +35%')
+      } else if (attRole === 'capital' && (defRole === 'escolta' || defRole === 'fluvial')) {
+        attMult += 0.25
+        attMods.push('Artilharia naval pesada +25%')
+      } else if (attRole === 'porta_avioes' && defRole !== 'submarino' && isRanged) {
+        attMult += 0.2
+        attMods.push('Ataque aeronaval +20%')
+      }
+
+      // Vulnerabilidades táticas em defesa naval
+      if (defRole === 'submarino' && attRole === 'escolta') {
+        defMult -= 0.2
+        defMods.push('Submarino exposto a escolta -20%')
+      }
+      if (defRole === 'porta_avioes' && dist === 1) {
+        defMult -= 0.15
+        defMods.push('Porta-Aviões em combate direto -15%')
+      }
+      // Vantagem de alto-mar contra embarcações fluviais rasas
+      if (defRole === 'fluvial' && attRole !== 'fluvial' && isOpenOceanTile(toTile)) {
+        attMult += 0.15
+        attMods.push('Vantagem em alto-mar +15%')
+      }
+    } else {
+      // Navio contra unidade terrestre
+      if (toTile.biome === 'agua' && !toTile.navigableRiver) {
+        defMult -= 0.25
+        defMods.push('Tropa embarcada vulnerável -25%')
+      } else if (toTile.nativeForest && !toTile.deforested && isRanged) {
+        attMult -= 0.1
+        attMods.push('Cobertura costeira de mata -10%')
+      }
+    }
+
+    // Domínio fluvial (+20% em rios navegáveis)
+    if (attRole === 'fluvial' && (fromTile.navigableRiver || toTile.navigableRiver)) {
+      attMult += 0.2
+      attMods.push('Domínio fluvial +20%')
+    }
+  }
+  if (defDef?.naval && defRole === 'fluvial' && toTile.navigableRiver) {
+    defMult += 0.2
+    defMods.push('Defesa fluvial +20%')
   }
 
   // Bônus defensivo de tribo (Alagoas em serra, Sergipe em território próprio)
@@ -283,6 +386,45 @@ export function previewUnitCombat(
   if (defTribe?.bonus.kind === 'home_territory_defense' && toTile.ownerId === defender.ownerId) {
     defMult += defTribe.bonus.value
     defMods.push(`Território próprio +${Math.round(defTribe.bonus.value * 100)}%`)
+  }
+
+  // Traço Estratégico do Herói Líder da tribo (atacante e defensor)
+  const attLeader = getPlayerLeaderHero(attPlayer, data)
+  const attStrat = attLeader?.strategyTrait
+  if (attStrat) {
+    if (attStrat.kind === 'attack_bonus_pct') {
+      attMult += attStrat.value
+      attMods.push(`${attStrat.name} +${Math.round(attStrat.value * 100)}%`)
+    } else if (attStrat.kind === 'cavalry_attack_pct' && attDef?.unitClass === 'cavalaria') {
+      attMult += attStrat.value
+      attMods.push(`${attStrat.name} +${Math.round(attStrat.value * 100)}%`)
+    } else if (attStrat.kind === 'ranged_attack_pct' && (attDef?.unitClass === 'distancia' || isRanged)) {
+      attMult += attStrat.value
+      attMods.push(`${attStrat.name} +${Math.round(attStrat.value * 100)}%`)
+    } else if (attStrat.kind === 'naval_combat_pct' && attDef?.naval) {
+      attMult += attStrat.value
+      attMods.push(`${attStrat.name} +${Math.round(attStrat.value * 100)}%`)
+    } else if (
+      attStrat.kind === 'forest_combat_pct' &&
+      ((fromTile.nativeForest && !fromTile.deforested) || (toTile.nativeForest && !toTile.deforested))
+    ) {
+      attMult += attStrat.value
+      attMods.push(`${attStrat.name} +${Math.round(attStrat.value * 100)}%`)
+    }
+  }
+  const defLeader = getPlayerLeaderHero(defPlayer, data)
+  const defStrat = defLeader?.strategyTrait
+  if (defStrat) {
+    if (defStrat.kind === 'home_defense_pct' && toTile.ownerId === defender.ownerId) {
+      defMult += defStrat.value
+      defMods.push(`${defStrat.name} +${Math.round(defStrat.value * 100)}%`)
+    } else if (defStrat.kind === 'naval_combat_pct' && defDef?.naval) {
+      defMult += defStrat.value
+      defMods.push(`${defStrat.name} +${Math.round(defStrat.value * 100)}%`)
+    } else if (defStrat.kind === 'forest_combat_pct' && toTile.nativeForest && !toTile.deforested) {
+      defMult += defStrat.value
+      defMods.push(`${defStrat.name} +${Math.round(defStrat.value * 100)}%`)
+    }
   }
 
   // Curupira: floresta preservada dá defesa extra
@@ -372,12 +514,18 @@ export function resolveUnitCombat(
 
   const defenderKilled = defender.hp <= 0
   const attackerKilled = attacker.hp <= 0
+  const attXpBonus = getPlayerLeaderHero(attPlayer, data)?.strategyTrait?.kind === 'xp_gain_pct'
+    ? 1 + (getPlayerLeaderHero(attPlayer, data)?.strategyTrait?.value ?? 0)
+    : 1
+  const defXpBonus = getPlayerLeaderHero(defPlayer, data)?.strategyTrait?.kind === 'xp_gain_pct'
+    ? 1 + (getPlayerLeaderHero(defPlayer, data)?.strategyTrait?.value ?? 0)
+    : 1
 
   if (!attackerKilled) {
-    grantUnitXp(attacker, (defenderKilled ? 15 : 8) * xpMult)
+    grantUnitXp(attacker, Math.round((defenderKilled ? 15 : 8) * xpMult * attXpBonus))
   }
   if (!defenderKilled) {
-    grantUnitXp(defender, 6 * xpMult)
+    grantUnitXp(defender, Math.round(6 * xpMult * defXpBonus))
   }
 
   return { preview, attackerDamage, defenderDamage, defenderKilled, attackerKilled, isRivalBattle }
@@ -394,6 +542,10 @@ export function getCityDefenseStrength(state: GameState, city: CityState, data: 
   if (tribe?.bonus.kind === 'coastal_city_defense') {
     const isCoastal = hexNeighbors(city.coord).some(nb => state.tiles[coordKey(nb)]?.biome === 'agua')
     if (isCoastal) defense += tribe.bonus.value
+  }
+  const leaderStrat = getPlayerLeaderHero(owner, data)?.strategyTrait
+  if (leaderStrat?.kind === 'city_defense_flat') {
+    defense += leaderStrat.value
   }
   // Unidade guarnecida na cidade reforça defesa
   const garrison = Object.values(state.units).find(
@@ -458,17 +610,38 @@ export function previewCityAttack(
       reason: 'Cidade fora do alcance.',
     }
   }
-  // Fortaleza nível 4: imune a ataque sem unidade de cerco enquanto tiver muralha
-  if (city.fortificationLevel === 4 && city.wallHp > 0 && attDef?.unitClass !== 'cerco') {
+  // Regra de Guarnição: se existe uma unidade militar sobre a cidade, a batalha é primeiro com ela!
+  const garrison = getCityGarrisonMilitaryUnit(state, city, data)
+  if (garrison) {
+    const garrisonName = garrison.isHero
+      ? (data.heroes[garrison.heroId ?? '']?.name ?? 'Herói')
+      : (data.units[garrison.defId]?.name ?? garrison.defId)
     return {
       attackerStrength: 0,
       defenderStrength: getCityDefenseStrength(state, city, data),
       expectedAttackerDamage: 0,
       expectedDefenderDamage: 0,
       attackerModifiers: [],
-      defenderModifiers: ['Fortaleza Abaluartada: requer unidade de cerco'],
+      defenderModifiers: [`Protegida por guarnição: ${garrisonName}`],
       canAttack: false,
-      reason: 'Fortaleza abaluartada é imune sem unidade de cerco.',
+      reason: `Derrote primeiro ${garrisonName} guarnecido sobre ${city.name} antes de atacar a cidade.`,
+    }
+  }
+  // Fortaleza nível 4: imune a ataque sem unidade de cerco ou navio capital/porta-aviões enquanto tiver muralha
+  const canBreachLevel4 =
+    attDef?.unitClass === 'cerco' ||
+    attDef?.navalRole === 'capital' ||
+    attDef?.navalRole === 'porta_avioes'
+  if (city.fortificationLevel === 4 && city.wallHp > 0 && !canBreachLevel4) {
+    return {
+      attackerStrength: 0,
+      defenderStrength: getCityDefenseStrength(state, city, data),
+      expectedAttackerDamage: 0,
+      expectedDefenderDamage: 0,
+      attackerModifiers: [],
+      defenderModifiers: ['Fortaleza Abaluartada: requer cerco ou navio capital'],
+      canAttack: false,
+      reason: 'Fortaleza abaluartada é imune sem unidade de cerco ou navio capital.',
     }
   }
 
@@ -480,6 +653,11 @@ export function previewCityAttack(
     attStrength *= siegeMult
     attMods.push(`Cerco +${Math.round((siegeMult - 1) * 100)}%`)
   }
+  if (attDef?.naval && (attDef.coastalBombardBonus ?? 0) > 0) {
+    const bonus = attDef.coastalBombardBonus ?? 0
+    attStrength *= 1 + bonus
+    attMods.push(`Bombardeio naval +${Math.round(bonus * 100)}%`)
+  }
   if (attacker.promotions.includes('demolicao') || attacker.promotions.includes('assalto') || attacker.promotions.includes('bombardeio_costa')) {
     attStrength *= 1.2
     attMods.push('Promoção anti-cidade +20%')
@@ -488,7 +666,16 @@ export function previewCityAttack(
     attStrength *= 1.15
     attMods.push('Herói General +15%')
   }
-  if (!attacker.ignoreCityPenaltyTurns && attDef?.unitClass !== 'cerco' && city.wallHp > 0) {
+  const attPlayer = getPlayerById(state, attacker.ownerId)
+  const attLeaderStrat = getPlayerLeaderHero(attPlayer, data)?.strategyTrait
+  if (attLeaderStrat?.kind === 'siege_city_pct') {
+    attStrength *= 1 + attLeaderStrat.value
+    attMods.push(`${attLeaderStrat.name} +${Math.round(attLeaderStrat.value * 100)}%`)
+  } else if (attLeaderStrat?.kind === 'attack_bonus_pct') {
+    attStrength *= 1 + attLeaderStrat.value
+    attMods.push(`${attLeaderStrat.name} +${Math.round(attLeaderStrat.value * 100)}%`)
+  }
+  if (!attacker.ignoreCityPenaltyTurns && !canBreachLevel4 && city.wallHp > 0) {
     attStrength *= 0.8
     attMods.push('Muralha da cidade -20%')
   }

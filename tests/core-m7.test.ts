@@ -60,7 +60,7 @@ describe('Marco M7 — Online (Desafio do Dia, Guerra dos Estados, Salas por Lin
       state = runAllPendingAiTurns(r.state, data).state
     }
 
-    const grid = buildDailyShareGrid(state, 'p0', data, 'https://pindorama-kcbjys7n.manus.game/?diario=2026-12-04')
+    const grid = buildDailyShareGrid(state, 'p0', data, 'https://terra-brasilis.manus.game/?diario=2026-12-04')
     expect(grid.rows.length).toBe(6)
     expect(grid.rows[0]!.length).toBe(6)
     expect(grid.text).toContain('Desafio do Dia 2026-12-04')

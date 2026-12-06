@@ -1,4 +1,4 @@
-const CACHE_NAME = 'pindorama-pwa-v1'
+const CACHE_NAME = 'terra-brasilis-pwa-v2'
 const CORE_ASSETS = [
   './',
   './index.html',

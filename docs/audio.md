@@ -1,4 +1,4 @@
-# Especificação de Áudio — Pindorama (Terra Brasilis)
+# Especificação de Áudio — Terra Brasilis
 
 Este documento descreve a arquitetura sonora, a trilha dinâmica por região do Brasil, o catálogo de efeitos sonoros (SFX), a integração de áudio externo e o roteiro integral das falas regionais das 27 tribos (com legendas em `pt-BR`).
 

@@ -13,20 +13,39 @@ export interface GameSettings {
   readonly showTooltips: boolean
 }
 
+export function detectDefaultGraphicsQuality(): GraphicsQuality {
+  try {
+    const isCoarse =
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(pointer: coarse)').matches
+    const lowCores =
+      typeof navigator !== 'undefined' &&
+      typeof navigator.hardwareConcurrency === 'number' &&
+      navigator.hardwareConcurrency > 0 &&
+      navigator.hardwareConcurrency <= 4
+    if (isCoarse || lowCores) return 'media'
+  } catch {
+    // Ambiente Node / SSR
+  }
+  return 'alta'
+}
+
 export const DEFAULT_SETTINGS: GameSettings = {
   musicVolume: 0.28,
   sfxVolume: 0.55,
   muted: false,
-  graphicsQuality: 'alta',
+  graphicsQuality: detectDefaultGraphicsQuality(),
   animationSpeed: 1,
   colorblindMode: 'padrao',
   showTooltips: true,
 }
 
-const SETTINGS_KEY = 'pindorama_settings_v1'
-let memSettings: GameSettings = { ...DEFAULT_SETTINGS }
+const SETTINGS_KEY = 'terra_brasilis_settings_v1'
+let memSettings: GameSettings | null = null
 
 export function loadGameSettings(): GameSettings {
+  const defaultQuality = detectDefaultGraphicsQuality()
   try {
     if (typeof localStorage !== 'undefined') {
       const raw = localStorage.getItem(SETTINGS_KEY)
@@ -35,7 +54,7 @@ export function loadGameSettings(): GameSettings {
         const validQuality: GraphicsQuality =
           parsed.graphicsQuality === 'baixa' || parsed.graphicsQuality === 'media' || parsed.graphicsQuality === 'alta'
             ? parsed.graphicsQuality
-            : DEFAULT_SETTINGS.graphicsQuality
+            : defaultQuality
         const validSpeed: AnimationSpeed =
           parsed.animationSpeed === 0 || parsed.animationSpeed === 0.5 || parsed.animationSpeed === 1 || parsed.animationSpeed === 2
             ? parsed.animationSpeed
@@ -63,7 +82,8 @@ export function loadGameSettings(): GameSettings {
   } catch {
     // fallback em memória
   }
-  return { ...memSettings }
+  if (memSettings) return { ...memSettings }
+  return { ...DEFAULT_SETTINGS, graphicsQuality: defaultQuality }
 }
 
 export function saveGameSettings(next: GameSettings): GameSettings {

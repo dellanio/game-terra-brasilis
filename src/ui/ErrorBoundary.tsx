@@ -19,7 +19,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
   }
 
   componentDidCatch(error: unknown): void {
-    console.error('[Pindorama ErrorBoundary]', error)
+    console.error('[Terra Brasilis ErrorBoundary]', error)
   }
 
   render() {
@@ -56,7 +56,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
                   window.location.reload()
                 }}
               >
-                Recarregar Pindorama
+                Recarregar Terra Brasilis
               </button>
             </div>
           </div>

@@ -109,7 +109,7 @@ export function ReplayModal({ state, data, onClose }: ReplayModalProps) {
     ctx.fillRect(0, 0, canvas.width, 30)
     ctx.fillStyle = '#f8efd4'
     ctx.font = 'bold 13px sans-serif'
-    ctx.fillText(`PINDORAMA · REPLAY · TURNO ${snap.turn}/${state.maxTurns}`, 12, 20)
+    ctx.fillText(`TERRA BRASILIS · REPLAY · TURNO ${snap.turn}/${state.maxTurns}`, 12, 20)
     if (snap.highlight) {
       ctx.fillStyle = '#f2c12e'
       ctx.font = '12px sans-serif'
@@ -123,7 +123,7 @@ export function ReplayModal({ state, data, onClose }: ReplayModalProps) {
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
     a.href = url
-    a.download = `pindorama-replay-${state.seed}.json`
+    a.download = `terra-brasilis-replay-${state.seed}.json`
     a.click()
     URL.revokeObjectURL(url)
     setExportStatus('Replay determinístico (.json) exportado!')
@@ -161,7 +161,7 @@ export function ReplayModal({ state, data, onClose }: ReplayModalProps) {
       const url = URL.createObjectURL(blob)
       const a = document.createElement('a')
       a.href = url
-      a.download = `pindorama-replay-${state.seed}.webm`
+      a.download = `terra-brasilis-replay-${state.seed}.webm`
       a.click()
       URL.revokeObjectURL(url)
       setExportStatus('Vídeo acelerado (.webm) salvo com sucesso!')
@@ -174,16 +174,16 @@ export function ReplayModal({ state, data, onClose }: ReplayModalProps) {
 
   return (
     <div class="modal-backdrop" onClick={onClose}>
-      <div class="modal-box" style={{ maxWidth: 680 }} onClick={e => e.stopPropagation()}>
-        <div class="modal-header">
-          <span class="panel-title">Replay Acelerado da Campanha ({snapshots.length} quadros)</span>
-          <button class="btn" onClick={onClose}>Fechar</button>
+      <div class="panel-paper modal-card" style={{ maxWidth: 680 }} onClick={e => e.stopPropagation()}>
+        <div class="context-header">
+          <span class="context-title">Replay Acelerado da Campanha ({snapshots.length} quadros)</span>
+          <button class="btn btn-close-x" onClick={onClose}>Fechar</button>
         </div>
         <canvas
           ref={canvasRef}
           width={620}
           height={360}
-          style={{ width: '100%', borderRadius: 6, border: '2px solid #7d5a34', display: 'block', marginBottom: 10 }}
+          style={{ width: '100%', borderRadius: 8, border: '1.5px solid rgba(56, 189, 248, 0.5)', display: 'block', marginBottom: 10 }}
         />
         <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginBottom: 8 }}>
           <button class="btn btn-primary" onClick={() => setPlaying(p => !p)}>
@@ -210,7 +210,7 @@ export function ReplayModal({ state, data, onClose }: ReplayModalProps) {
             Exportar Replay Determinístico (.json)
           </button>
         </div>
-        {exportStatus && <p style={{ fontSize: '0.8rem', marginTop: 8, color: '#2b580c' }}>{exportStatus}</p>}
+        {exportStatus && <p style={{ fontSize: '0.8rem', marginTop: 8, color: '#5efca8' }}>{exportStatus}</p>}
       </div>
     </div>
   )

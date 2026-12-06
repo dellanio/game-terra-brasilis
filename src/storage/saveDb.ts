@@ -15,7 +15,7 @@ export interface SaveRecord extends SaveSlotMeta {
   stateJson: string
 }
 
-const DB_NAME = 'pindorama_saves_v1'
+const DB_NAME = 'terra_brasilis_saves_v1'
 const DB_VERSION = 1
 const STORE_NAME = 'slots'
 

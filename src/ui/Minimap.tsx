@@ -1,14 +1,33 @@
 import { axialToWorld, coordKey } from '../core'
 import type { AxialCoord, GameData, GameState } from '../core'
+import { AzulejoCorner } from './ArtIcons'
+
+export interface CameraViewBounds {
+  readonly minX: number
+  readonly maxX: number
+  readonly minZ: number
+  readonly maxZ: number
+}
 
 export interface MinimapProps {
   state: GameState
   viewerPlayerId: string
   data: GameData
   onFocus: (coord: AxialCoord) => void
+  cameraBounds?: CameraViewBounds | null
 }
 
-export function Minimap({ state, viewerPlayerId, data, onFocus }: MinimapProps) {
+const HEX_POLY_RADIUS = 0.98
+const HEX_UNIT_OFFSETS: ReadonlyArray<readonly [number, number]> = Array.from({ length: 6 }, (_, i) => {
+  const angle = (Math.PI / 180) * (60 * i - 90)
+  return [Math.cos(angle) * HEX_POLY_RADIUS, Math.sin(angle) * HEX_POLY_RADIUS] as const
+})
+
+function hexPointsAt(cx: number, cz: number): string {
+  return HEX_UNIT_OFFSETS.map(([dx, dz]) => `${(cx + dx).toFixed(2)},${(cz + dz).toFixed(2)}`).join(' ')
+}
+
+export function Minimap({ state, viewerPlayerId, data, onFocus, cameraBounds }: MinimapProps) {
   const viewer = state.players.find(p => p.id === viewerPlayerId) ?? state.players[0]
   const tiles = Object.values(state.tiles)
   if (!viewer || tiles.length === 0) return null
@@ -34,6 +53,10 @@ export function Minimap({ state, viewerPlayerId, data, onFocus }: MinimapProps) 
 
   return (
     <div class="panel-paper minimap-box" aria-label="Minimapa">
+      <AzulejoCorner position="tl" size={14} />
+      <AzulejoCorner position="tr" size={14} />
+      <AzulejoCorner position="bl" size={14} />
+      <AzulejoCorner position="br" size={14} />
       <svg
         class="minimap-svg"
         viewBox={`${vbX} ${vbY} ${vbW} ${vbH}`}
@@ -42,7 +65,8 @@ export function Minimap({ state, viewerPlayerId, data, onFocus }: MinimapProps) 
         {projected.map(({ tile, x, z }) => {
           const k = coordKey(tile)
           const fog = viewer.fog[k] ?? 0
-          let fill = '#d8cba9'
+          let fill = '#5b4230'
+          let opacity = 0.55
           if (fog > 0) {
             fill = data.biomes[tile.biome]?.palette.primary ?? '#4b7a40'
             if (tile.ownerId) {
@@ -50,15 +74,14 @@ export function Minimap({ state, viewerPlayerId, data, onFocus }: MinimapProps) 
               const tribe = owner ? data.tribes[owner.tribeId] : null
               if (tribe) fill = tribe.primaryColor
             }
+            opacity = fog === 1 ? 0.65 : 1
           }
           return (
-            <circle
+            <polygon
               key={k}
-              cx={x}
-              cy={z}
-              r={0.86}
+              points={hexPointsAt(x, z)}
               fill={fill}
-              opacity={fog === 1 ? 0.65 : 1}
+              opacity={opacity}
               onClick={() => onFocus({ q: tile.q, r: tile.r })}
             />
           )
@@ -104,6 +127,28 @@ export function Minimap({ state, viewerPlayerId, data, onFocus }: MinimapProps) 
             />
           )
         })}
+
+        {cameraBounds && (() => {
+          const rx1 = Math.max(vbX, Math.min(vbX + vbW, cameraBounds.minX))
+          const rz1 = Math.max(vbY, Math.min(vbY + vbH, cameraBounds.minZ))
+          const rx2 = Math.max(vbX, Math.min(vbX + vbW, cameraBounds.maxX))
+          const rz2 = Math.max(vbY, Math.min(vbY + vbH, cameraBounds.maxZ))
+          const rw = Math.max(1.2, rx2 - rx1)
+          const rh = Math.max(1.2, rz2 - rz1)
+          return (
+            <rect
+              x={rx1}
+              y={rz1}
+              width={rw}
+              height={rh}
+              fill="none"
+              stroke="#ecc468"
+              stroke-width={1.5}
+              vector-effect="non-scaling-stroke"
+              pointer-events="none"
+            />
+          )
+        })()}
       </svg>
     </div>
   )

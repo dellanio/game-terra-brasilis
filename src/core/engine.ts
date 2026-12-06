@@ -11,6 +11,7 @@ import { nextInt } from './rng'
 import {
   getAvailablePromotionsForUnit,
   getCityDefenseStrength,
+  getCityGarrisonMilitaryUnit,
   grantUnitXp,
   isCitySurrounded,
   previewCityAttack,
@@ -56,6 +57,7 @@ export interface CreateGameOptions {
   playerTribeId?: string
   aiTribeIds?: string[]
   difficulty?: DifficultyLevel
+  mapType?: ScenarioDef['mapType']
 }
 
 export interface CommandResult {
@@ -82,7 +84,7 @@ export function createGameFromScenario(
   options: CreateGameOptions,
   data: GameData,
 ): GameState {
-  const seed = options.seed ?? scenario.seed ?? `pindorama-${scenario.id}`
+  const seed = options.seed ?? scenario.seed ?? `terra-brasilis-${scenario.id}`
   const seedInt = hashSeed(seed)
   const difficulty: DifficultyLevel = options.difficulty ?? 'normal'
 
@@ -103,7 +105,8 @@ export function createGameFromScenario(
   }
 
   const allTribeIds = [playerTribeId, ...aiTribeIds]
-  const map = generateMap(scenario, allTribeIds.length, seedInt, data, allTribeIds)
+  const effectiveScenario = options.mapType ? { ...scenario, mapType: options.mapType } : scenario
+  const map = generateMap(effectiveScenario, allTribeIds.length, seedInt, data, allTribeIds)
 
   const players: PlayerState[] = allTribeIds.map((tribeId, idx) => {
     const tribe = data.tribes[tribeId]!
@@ -558,6 +561,13 @@ export function getTechCostForPlayer(state: GameState, player: PlayerState, tech
     cost *= 0.85
   }
 
+  // Traço econômico do Herói Líder (desconto científico)
+  const tribeDef = data.tribes[player.tribeId]
+  const leaderHero = tribeDef ? data.heroes[tribeDef.heroId] : undefined
+  if (leaderHero?.economyTrait?.kind === 'tech_discount_pct') {
+    cost *= 1 - leaderHero.economyTrait.value / 100
+  }
+
   return Math.max(8, Math.round(cost))
 }
 
@@ -736,7 +746,13 @@ export function applyCommand(prevState: GameState, cmd: Command, data: GameData)
         const attDef = attacker.isHero ? null : data.units[attacker.defId]
         if (!res.attackerKilled && (attacker.isHero || (attDef?.range ?? 1) === 1)) {
           const destTile = state.tiles[coordKey(defCoord)]
-          const canAdvance = destTile && destTile.biome !== 'agua' && !getMilitaryUnitAt(state, defCoord)
+          const cityAtDest = getCityAt(state, defCoord)
+          const blockedByEnemyCity = Boolean(cityAtDest && cityAtDest.ownerId !== player.id)
+          const canAdvance =
+            destTile &&
+            destTile.biome !== 'agua' &&
+            !blockedByEnemyCity &&
+            !getMilitaryUnitAt(state, defCoord)
           if (canAdvance) {
             attacker.coord = defCoord
           }
@@ -791,6 +807,21 @@ export function applyCommand(prevState: GameState, cmd: Command, data: GameData)
       const city = state.cities[cmd.cityId]
       if (!attacker || attacker.ownerId !== player.id || !city || city.ownerId === player.id) {
         return { state: prevState, events: [], error: 'Cidade alvo inválida.' }
+      }
+      // Regra de guarnição: se houver unidade militar defendendo em cima da cidade,
+      // a batalha ocorre primeiro contra essa guarnição antes de reduzir o HP da cidade.
+      const garrison = getCityGarrisonMilitaryUnit(state, city, data)
+      if (garrison) {
+        return applyCommand(
+          prevState,
+          {
+            type: 'ATTACK_UNIT',
+            playerId: cmd.playerId,
+            attackerId: cmd.attackerId,
+            defenderId: garrison.id,
+          },
+          data,
+        )
       }
       declareWarInternal(state, player.id, city.ownerId, events)
 
@@ -909,7 +940,7 @@ export function applyCommand(prevState: GameState, cmd: Command, data: GameData)
       unit.movement = 0
       events.push({
         type: 'UNIT_MOVED',
-        message: `${getUnitName(unit, data)} fortificou posição (+20% defesa).`,
+        message: `${getUnitName(unit, data)} fortificou posição (+20% defesa e recupera HP ao fim do turno).`,
         coord: unit.coord,
       })
       break
@@ -1112,11 +1143,14 @@ export function applyCommand(prevState: GameState, cmd: Command, data: GameData)
           return { state: prevState, events: [], error: 'Construção já erguida nesta cidade.' }
         }
       }
+      const sameItem =
+        city.currentProduction?.kind === cmd.kind &&
+        city.currentProduction?.id === cmd.itemId
       city.currentProduction = {
         kind: cmd.kind,
         id: cmd.itemId,
         targetCoord,
-        progress: 0,
+        progress: sameItem ? city.currentProduction!.progress : 0,
         totalCost: cost,
       }
       events.push({
@@ -1838,7 +1872,7 @@ function getUnitName(unit: UnitState, data: GameData): string {
   return data.units[unit.defId]?.name ?? unit.defId
 }
 
-function getProductionName(kind: string, id: string, data: GameData): string {
+export function getProductionName(kind: string, id: string, data: GameData): string {
   if (kind === 'unit') return data.units[id]?.name ?? id
   if (kind === 'building') return data.buildings[id]?.name ?? id
   if (kind === 'district') return data.districts[id as keyof GameData['districts']]?.name ?? id
@@ -1875,6 +1909,11 @@ export function getProductionCost(
     }
     if (tribe?.bonus.kind === 'building_cost_discount') {
       cost = Math.round(cost * (1 - tribe.bonus.value))
+    }
+    const leaderHero = tribe ? data.heroes[tribe.heroId] : undefined
+    if (leaderHero?.economyTrait?.kind === 'building_discount_pct') {
+      const pct = leaderHero.economyTrait.value > 1 ? leaderHero.economyTrait.value / 100 : leaderHero.economyTrait.value
+      cost = Math.max(8, Math.round(cost * (1 - pct)))
     }
     return cost
   }
@@ -2227,6 +2266,13 @@ function advanceEndOfPlayerTurn(
   }
   state.tradeRoutes = survivingRoutes
 
+  // Traço econômico do Herói Líder em rotas comerciais
+  const playerTribeForTrade = data.tribes[player.tribeId]
+  const leaderHeroForTurn = playerTribeForTrade ? data.heroes[playerTribeForTrade.heroId] : undefined
+  if (tradeGold > 0 && leaderHeroForTurn?.economyTrait?.kind === 'trade_gold_pct') {
+    tradeGold = Math.round(tradeGold * (1 + leaderHeroForTurn.economyTrait.value / 100))
+  }
+
   // Povos livres aliados concedem bônus passivos por turno
   for (const fp of Object.values(state.freePeoples)) {
     if (fp.defeated || fp.allyId !== player.id) continue
@@ -2289,12 +2335,20 @@ function advanceEndOfPlayerTurn(
       }
     }
     // Cura se não atacou e não se moveu (ou fortificada)
-    const rested = !unit.hasAttacked && unit.movement >= unit.maxMovement
+    const rested = !unit.hasAttacked && (unit.movement >= unit.maxMovement || unit.fortified)
     if (rested && unit.hp < unit.maxHp) {
       const tile = state.tiles[coordKey(unit.coord)]
+      const uDef = unit.isHero ? null : data.units[unit.defId]
       const inOwnCity = Boolean(getCityAt(state, unit.coord)?.ownerId === player.id)
       const inOwnTerr = tile?.ownerId === player.id
-      let heal = inOwnCity ? 20 : inOwnTerr ? 10 : 5
+      // Navios atracados ao lado de cidade costeira própria (ou porto) reparam como em cidade
+      const adjacentOwnCity = uDef?.naval
+        ? Object.values(state.cities).find(
+            c => c.ownerId === player.id && hexDistance(c.coord, unit.coord) <= 1,
+          )
+        : undefined
+      const hasOwnPort = Boolean(adjacentOwnCity?.districts.some(d => d.type === 'porto'))
+      let heal = inOwnCity ? 20 : adjacentOwnCity ? (hasOwnPort ? 25 : 20) : inOwnTerr ? 10 : 5
       // Forte de pedra nível 3: guarnição cura o dobro
       const cityHere = getCityAt(state, unit.coord)
       if (cityHere && cityHere.ownerId === player.id && cityHere.fortificationLevel >= 3) {
@@ -2309,6 +2363,10 @@ function advanceEndOfPlayerTurn(
       // Sanitarismo: +10 cura em florestas
       if (player.completedTechs.includes('sanitarismo') && tile?.nativeForest && !tile.deforested) {
         heal += 10
+      }
+      // Traço estratégico do Herói Líder: cura bônus ao fortificar
+      if (unit.fortified && leaderHeroForTurn?.strategyTrait?.kind === 'fortify_heal_bonus') {
+        heal += leaderHeroForTurn.strategyTrait.value
       }
       unit.hp = Math.min(unit.maxHp, unit.hp + heal)
     }

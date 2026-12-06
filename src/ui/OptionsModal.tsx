@@ -18,7 +18,7 @@ export function OptionsModal({ settings, onChange, onClose }: OptionsModalProps)
       class="modal-backdrop"
       role="dialog"
       aria-modal="true"
-      aria-label="Opções do jogo"
+      aria-label="Configurações do jogo"
       onClick={onClose}
     >
       <div
@@ -27,8 +27,8 @@ export function OptionsModal({ settings, onChange, onClose }: OptionsModalProps)
         onClick={e => e.stopPropagation()}
       >
         <div class="context-header" style={{ marginBottom: 12 }}>
-          <h2 style={{ margin: 0, fontSize: '1.35rem' }}>Opções e Acessibilidade</h2>
-          <button class="btn" onClick={onClose}>
+          <h2 style={{ margin: 0, fontSize: '1.35rem' }}>Configurações e Acessibilidade</h2>
+          <button class="btn btn-close-x" onClick={onClose}>
             Fechar (Esc)
           </button>
         </div>
