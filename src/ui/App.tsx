@@ -2084,12 +2084,20 @@ export function App({ scene, onExposeDebug }: AppProps) {
         humanPlayer={humanPlayer}
         data={data}
         selectedCityId={selectedCity?.id ?? null}
+        selectedUnitId={selectedUnitId}
         turnUpdates={cityTurnUpdates}
         onSelectCity={city => {
           setSelectedCoord(city.coord)
           setSelectedUnitId(null)
           setFolioTab('city')
           audio.playSfx('page')
+        }}
+        onSelectUnit={unit => {
+          setSelectedCoord(unit.coord)
+          setSelectedUnitId(unit.id)
+          setFolioTab('unit')
+          audio.playSfx('click')
+          speakForHuman(humanPlayer.tribeId, unit.coord.q + unit.coord.r)
         }}
         onHoverEnemyCity={(city, pointer) => {
           setHoveredCoord(city ? city.coord : null)

@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useRef } from 'preact/hooks'
-import type { CityState, GameData, GameState, PlayerState } from '../core'
+import type { CityState, GameData, GameState, PlayerState, UnitState } from '../core'
 import { computeCityYields, coordKey, getProductionName } from '../core'
 import type { SceneManager } from '../render/SceneManager'
+import { getCityPresentationTransform } from '../render/unitPresentation'
+import { getHpTone } from './a11y'
 import { StateFlag } from './StateFlag'
 
 export interface CityTurnProductionUpdate {
@@ -20,9 +22,16 @@ export interface CityWorldPlatesProps {
   humanPlayer: PlayerState
   data: GameData
   selectedCityId: string | null
+  selectedUnitId?: string | null
   turnUpdates: Record<string, CityTurnProductionUpdate>
   onSelectCity: (city: CityState) => void
+  onSelectUnit?: (unit: UnitState) => void
   onHoverEnemyCity?: (city: CityState | null, pointer?: { x: number; y: number }) => void
+}
+
+function getUnitDisplayName(unit: UnitState, data: GameData): string {
+  if (unit.isHero) return data.heroes[unit.heroId ?? '']?.name ?? 'Herói'
+  return data.units[unit.defId]?.name ?? unit.defId
 }
 
 export function CityWorldPlates({
@@ -31,11 +40,13 @@ export function CityWorldPlates({
   humanPlayer,
   data,
   selectedCityId,
+  selectedUnitId = null,
   turnUpdates,
   onSelectCity,
+  onSelectUnit,
   onHoverEnemyCity,
 }: CityWorldPlatesProps) {
-  const plateRefs = useRef<Map<string, HTMLButtonElement>>(new Map())
+  const plateRefs = useRef<Map<string, HTMLDivElement>>(new Map())
   const fog = humanPlayer.fog
 
   const visibleCities = useMemo(
@@ -43,13 +54,34 @@ export function CityWorldPlates({
     [state.cities, fog],
   )
 
+  const unitsByCityCoord = useMemo(() => {
+    const map = new Map<string, UnitState[]>()
+    for (const unit of Object.values(state.units)) {
+      const k = coordKey(unit.coord)
+      const vis = fog[k] ?? 0
+      if (vis < 2 && unit.ownerId !== humanPlayer.id) continue
+      const list = map.get(k)
+      if (list) list.push(unit)
+      else map.set(k, [unit])
+    }
+    for (const list of map.values()) {
+      list.sort((a, b) => {
+        if (a.isHero !== b.isHero) return a.isHero ? 1 : -1
+        return a.id.localeCompare(b.id)
+      })
+    }
+    return map
+  }, [state.units, fog, humanPlayer.id])
+
   useEffect(() => {
     const updatePositions = () => {
       for (const city of visibleCities) {
         const el = plateRefs.current.get(city.id)
         if (!el) continue
-        const yOffset = city.isCapital ? 1.18 : 0.98
-        const proj = scene.projectCoordToScreen(state, city.coord, yOffset)
+        const hasGarrison = (unitsByCityCoord.get(coordKey(city.coord))?.length ?? 0) > 0
+        const cityTf = getCityPresentationTransform(hasGarrison)
+        const yOffset = city.isCapital ? (hasGarrison ? 1.24 : 1.18) : (hasGarrison ? 1.06 : 0.98)
+        const proj = scene.projectCoordToScreen(state, city.coord, yOffset, cityTf.offsetZ)
         if (!proj.visible) {
           el.style.visibility = 'hidden'
           continue
@@ -61,7 +93,7 @@ export function CityWorldPlates({
 
     updatePositions()
     return scene.subscribeFrame(updatePositions)
-  }, [scene, state, visibleCities])
+  }, [scene, state, visibleCities, unitsByCityCoord])
 
   return (
     <div class="city-world-layer" aria-label="Placas das cidades no mapa">
@@ -70,6 +102,17 @@ export function CityWorldPlates({
         const tribe = owner ? data.tribes[owner.tribeId] : undefined
         const isOwnedByHuman = city.ownerId === humanPlayer.id
         const isSelected = selectedCityId === city.id
+        const unitsHere = unitsByCityCoord.get(coordKey(city.coord)) ?? []
+        const primaryUnit = unitsHere[0] ?? null
+        const primaryUnitName = primaryUnit ? getUnitDisplayName(primaryUnit, data) : null
+        const primaryUnitHpPct = primaryUnit
+          ? Math.max(0, Math.min(100, Math.round((primaryUnit.hp / Math.max(1, primaryUnit.maxHp)) * 100)))
+          : 0
+        const primaryUnitHpTone = primaryUnit ? getHpTone(primaryUnit.hp, primaryUnit.maxHp) : 'hp-high'
+        const hasSelectedUnitHere = Boolean(selectedUnitId && unitsHere.some(u => u.id === selectedUnitId))
+        const hasReadyUnitHere = unitsHere.some(
+          u => u.ownerId === humanPlayer.id && u.movement > 0 && !u.fortified,
+        )
         const cur = isOwnedByHuman ? city.currentProduction : null
         const curName = cur ? getProductionName(cur.kind, cur.id, data) : null
         const yields = isOwnedByHuman ? computeCityYields(city, state, humanPlayer, data) : null
@@ -102,20 +145,17 @@ export function CityWorldPlates({
           : `${city.name}, cidade de ${tribe?.name ?? 'outro estado'}`
 
         return (
-          <button
+          <div
             key={city.id}
             ref={el => {
               if (el) plateRefs.current.set(city.id, el)
               else plateRefs.current.delete(city.id)
             }}
-            type="button"
-            class={`city-world-plate${isSelected ? ' is-selected' : ''}${isOwnedByHuman && !cur ? ' is-idle' : ''}${showRecentUpdate ? ' is-turn-updated' : ''}`}
+            class={`city-world-plate${isSelected ? ' is-selected' : ''}${hasSelectedUnitHere ? ' has-selected-unit' : ''}${isOwnedByHuman && !cur ? ' is-idle' : ''}${showRecentUpdate ? ' is-turn-updated' : ''}`}
             data-city-plate={city.id}
             data-city-owner={isOwnedByHuman ? 'human' : 'other'}
+            data-city-garrison-count={unitsHere.length}
             data-turn={state.turn}
-            data-hint={isOwnedByHuman ? `${hintTitle}|${hintBody}` : undefined}
-            aria-label={ariaLabel}
-            onClick={() => onSelectCity(city)}
             onPointerEnter={
               !isOwnedByHuman && onHoverEnemyCity
                 ? e => onHoverEnemyCity(city, { x: e.clientX, y: e.clientY })
@@ -130,69 +170,128 @@ export function CityWorldPlates({
               !isOwnedByHuman && onHoverEnemyCity ? () => onHoverEnemyCity(null) : undefined
             }
           >
-            <span class="city-plate-head">
-              <span class="city-plate-flag" aria-hidden="true">
-                <StateFlag uf={tribe?.code ?? 'BR'} width={18} height={12} />
+            <button
+              type="button"
+              class="city-plate-main"
+              data-hint={isOwnedByHuman ? `${hintTitle}|${hintBody}` : undefined}
+              aria-label={ariaLabel}
+              onClick={() => onSelectCity(city)}
+            >
+              <span class="city-plate-head">
+                <span class="city-plate-flag" aria-hidden="true">
+                  <StateFlag uf={tribe?.code ?? 'BR'} width={18} height={12} />
+                </span>
+                <span class="city-plate-pop num-tabular" title={`População ${city.population}`}>
+                  {city.population}
+                </span>
+                <span class="city-plate-name">
+                  {city.name}
+                  {city.isCapital && <span class="city-plate-star" aria-hidden="true">★</span>}
+                </span>
               </span>
-              <span class="city-plate-pop num-tabular" title={`População ${city.population}`}>
-                {city.population}
-              </span>
-              <span class="city-plate-name">
-                {city.name}
-                {city.isCapital && <span class="city-plate-star" aria-hidden="true">★</span>}
-              </span>
-            </span>
 
-            {isOwnedByHuman && (
-              <span class="city-plate-prod" data-city-production={city.id}>
-                {cur && curName ? (
-                  <>
-                    <span class="city-plate-prod-row">
-                      <span class="city-plate-prod-name">{curName}</span>
-                      <span class="city-plate-prod-meta num-tabular">
-                        {pausedByFestival ? (
-                          <span class="city-plate-paused">Festa</span>
-                        ) : blockedBySpace ? (
-                          <span class="city-plate-paused">Sem espaço</span>
-                        ) : (
-                          <>
-                            {showRecentUpdate && recentUpdate?.kind === 'progress' && recentUpdate.delta ? (
-                              <span
-                                key={`${city.id}-t${state.turn}`}
-                                class="city-plate-delta"
-                                title={`Avançou +${recentUpdate.delta} de produção no turno ${state.turn}`}
-                              >
-                                +{recentUpdate.delta}
+              {isOwnedByHuman && (
+                <span class="city-plate-prod" data-city-production={city.id}>
+                  {cur && curName ? (
+                    <>
+                      <span class="city-plate-prod-row">
+                        <span class="city-plate-prod-name">{curName}</span>
+                        <span class="city-plate-prod-meta num-tabular">
+                          {pausedByFestival ? (
+                            <span class="city-plate-paused">Festa</span>
+                          ) : blockedBySpace ? (
+                            <span class="city-plate-paused">Sem espaço</span>
+                          ) : (
+                            <>
+                              {showRecentUpdate && recentUpdate?.kind === 'progress' && recentUpdate.delta ? (
+                                <span
+                                  key={`${city.id}-t${state.turn}`}
+                                  class="city-plate-delta"
+                                  title={`Avançou +${recentUpdate.delta} de produção no turno ${state.turn}`}
+                                >
+                                  +{recentUpdate.delta}
+                                </span>
+                              ) : null}
+                              <span class="city-plate-progress-num">
+                                {cur.progress}/{cur.totalCost}
                               </span>
-                            ) : null}
-                            <span class="city-plate-progress-num">
-                              {cur.progress}/{cur.totalCost}
-                            </span>
-                            <span class={`city-plate-eta${turnsLeft === 1 ? ' is-soon' : ''}`}>
-                              {turnsLeft}t
-                            </span>
-                          </>
-                        )}
+                              <span class={`city-plate-eta${turnsLeft === 1 ? ' is-soon' : ''}`}>
+                                {turnsLeft}t
+                              </span>
+                            </>
+                          )}
+                        </span>
                       </span>
-                    </span>
-                    <span class="city-plate-bar" aria-hidden="true">
-                      <span class="city-plate-bar-fill" style={{ width: `${pct}%` }} />
-                    </span>
-                  </>
-                ) : (
-                  <span class="city-plate-idle-row">
-                    {showRecentUpdate && recentUpdate?.kind === 'completed' ? (
-                      <span key={`${city.id}-done-t${state.turn}`} class="city-plate-done-pill">
-                        ✓ {recentUpdate.itemName} pronto!
+                      <span class="city-plate-bar" aria-hidden="true">
+                        <span class="city-plate-bar-fill" style={{ width: `${pct}%` }} />
                       </span>
-                    ) : (
-                      <span class="city-plate-idle-text">Escolher produção</span>
-                    )}
+                    </>
+                  ) : (
+                    <span class="city-plate-idle-row">
+                      {showRecentUpdate && recentUpdate?.kind === 'completed' ? (
+                        <span key={`${city.id}-done-t${state.turn}`} class="city-plate-done-pill">
+                          ✓ {recentUpdate.itemName} pronto!
+                        </span>
+                      ) : (
+                        <span class="city-plate-idle-text">Escolher produção</span>
+                      )}
+                    </span>
+                  )}
+                </span>
+              )}
+            </button>
+
+            {primaryUnit && primaryUnitName && (
+              isOwnedByHuman && onSelectUnit ? (
+                <button
+                  type="button"
+                  class={`city-plate-garrison-btn${hasSelectedUnitHere ? ' is-selected' : ''}${hasReadyUnitHere ? ' is-ready' : ''}`}
+                  data-city-garrison={city.id}
+                  data-hint={`Unidade em ${city.name}|${unitsHere.map(u => `${getUnitDisplayName(u, data)} (${u.hp}/${u.maxHp} Vida)`).join(' · ')}. Clique para selecionar.`}
+                  aria-label={`Selecionar unidade em ${city.name}: ${primaryUnitName}${unitsHere.length > 1 ? ` e mais ${unitsHere.length - 1}` : ''}`}
+                  onClick={() => {
+                    const ownUnits = unitsHere.filter(u => u.ownerId === humanPlayer.id)
+                    if (ownUnits.length === 0) return
+                    const curIdx = selectedUnitId ? ownUnits.findIndex(u => u.id === selectedUnitId) : -1
+                    const nextUnit = ownUnits[(curIdx + 1) % ownUnits.length] ?? ownUnits[0]!
+                    onSelectUnit(nextUnit)
+                  }}
+                >
+                  <span class="city-plate-garrison-top">
+                    <span class="city-plate-garrison-name">
+                      {primaryUnit.isHero ? '★ ' : ''}{primaryUnitName}
+                      {unitsHere.length > 1 ? ` +${unitsHere.length - 1}` : ''}
+                    </span>
+                    <span class="city-plate-garrison-hp num-tabular">
+                      {primaryUnit.hp}/{primaryUnit.maxHp}
+                    </span>
                   </span>
-                )}
-              </span>
+                  <span class={`tb-bar city-plate-garrison-bar ${primaryUnitHpTone}`} aria-hidden="true">
+                    <span class="tb-bar-fill" style={{ width: `${primaryUnitHpPct}%` }} />
+                  </span>
+                </button>
+              ) : (
+                <div
+                  class="city-plate-garrison-badge"
+                  data-city-garrison={city.id}
+                  aria-label={`Guarnição inimiga em ${city.name}: ${primaryUnitName}`}
+                >
+                  <span class="city-plate-garrison-top">
+                    <span class="city-plate-garrison-name">
+                      {primaryUnit.isHero ? '★ ' : ''}{primaryUnitName}
+                      {unitsHere.length > 1 ? ` +${unitsHere.length - 1}` : ''}
+                    </span>
+                    <span class="city-plate-garrison-hp num-tabular">
+                      {primaryUnit.hp}/{primaryUnit.maxHp}
+                    </span>
+                  </span>
+                  <span class={`tb-bar city-plate-garrison-bar ${primaryUnitHpTone}`} aria-hidden="true">
+                    <span class="tb-bar-fill" style={{ width: `${primaryUnitHpPct}%` }} />
+                  </span>
+                </div>
+              )
             )}
-          </button>
+          </div>
         )
       })}
     </div>

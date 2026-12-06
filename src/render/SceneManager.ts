@@ -331,11 +331,12 @@ export class SceneManager {
     state: GameState,
     coord: AxialCoord,
     yOffset = 1.08,
+    zOffset = 0,
   ): { x: number; y: number; visible: boolean } {
     const { x, z } = axialToWorld(coord, HEX_RADIUS)
     const tile = state.tiles[`${coord.q},${coord.r}`]
     const baseY = tile ? this.mapMesh.getTileSurfaceY(tile) : 0.24
-    this.projectTmp.set(x, baseY + yOffset, z)
+    this.projectTmp.set(x, baseY + yOffset, z + zOffset)
     this.projectTmp.project(this.camera)
     const w = this.canvas.clientWidth || window.innerWidth
     const h = this.canvas.clientHeight || window.innerHeight

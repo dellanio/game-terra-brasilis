@@ -3,6 +3,12 @@ import { axialToWorld, coordKey } from '../core/hex'
 import type { AxialCoord } from '../core/hex'
 import type { CityState, GameData, GameState, UnitState } from '../core/types'
 import { HEX_RADIUS, MapMesh } from './MapMesh'
+import {
+  getCityPresentationTransform,
+  getUnitHexOffset,
+  getUnitHpVisual,
+  UNIT_HP_COLORS,
+} from './unitPresentation'
 
 export interface ManifestEntry {
   source: string
@@ -34,6 +40,7 @@ interface VisualEntity {
   startPos: THREE.Vector3
   targetYaw: number
   lastHpRatio: number
+  lastHpColor: string
   lastFortified: boolean
   lastReady: boolean
 }
@@ -108,10 +115,28 @@ export class EntityRenderer {
 
   sync(state: GameState, viewerPlayerId: string, data: GameData, mapMesh: MapMesh): void {
     const viewer = state.players.find(p => p.id === viewerPlayerId) ?? state.players[0]
+    const fog = viewer?.fog ?? {}
+    const visibleUnitsByCoord = new Map<string, UnitState[]>()
+    for (const unit of Object.values(state.units)) {
+      const k = coordKey(unit.coord)
+      const vis = fog[k] ?? 0
+      if (vis < 2 && unit.ownerId !== viewerPlayerId) continue
+      const list = visibleUnitsByCoord.get(k)
+      if (list) list.push(unit)
+      else visibleUnitsByCoord.set(k, [unit])
+    }
+    for (const list of visibleUnitsByCoord.values()) {
+      list.sort((a, b) => {
+        if (a.isHero !== b.isHero) return a.isHero ? 1 : -1
+        return a.id.localeCompare(b.id)
+      })
+    }
+    const cityCoords = new Set<string>(Object.values(state.cities).map(c => coordKey(c.coord)))
+
     this.staticPickTargets = []
-    this.syncCities(state, viewer?.fog ?? {}, data, mapMesh)
-    this.syncUnits(state, viewer?.fog ?? {}, viewerPlayerId, data, mapMesh)
-    this.syncExtras(state, viewer?.fog ?? {}, data, mapMesh)
+    this.syncCities(state, fog, data, mapMesh, visibleUnitsByCoord)
+    this.syncUnits(state, viewerPlayerId, data, mapMesh, visibleUnitsByCoord, cityCoords)
+    this.syncExtras(state, fog, data, mapMesh)
   }
 
   triggerUnitAnim(unitId: string, anim: AnimState, lookAtWorldPos?: THREE.Vector3): void {
@@ -189,7 +214,13 @@ export class EntityRenderer {
     }
   }
 
-  private syncCities(state: GameState, fog: Record<string, number>, data: GameData, mapMesh: MapMesh): void {
+  private syncCities(
+    state: GameState,
+    fog: Record<string, number>,
+    data: GameData,
+    mapMesh: MapMesh,
+    visibleUnitsByCoord: Map<string, UnitState[]>,
+  ): void {
     while (this.cityGroup.children.length > 0) {
       this.cityGroup.remove(this.cityGroup.children[0]!)
     }
@@ -206,11 +237,14 @@ export class EntityRenderer {
       const mesh = this.createCityMesh(city, primary, secondary)
       const { x, z } = axialToWorld(city.coord, HEX_RADIUS)
       const baseY = mapMesh.getTileSurfaceY(tile)
-      mesh.position.set(x, baseY, z)
+      const hasGarrison = (visibleUnitsByCoord.get(k)?.length ?? 0) > 0
+      const cityTf = getCityPresentationTransform(hasGarrison)
+      mesh.position.set(x + cityTf.offsetX, baseY, z + cityTf.offsetZ)
+      mesh.scale.setScalar(cityTf.scale)
       this.staticPickTargets.push({
         coord: { q: city.coord.q, r: city.coord.r },
-        center: new THREE.Vector3(x, baseY + 0.42, z),
-        radius: 0.56,
+        center: new THREE.Vector3(x + cityTf.offsetX, baseY + 0.42 * cityTf.scale, z + cityTf.offsetZ),
+        radius: 0.54 * cityTf.scale,
       })
       mesh.traverse(obj => {
         if (obj instanceof THREE.Mesh) {
@@ -225,63 +259,69 @@ export class EntityRenderer {
 
   private syncUnits(
     state: GameState,
-    fog: Record<string, number>,
     viewerPlayerId: string,
     data: GameData,
     mapMesh: MapMesh,
+    visibleUnitsByCoord: Map<string, UnitState[]>,
+    cityCoords: Set<string>,
   ): void {
     const seen = new Set<string>()
-    for (const unit of Object.values(state.units)) {
-      const k = coordKey(unit.coord)
-      const vis = fog[k] ?? 0
-      if (vis < 2 && unit.ownerId !== viewerPlayerId) continue
+    for (const [k, unitsInHex] of visibleUnitsByCoord.entries()) {
       const tile = state.tiles[k]
       if (!tile) continue
-      seen.add(unit.id)
+      const hasCityOnTile = cityCoords.has(k)
 
-      const { x, z } = axialToWorld(unit.coord, HEX_RADIUS)
-      const offsetX = unit.isHero ? -0.26 : 0
-      const offsetZ = unit.isHero ? 0.22 : 0
-      const baseY = mapMesh.getTileSurfaceY(tile)
-      const hpRatio = Math.max(0, Math.min(1, unit.hp / Math.max(1, unit.maxHp)))
-      const isReady = unit.ownerId === viewerPlayerId && unit.movement > 0 && !unit.fortified
-      const existing = this.unitVisuals.get(unit.id)
+      for (let indexInHex = 0; indexInHex < unitsInHex.length; indexInHex += 1) {
+        const unit = unitsInHex[indexInHex]!
+        seen.add(unit.id)
 
-      if (existing) {
-        const nextTarget = new THREE.Vector3(x + offsetX, baseY, z + offsetZ)
-        if (existing.targetPos.distanceTo(nextTarget) > 0.1) {
-          const dx = nextTarget.x - existing.targetPos.x
-          const dz = nextTarget.z - existing.targetPos.z
-          existing.targetYaw = Math.atan2(dx, dz)
-          existing.startPos.copy(existing.group.position)
-          existing.anim = 'walk'
-          existing.animTimer = 0
+        const { x, z } = axialToWorld(unit.coord, HEX_RADIUS)
+        const placement = getUnitHexOffset({
+          hasCityOnTile,
+          indexInHex,
+          countInHex: unitsInHex.length,
+        })
+        const baseY = mapMesh.getTileSurfaceY(tile) + placement.yLift
+        const isReady = unit.ownerId === viewerPlayerId && unit.movement > 0 && !unit.fortified
+        const existing = this.unitVisuals.get(unit.id)
+
+        if (existing) {
+          const nextTarget = new THREE.Vector3(x + placement.offsetX, baseY, z + placement.offsetZ)
+          if (existing.targetPos.distanceTo(nextTarget) > 0.1) {
+            const dx = nextTarget.x - existing.targetPos.x
+            const dz = nextTarget.z - existing.targetPos.z
+            existing.targetYaw = Math.atan2(dx, dz)
+            existing.startPos.copy(existing.group.position)
+            existing.anim = 'walk'
+            existing.animTimer = 0
+          }
+          existing.baseY = baseY
+          existing.targetPos.copy(nextTarget)
+          existing.coord = { q: unit.coord.q, r: unit.coord.r }
+          this.applyUnitIndicators(existing, unit.hp, unit.maxHp, unit.fortified, isReady)
+        } else {
+          const owner = state.players.find(p => p.id === unit.ownerId)
+          const tribe = owner ? data.tribes[owner.tribeId] : undefined
+          const built = this.createUnitEntity(unit, tribe?.primaryColor ?? '#3366aa', tribe?.secondaryColor ?? '#f2c94c', data)
+          built.group.position.set(x + placement.offsetX, baseY, z + placement.offsetZ)
+          this.unitGroup.add(built.group)
+          const ent: VisualEntity = {
+            ...built,
+            coord: { q: unit.coord.q, r: unit.coord.r },
+            baseY,
+            anim: 'idle',
+            animTimer: 0,
+            targetPos: new THREE.Vector3(x + placement.offsetX, baseY, z + placement.offsetZ),
+            startPos: new THREE.Vector3(x + placement.offsetX, baseY, z + placement.offsetZ),
+            targetYaw: 0,
+            lastHpRatio: -1,
+            lastHpColor: '',
+            lastFortified: false,
+            lastReady: false,
+          }
+          this.applyUnitIndicators(ent, unit.hp, unit.maxHp, unit.fortified, isReady)
+          this.unitVisuals.set(unit.id, ent)
         }
-        existing.baseY = baseY
-        existing.targetPos.copy(nextTarget)
-        existing.coord = { q: unit.coord.q, r: unit.coord.r }
-        this.applyUnitIndicators(existing, hpRatio, unit.fortified, isReady)
-      } else {
-        const owner = state.players.find(p => p.id === unit.ownerId)
-        const tribe = owner ? data.tribes[owner.tribeId] : undefined
-        const built = this.createUnitEntity(unit, tribe?.primaryColor ?? '#3366aa', tribe?.secondaryColor ?? '#f2c94c', data)
-        built.group.position.set(x + offsetX, baseY, z + offsetZ)
-        this.unitGroup.add(built.group)
-        const ent: VisualEntity = {
-          ...built,
-          coord: { q: unit.coord.q, r: unit.coord.r },
-          baseY,
-          anim: 'idle',
-          animTimer: 0,
-          targetPos: new THREE.Vector3(x + offsetX, baseY, z + offsetZ),
-          startPos: new THREE.Vector3(x + offsetX, baseY, z + offsetZ),
-          targetYaw: 0,
-          lastHpRatio: -1,
-          lastFortified: false,
-          lastReady: false,
-        }
-        this.applyUnitIndicators(ent, hpRatio, unit.fortified, isReady)
-        this.unitVisuals.set(unit.id, ent)
       }
     }
 
@@ -293,16 +333,19 @@ export class EntityRenderer {
     }
   }
 
-  private applyUnitIndicators(ent: VisualEntity, hpRatio: number, fortified: boolean, isReady: boolean): void {
-    // Health bar visible whenever unit is damaged (< 100% HP)
-    const damaged = hpRatio < 0.995
-    ent.hpBarBg.visible = damaged
-    if (damaged && Math.abs(ent.lastHpRatio - hpRatio) > 0.005) {
-      ent.hpBarFill.scale.x = Math.max(0.05, hpRatio)
-      ent.hpBarFill.position.x = -(1 - hpRatio) * 0.27
+  private applyUnitIndicators(ent: VisualEntity, hp: number, maxHp: number, fortified: boolean, isReady: boolean): void {
+    // Barra de vida 3D sempre visível com verde, amarelo e vermelho claros e nítidos
+    const hpVisual = getUnitHpVisual(hp, maxHp)
+    ent.hpBarBg.visible = true
+    if (Math.abs(ent.lastHpRatio - hpVisual.ratio) > 0.004 || ent.lastHpColor !== hpVisual.color) {
+      const clamped = Math.max(0.04, hpVisual.ratio)
+      const fillWidth = 0.58
+      ent.hpBarFill.scale.x = clamped
+      ent.hpBarFill.position.x = -((1 - clamped) * fillWidth) / 2
       const fillMat = ent.hpBarFill.material as THREE.MeshBasicMaterial
-      fillMat.color.set(hpRatio > 0.55 ? '#52e06e' : hpRatio > 0.28 ? '#f5c542' : '#ff4d4d')
-      ent.lastHpRatio = hpRatio
+      fillMat.color.set(hpVisual.color)
+      ent.lastHpRatio = hpVisual.ratio
+      ent.lastHpColor = hpVisual.color
     }
 
     // Fortified floating blue shield + status ring
@@ -910,22 +953,74 @@ export class EntityRenderer {
     fortShield.raycast = () => {}
     g.add(fortShield)
 
-    // Floating 3D health bar (shown when unit has taken damage)
+    // Barra de vida 3D flutuante (sempre visível, sem tone-mapping para cores vivas e nítidas)
+    // Barra de vida 3D flutuante: todos os planos usam transparent: true + depthWrite: false
+    // para que o Three.js respeite estritamente renderOrder (14 -> 15 -> 16 -> 17).
     const hpBarBg = new THREE.Mesh(
-      new THREE.PlaneGeometry(0.58, 0.095),
-      new THREE.MeshBasicMaterial({ color: '#1b140d', side: THREE.DoubleSide, transparent: true, opacity: 0.85, depthTest: false }),
+      new THREE.PlaneGeometry(0.64, 0.115),
+      new THREE.MeshBasicMaterial({
+        color: '#0e0804',
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.96,
+        depthTest: false,
+        depthWrite: false,
+        toneMapped: false,
+      }),
     )
     hpBarBg.position.set(0, 0.96, 0)
     hpBarBg.renderOrder = 15
-    hpBarBg.visible = false
+    hpBarBg.visible = true
     hpBarBg.raycast = () => {}
 
-    const hpBarFill = new THREE.Mesh(
-      new THREE.PlaneGeometry(0.54, 0.065),
-      new THREE.MeshBasicMaterial({ color: '#52e06e', side: THREE.DoubleSide, depthTest: false }),
+    const hpBarOutline = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.68, 0.148),
+      new THREE.MeshBasicMaterial({
+        color: '#f4e9d2',
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.78,
+        depthTest: false,
+        depthWrite: false,
+        toneMapped: false,
+      }),
     )
-    hpBarFill.position.set(0, 0, 0.004)
-    hpBarFill.renderOrder = 16
+    hpBarOutline.position.set(0, 0, -0.002)
+    hpBarOutline.renderOrder = 14
+    hpBarOutline.raycast = () => {}
+    hpBarBg.add(hpBarOutline)
+
+    const hpBarTrack = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.58, 0.072),
+      new THREE.MeshBasicMaterial({
+        color: '#251b14',
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 1,
+        depthTest: false,
+        depthWrite: false,
+        toneMapped: false,
+      }),
+    )
+    hpBarTrack.position.set(0, 0, 0.002)
+    hpBarTrack.renderOrder = 16
+    hpBarTrack.raycast = () => {}
+    hpBarBg.add(hpBarTrack)
+
+    const hpBarFill = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.58, 0.072),
+      new THREE.MeshBasicMaterial({
+        color: UNIT_HP_COLORS.high,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 1,
+        depthTest: false,
+        depthWrite: false,
+        toneMapped: false,
+      }),
+    )
+    hpBarFill.position.set(0, 0, 0.005)
+    hpBarFill.renderOrder = 17
     hpBarFill.raycast = () => {}
     hpBarBg.add(hpBarFill)
     g.add(hpBarBg)

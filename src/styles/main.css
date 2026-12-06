@@ -267,9 +267,9 @@
   --tb-res-delta-negative: var(--tb-lacre-300);
 
   /* Vida / integridade */
-  --tb-hp-high: var(--tb-mata-400);   /* > 60% · 6,2:1 sobre trilho */
-  --tb-hp-mid: var(--tb-ouro-500);    /* 30-60% · 5,0:1 */
-  --tb-hp-low: var(--tb-lacre-400);   /* < 30% · 3,6:1 */
+  --tb-hp-high: #4ee87a;   /* > 60% · verde claro nítido · 11,3:1 sobre trilho */
+  --tb-hp-mid: #ffe047;    /* 30-60% · amarelo claro nítido · 14,5:1 sobre trilho */
+  --tb-hp-low: #ff6464;    /* < 30% · vermelho claro nítido · 6,5:1 sobre trilho */
 
   /* ---------- 8. DIPLOMACIA E FACÇÃO ---------- */
   --tb-diplo-war: var(--tb-lacre-700);
@@ -2111,18 +2111,20 @@ html, body {
 .tb-bar {
   flex: 1;
   min-width: 120px;
-  height: var(--tb-bar-h);
+  height: 10px;
   border-radius: var(--tb-radius-bar);
-  background: var(--tb-surface-track);
-  border: 1px solid rgba(236, 196, 104, 0.45);
+  background: #120b07;
+  border: 1px solid rgba(244, 233, 210, 0.36);
   overflow: hidden;
   position: relative;
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.6);
 }
 
 .tb-bar-fill {
   display: block;
   height: 100%;
   background: var(--tb-hp-high);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.42);
   transition: width var(--tb-dur-number) var(--tb-ease-craft), background-color var(--tb-dur-number) var(--tb-ease-craft);
 }
 
@@ -4566,9 +4568,30 @@ select:focus-visible {
   font-size: var(--tb-type-caption-size);
   line-height: 1.2;
   text-align: left;
-  cursor: pointer;
   will-change: transform;
   transition: border-color var(--tb-dur-hover) var(--tb-ease-craft), box-shadow var(--tb-dur-hover) var(--tb-ease-craft);
+}
+
+.city-plate-main {
+  appearance: none;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  width: 100%;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  cursor: pointer;
+}
+
+.city-plate-main:focus-visible {
+  outline: none;
+  border-radius: var(--tb-radius-xs);
+  box-shadow: var(--tb-focus-ring);
 }
 
 .city-world-plate:hover {
@@ -4755,6 +4778,78 @@ select:focus-visible {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.city-plate-garrison-btn,
+.city-plate-garrison-badge {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin-top: 2px;
+  padding: 4px 6px;
+  border-radius: var(--tb-radius-sm);
+  border: 1px solid rgba(244, 233, 210, 0.28);
+  background: rgba(14, 8, 4, 0.64);
+  color: var(--tb-velino-50);
+  font-family: var(--tb-font-ui);
+  font-size: var(--tb-type-caption-size);
+  line-height: 1.15;
+  text-align: left;
+}
+
+.city-plate-garrison-btn {
+  cursor: pointer;
+  transition: border-color var(--tb-dur-hover) var(--tb-ease-craft), background-color var(--tb-dur-hover) var(--tb-ease-craft);
+}
+
+.city-plate-garrison-btn:hover {
+  border-color: var(--tb-ouro-300);
+  background: rgba(34, 22, 14, 0.88);
+}
+
+.city-plate-garrison-btn:focus-visible {
+  outline: none;
+  box-shadow: var(--tb-focus-ring);
+}
+
+.city-plate-garrison-btn.is-ready {
+  border-color: rgba(78, 232, 122, 0.65);
+}
+
+.city-plate-garrison-btn.is-selected {
+  border-color: var(--tb-ouro-400);
+  background: rgba(54, 34, 18, 0.92);
+  box-shadow: 0 0 0 1px var(--tb-ouro-400);
+}
+
+.city-plate-garrison-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+}
+
+.city-plate-garrison-name {
+  font-weight: 700;
+  color: var(--tb-velino-50);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.city-plate-garrison-hp {
+  flex-shrink: 0;
+  font-weight: 700;
+  color: var(--tb-velino-200);
+}
+
+.city-plate-garrison-bar {
+  min-width: 0;
+  width: 100%;
+  height: 6px;
+  flex: none;
 }
 
 @media (prefers-reduced-motion: reduce) {
