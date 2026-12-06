@@ -660,10 +660,22 @@ export function CloseUiIcon({ size = 20, className = '' }: StrokeIconProps) {
   )
 }
 
-export function ChevronUiIcon({ size = 20, className = '' }: StrokeIconProps) {
+export function ChevronUiIcon({
+  size = 20,
+  className = '',
+  direction = 'down',
+}: StrokeIconProps & { direction?: 'down' | 'up' | 'left' | 'right' }) {
+  const path =
+    direction === 'up'
+      ? 'M6 15l6-6 6 6'
+      : direction === 'left'
+        ? 'M15 6l-6 6 6 6'
+        : direction === 'right'
+          ? 'M9 6l6 6-6 6'
+          : 'M6 9l6 6 6-6'
   return (
     <svg {...strokeSvgProps(size, className)}>
-      <path d="M6 9l6 6 6-6" />
+      <path d={path} />
     </svg>
   )
 }

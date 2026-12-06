@@ -56,6 +56,8 @@ import { CityLedgerPanel } from './CityLedgerPanel'
 import { EndTurnSeal } from './EndTurnSeal'
 import { TurnChronicle, classifyChronicleKind } from './TurnChronicle'
 import type { ChronicleNotice } from './TurnChronicle'
+import { ToastStack } from './ToastStack'
+import type { SystemToast, SystemToastTone } from './ToastStack'
 import {
   AnimatedNumber,
   AzulejoCorner,
@@ -185,13 +187,23 @@ function formatYieldsSummary(y: { food: number; production: number; gold: number
   return parts.join(', ')
 }
 
+interface FloatingHintDetail {
+  label: string
+  value: string
+}
+
 interface FloatingHintState {
   title?: string
   body: string
+  details?: FloatingHintDetail[]
+  shortcut?: string
   left: number
   top: number
+  arrowLeft: number
   placement: 'above' | 'below'
 }
+
+const ACTIVE_TOOLTIP_ID = 'tb-active-tooltip'
 
 const ERA_ROMAN = ['', 'I', 'II', 'III', 'IV', 'V', 'VI']
 const ERA_NAMES = ['', 'Pindorama', 'Colônia', 'Império', 'República', 'Modernismo', 'Contemporânea']
@@ -207,6 +219,8 @@ export function App({ scene, onExposeDebug }: AppProps) {
   const [hoveredCoord, setHoveredCoord] = useState<AxialCoord | null>(null)
   const [chronicleNotices, setChronicleNotices] = useState<ChronicleNotice[]>([])
   const noticeSeq = useRef(0)
+  const [systemToasts, setSystemToasts] = useState<SystemToast[]>([])
+  const systemToastSeq = useRef(0)
   const [subtitle, setSubtitle] = useState<string | null>(null)
 
   const [showTechModal, setShowTechModal] = useState(false)
@@ -270,6 +284,14 @@ export function App({ scene, onExposeDebug }: AppProps) {
     const kind = kindOverride ?? classifyChronicleKind(undefined, msg)
     setChronicleNotices(prev => [...prev.slice(-11), { id: `nt_${noticeSeq.current}`, turn: turnNum, kind, text: msg }])
   }
+  const pushSystemToast = (title: string, message?: string, tone: SystemToastTone = 'info') => {
+    systemToastSeq.current += 1
+    const id = `sys_${systemToastSeq.current}`
+    setSystemToasts(prev => [...prev.slice(-3), { id, tone, title, message }])
+  }
+  const dismissSystemToast = (id: string) => {
+    setSystemToasts(prev => prev.filter(item => item.id !== id))
+  }
   const resetNotices = (msg: string, turnNum = 1, kind: ChronicleKind = 'city') => {
     noticeSeq.current += 1
     setChronicleNotices([{ id: `nt_${noticeSeq.current}`, turn: turnNum, kind, text: msg }])
@@ -324,55 +346,131 @@ export function App({ scene, onExposeDebug }: AppProps) {
       return
     }
     let currentTarget: HTMLElement | null = null
+    let describedEl: HTMLElement | null = null
+    let prevDescribedBy: string | null = null
+    let hoverTimer: number | null = null
+
+    const clearHoverTimer = () => {
+      if (hoverTimer !== null) {
+        window.clearTimeout(hoverTimer)
+        hoverTimer = null
+      }
+    }
+
+    const detachAria = () => {
+      if (!describedEl) return
+      if (prevDescribedBy) {
+        describedEl.setAttribute('aria-describedby', prevDescribedBy)
+      } else {
+        describedEl.removeAttribute('aria-describedby')
+      }
+      describedEl = null
+      prevDescribedBy = null
+    }
+
+    const attachAria = (el: HTMLElement) => {
+      if (describedEl === el) return
+      detachAria()
+      describedEl = el
+      prevDescribedBy = el.getAttribute('aria-describedby')
+      const tokens = prevDescribedBy ? prevDescribedBy.split(/\s+/).filter(Boolean) : []
+      if (!tokens.includes(ACTIVE_TOOLTIP_ID)) {
+        tokens.push(ACTIVE_TOOLTIP_ID)
+        el.setAttribute('aria-describedby', tokens.join(' '))
+      }
+    }
 
     const showFor = (el: HTMLElement) => {
       const raw = el.getAttribute('data-hint')
       if (!raw) return
       currentTarget = el
+      attachAria(el)
       const rect = el.getBoundingClientRect()
       const sepIdx = raw.indexOf('|')
       const title = sepIdx >= 0 ? raw.slice(0, sepIdx).trim() : undefined
       const body = sepIdx >= 0 ? raw.slice(sepIdx + 1).trim() : raw.trim()
-      const approxW = 300
+      const rawDetails = el.getAttribute('data-hint-details')
+      const details: FloatingHintDetail[] | undefined = rawDetails
+        ? rawDetails
+            .split(';')
+            .map(part => {
+              const idx = part.indexOf(':')
+              if (idx < 0) return null
+              return { label: part.slice(0, idx).trim(), value: part.slice(idx + 1).trim() }
+            })
+            .filter((item): item is FloatingHintDetail => Boolean(item && item.label))
+        : undefined
+      const shortcut = el.getAttribute('data-hint-key') || undefined
+      const approxW = 320
       const centerX = rect.left + rect.width / 2
       const left = Math.max(10, Math.min(window.innerWidth - approxW - 10, centerX - approxW / 2))
+      const arrowLeft = Math.max(18, Math.min(approxW - 18, Math.round(centerX - left)))
       const placeBelow = rect.top < 140
       const top = placeBelow ? Math.min(window.innerHeight - 80, rect.bottom + 8) : Math.max(12, rect.top - 8)
-      setActiveHint({ title, body, left, top, placement: placeBelow ? 'below' : 'above' })
+      setActiveHint({
+        title,
+        body,
+        details: details && details.length > 0 ? details : undefined,
+        shortcut,
+        left,
+        top,
+        arrowLeft,
+        placement: placeBelow ? 'below' : 'above',
+      })
+    }
+
+    const clearAll = () => {
+      clearHoverTimer()
+      detachAria()
+      currentTarget = null
+      setActiveHint(null)
     }
 
     const onPointerOver = (e: Event) => {
       const target = (e.target as Element | null)?.closest?.('[data-hint]') as HTMLElement | null
-      if (target) showFor(target)
+      if (!target) return
+      if (target === currentTarget && hoverTimer === null) return
+      clearHoverTimer()
+      currentTarget = target
+      hoverTimer = window.setTimeout(() => {
+        hoverTimer = null
+        if (currentTarget === target && document.contains(target)) {
+          showFor(target)
+        }
+      }, 350)
     }
     const onPointerOut = (e: MouseEvent) => {
       if (!currentTarget) return
       const related = (e.relatedTarget as Element | null)?.closest?.('[data-hint]') as HTMLElement | null
       if (related !== currentTarget) {
-        currentTarget = null
-        setActiveHint(null)
+        clearAll()
       }
     }
     const onFocusIn = (e: FocusEvent) => {
       const target = (e.target as Element | null)?.closest?.('[data-hint]') as HTMLElement | null
-      if (target) showFor(target)
+      if (target) {
+        clearHoverTimer()
+        showFor(target)
+      }
     }
-    const onClear = () => {
-      currentTarget = null
-      setActiveHint(null)
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') clearAll()
     }
 
     document.addEventListener('pointerover', onPointerOver, true)
     document.addEventListener('pointerout', onPointerOut, true)
     document.addEventListener('focusin', onFocusIn, true)
-    document.addEventListener('focusout', onClear, true)
-    document.addEventListener('pointerdown', onClear, true)
+    document.addEventListener('focusout', clearAll, true)
+    document.addEventListener('pointerdown', clearAll, true)
+    document.addEventListener('keydown', onKeyDown, true)
     return () => {
+      clearAll()
       document.removeEventListener('pointerover', onPointerOver, true)
       document.removeEventListener('pointerout', onPointerOut, true)
       document.removeEventListener('focusin', onFocusIn, true)
-      document.removeEventListener('focusout', onClear, true)
-      document.removeEventListener('pointerdown', onClear, true)
+      document.removeEventListener('focusout', clearAll, true)
+      document.removeEventListener('pointerdown', clearAll, true)
+      document.removeEventListener('keydown', onKeyDown, true)
     }
   }, [settings.showTooltips])
 
@@ -517,7 +615,7 @@ export function App({ scene, onExposeDebug }: AppProps) {
       setSelectedCoord(null)
       setSelectedUnitId(null)
       setShowSaveModal(false)
-      pushToast(`Partida carregada (Turno ${loaded.turn}).`)
+      pushSystemToast('Partida carregada', `Turno ${loaded.turn} restaurado com sucesso.`, 'success')
       const p = loaded.players.find(pl => pl.isHuman) ?? loaded.players[0]
       const cap = Object.values(loaded.cities).find(c => c.ownerId === p?.id)
       if (cap) scene.focusOnCoord(cap.coord)
@@ -527,7 +625,7 @@ export function App({ scene, onExposeDebug }: AppProps) {
       }
       return true
     } catch (err) {
-      pushToast(`Erro ao carregar: ${String(err)}`)
+      pushSystemToast('Falha ao carregar', String(err), 'error')
       return false
     }
   }
@@ -1150,21 +1248,45 @@ export function App({ scene, onExposeDebug }: AppProps) {
     return () => window.removeEventListener('keydown', onKeyDown)
   })
 
+  const renderGlobalOverlays = () => (
+    <>
+      <ToastStack toasts={systemToasts} onDismiss={dismissSystemToast} />
+      {activeHint && (
+        <div
+          id={ACTIVE_TOOLTIP_ID}
+          class={`hint-tooltip is-${activeHint.placement}`}
+          role="tooltip"
+          style={{
+            left: `${activeHint.left}px`,
+            top: `${activeHint.top}px`,
+            transform: activeHint.placement === 'above' ? 'translateY(-100%)' : 'none',
+            ['--tb-tooltip-arrow-x' as string]: `${activeHint.arrowLeft}px`,
+          }}
+        >
+          {activeHint.title && <div class="hint-tooltip-title">{activeHint.title}</div>}
+          <div class="hint-tooltip-body">{activeHint.body}</div>
+          {activeHint.details && activeHint.details.length > 0 && (
+            <div class="hint-tooltip-details">
+              {activeHint.details.map((row, idx) => (
+                <div key={idx} class="hint-tooltip-row num-tabular">
+                  <span>{row.label}</span>
+                  <strong>{row.value}</strong>
+                </div>
+              ))}
+            </div>
+          )}
+          {activeHint.shortcut && (
+            <div class="hint-tooltip-foot">
+              <span>Atalho</span>
+              <kbd>{activeHint.shortcut}</kbd>
+            </div>
+          )}
+        </div>
+      )}
+    </>
+  )
+
   if (screen === 'title') {
-    const hintNode = activeHint ? (
-      <div
-        class="hint-tooltip"
-        role="tooltip"
-        style={{
-          left: `${activeHint.left}px`,
-          top: `${activeHint.top}px`,
-          transform: activeHint.placement === 'above' ? 'translateY(-100%)' : 'none',
-        }}
-      >
-        {activeHint.title && <div class="hint-tooltip-title">{activeHint.title}</div>}
-        <div class="hint-tooltip-body">{activeHint.body}</div>
-      </div>
-    ) : null
     return (
       <div class="title-overlay" data-screen="title" data-active="true">
         <div class="panel-paper title-card">
@@ -1439,6 +1561,7 @@ export function App({ scene, onExposeDebug }: AppProps) {
             onLeaderboardChange={setLeaderboard}
             onStartDaily={startDailyScenario}
             onEnterRoom={enterOnlineRoom}
+            onNotify={pushSystemToast}
             onClose={() => {
               setShowOnlineModal(false)
               setPendingJoinRoomId(null)
@@ -1476,14 +1599,24 @@ export function App({ scene, onExposeDebug }: AppProps) {
                     </div>
                     <div style={{ display: 'flex', gap: 6 }}>
                       <button class="btn btn-primary" onClick={() => void loadFromSlot(slot.id)}>Carregar</button>
-                      <button class="btn btn-danger" onClick={() => void deleteSaveSlot(slot.id).then(refreshSaves)}>Excluir</button>
+                      <button
+                        class="btn btn-danger"
+                        onClick={() =>
+                          void deleteSaveSlot(slot.id)
+                            .then(refreshSaves)
+                            .then(() => pushSystemToast('Salvamento removido', slot.name, 'info'))
+                            .catch(err => pushSystemToast('Falha ao excluir', String(err), 'error'))
+                        }
+                      >
+                        Excluir
+                      </button>
                     </div>
                   </div>
                 ))}
               </div>
           </DialogModal>
         )}
-        {hintNode}
+        {renderGlobalOverlays()}
       </div>
     )
   }
@@ -1623,20 +1756,7 @@ export function App({ scene, onExposeDebug }: AppProps) {
             <button class="btn" data-hint="Voltar|Retorna à tela inicial de Terra Brasilis." onClick={() => setScreen('title')}>Voltar</button>
           </div>
         </div>
-        {activeHint && (
-          <div
-            class="hint-tooltip"
-            role="tooltip"
-            style={{
-              left: `${activeHint.left}px`,
-              top: `${activeHint.top}px`,
-              transform: activeHint.placement === 'above' ? 'translateY(-100%)' : 'none',
-            }}
-          >
-            {activeHint.title && <div class="hint-tooltip-title">{activeHint.title}</div>}
-            <div class="hint-tooltip-body">{activeHint.body}</div>
-          </div>
-        )}
+        {renderGlobalOverlays()}
       </div>
     )
   }
@@ -1784,9 +1904,9 @@ export function App({ scene, onExposeDebug }: AppProps) {
                 onClick={async () => {
                   try {
                     await navigator.clipboard.writeText(activeRoom.summary.shareUrl)
-                    pushToast('Link da sala copiado!')
+                    pushSystemToast('Link da sala copiado', 'Envie o link para convidar outro jogador.', 'success')
                   } catch {
-                    pushToast(activeRoom.summary.shareUrl)
+                    pushSystemToast('Link da sala', activeRoom.summary.shareUrl, 'info')
                   }
                 }}
               >
@@ -1800,9 +1920,9 @@ export function App({ scene, onExposeDebug }: AppProps) {
                   if (code) {
                     try {
                       await navigator.clipboard.writeText(code)
-                      pushToast('Código da rodada copiado! Envie para o próximo jogador no WhatsApp.')
+                      pushSystemToast('Código da rodada copiado', 'Envie para o próximo jogador no WhatsApp.', 'success')
                     } catch {
-                      pushToast('Código gerado na aba Partida por Link.')
+                      pushSystemToast('Código gerado', 'Consulte a aba Partida por Link.', 'info')
                     }
                   }
                 }}
@@ -1831,6 +1951,7 @@ export function App({ scene, onExposeDebug }: AppProps) {
                 tabIndex={0}
                 aria-label={`${t(data, 'hud.food')}: ${totalFoodStored}, ${totalYields.food >= 0 ? 'mais' : 'menos'} ${Math.abs(totalYields.food)} por turno`}
                 data-hint={`Comida (${totalFoodStored} estocado · ${totalYields.food >= 0 ? '+' : ''}${totalYields.food} por turno)|Alimenta suas cidades para aumentar a população e trabalhar mais hexágonos no território.`}
+                data-hint-details={`Cidades (${humanCities.length}):${totalYields.food >= 0 ? '+' : ''}${totalYields.food}/t;Estocado:${totalFoodStored}`}
               >
                 <FoodArtIcon size={26} />
                 <span class="hud-res-copy">
@@ -1847,6 +1968,7 @@ export function App({ scene, onExposeDebug }: AppProps) {
                 tabIndex={0}
                 aria-label={`${t(data, 'hud.production')}: ${totalProdStored}, ${totalYields.production >= 0 ? 'mais' : 'menos'} ${Math.abs(totalYields.production)} por turno`}
                 data-hint={`Produção (${totalProdStored} em andamento · ${totalYields.production >= 0 ? '+' : ''}${totalYields.production} por turno)|Velocidade com que suas cidades treinam unidades e erguem edifícios, distritos e maravilhas.`}
+                data-hint-details={`Cidades (${humanCities.length}):${totalYields.production >= 0 ? '+' : ''}${totalYields.production}/t;Em andamento:${totalProdStored}`}
               >
                 <ProdArtIcon size={26} />
                 <span class="hud-res-copy">
@@ -1863,6 +1985,7 @@ export function App({ scene, onExposeDebug }: AppProps) {
                 tabIndex={0}
                 aria-label={`${t(data, 'hud.gold')}: ${humanPlayer.gold}, ${totalYields.gold >= 0 ? 'mais' : 'menos'} ${Math.abs(totalYields.gold)} por turno`}
                 data-hint={`Tesouro de Ouro (${humanPlayer.gold} no caixa · ${totalYields.gold >= 0 ? '+' : ''}${totalYields.gold} por turno)|Compra obras instantaneamente, moderniza tropas, financia acordos e mantém o exército.`}
+                data-hint-details={`Cidades:+${totalYields.gold}/t;Rotas comerciais:${myTradeRoutes.length};Manutenção:-${supply.upkeep}/t;Suprimento:${supply.used}/${supply.limit}`}
               >
                 <GoldArtIcon size={26} />
                 <span class="hud-res-copy">
@@ -1879,6 +2002,8 @@ export function App({ scene, onExposeDebug }: AppProps) {
                 tabIndex={0}
                 aria-label={`${t(data, 'hud.science')}: ${humanPlayer.scienceStored}, mais ${totalYields.science} por turno`}
                 data-hint={`Ciência (${humanPlayer.scienceStored} acumulada · +${totalYields.science} por turno)|Avança a pesquisa na Árvore de Tecnologias e desbloqueia novas Eras e unidades modernas.`}
+                data-hint-details={`Produção científica:+${totalYields.science}/t;Pesquisa atual:${currentTech ? `${currentTech.name} (${humanPlayer.scienceStored}/${currentTechCost})` : 'Nenhuma'}`}
+                data-hint-key="T"
               >
                 <ScienceArtIcon size={26} />
                 <span class="hud-res-copy">
@@ -1895,6 +2020,8 @@ export function App({ scene, onExposeDebug }: AppProps) {
                 tabIndex={0}
                 aria-label={`${t(data, 'hud.score')}: ${humanPlayer.score} pontos`}
                 data-hint={`Cultura e Prestígio (${humanPlayer.score} pontos · ${humanPlayer.jeitinhoCharges} cargas de Jeitinho)|Soma maravilhas, território, população, tecnologias e feitos do seu Estado.`}
+                data-hint-details={`Pontuação:${humanPlayer.score} pts;Cargas de Jeitinho:${humanPlayer.jeitinhoCharges}`}
+                data-hint-key="K"
               >
                 <CultureArtIcon size={26} />
                 <span class="hud-res-copy">
@@ -3045,10 +3172,14 @@ export function App({ scene, onExposeDebug }: AppProps) {
                 class="btn btn-primary"
                 data-action="save-slot"
                 onClick={async () => {
-                  const id = `slot_${Date.now()}`
-                  await saveGameSlot(id, `${humanTribe.name} · Turno ${state.turn}`, state, false)
-                  await refreshSaves()
-                  pushToast('Partida salva no navegador.')
+                  try {
+                    const id = `slot_${Date.now()}`
+                    await saveGameSlot(id, `${humanTribe.name} · Turno ${state.turn}`, state, false)
+                    await refreshSaves()
+                    pushSystemToast('Partida salva', `${humanTribe.name} · Turno ${state.turn} salvo no navegador.`, 'success')
+                  } catch (err) {
+                    pushSystemToast('Falha ao salvar', String(err), 'error')
+                  }
                 }}
               >
                 Salvar Novo Slot
@@ -3066,7 +3197,17 @@ export function App({ scene, onExposeDebug }: AppProps) {
                   </div>
                   <div style={{ display: 'flex', gap: 6 }}>
                     <button class="btn btn-primary" onClick={() => void loadFromSlot(slot.id)}>Carregar</button>
-                    <button class="btn btn-danger" onClick={() => void deleteSaveSlot(slot.id).then(refreshSaves)}>Excluir</button>
+                    <button
+                      class="btn btn-danger"
+                      onClick={() =>
+                        void deleteSaveSlot(slot.id)
+                          .then(refreshSaves)
+                          .then(() => pushSystemToast('Salvamento removido', slot.name, 'info'))
+                          .catch(err => pushSystemToast('Falha ao excluir', String(err), 'error'))
+                      }
+                    >
+                      Excluir
+                    </button>
                   </div>
                 </div>
               ))}
@@ -3235,9 +3376,9 @@ export function App({ scene, onExposeDebug }: AppProps) {
                         onClick={async () => {
                           try {
                             await navigator.clipboard.writeText(grid.text)
-                            pushToast('Grade do Desafio do Dia copiada!')
+                            pushSystemToast('Grade copiada', 'Resultado do Desafio do Dia pronto para colar.', 'success')
                           } catch {
-                            pushToast('Copie o resultado acima.')
+                            pushSystemToast('Copie manualmente', 'Selecione a grade exibida acima.', 'info')
                           }
                         }}
                       >
@@ -3323,20 +3464,7 @@ export function App({ scene, onExposeDebug }: AppProps) {
           </DialogModal>
         )
       })()}
-      {activeHint && (
-        <div
-          class="hint-tooltip"
-          role="tooltip"
-          style={{
-            left: `${activeHint.left}px`,
-            top: `${activeHint.top}px`,
-            transform: activeHint.placement === 'above' ? 'translateY(-100%)' : 'none',
-          }}
-        >
-          {activeHint.title && <div class="hint-tooltip-title">{activeHint.title}</div>}
-          <div class="hint-tooltip-body">{activeHint.body}</div>
-        </div>
-      )}
+      {renderGlobalOverlays()}
     </div>
   )
 }

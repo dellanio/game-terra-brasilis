@@ -29,6 +29,7 @@ export interface OnlineModalProps {
   onStartDaily: (scenario: ScenarioDef) => void
   onEnterRoom: (snapshot: RoomStateSnapshot) => void
   onClose: () => void
+  onNotify?: (title: string, message?: string, tone?: 'info' | 'success' | 'error') => void
 }
 
 export function OnlineModal({
@@ -43,6 +44,7 @@ export function OnlineModal({
   onStartDaily,
   onEnterRoom,
   onClose,
+  onNotify,
 }: OnlineModalProps) {
   const [tab, setTab] = useState<OnlineTab>(initialTab)
   const [nameInput, setNameInput] = useState(profile.displayName)
@@ -133,8 +135,10 @@ export function OnlineModal({
     try {
       await navigator.clipboard.writeText(text)
       setRoomFeedback(`${label} copiado para a área de transferência!`)
+      onNotify?.(`${label} copiado`, 'Pronto para colar e compartilhar.', 'success')
     } catch {
       setRoomFeedback(`Copie manualmente: ${text.slice(0, 60)}...`)
+      onNotify?.('Falha ao copiar', 'Copie o código manualmente na tela.', 'error')
     }
   }
 
