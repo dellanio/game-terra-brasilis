@@ -12,6 +12,7 @@ export type SfxKind =
   | 'victory'
   | 'festival'
   | 'enchanted'
+  | 'gift'
 
 const REGION_SCALES: Record<RegionId, number[]> = {
   norte: [261.63, 293.66, 329.63, 392.0, 440.0, 523.25],
@@ -139,6 +140,13 @@ export class AudioManager {
         this.playTone(ctx, 440, 0.14, 'sine', v * 0.9)
         this.playTone(ctx, 554.37, 0.16, 'sine', v * 0.85, 0.09)
         this.playTone(ctx, 659.25, 0.28, 'triangle', v * 0.8, 0.18)
+        break
+      case 'gift':
+        // Arpejo dourado brilhante de descoberta de presente no mapa
+        this.playTone(ctx, 523.25, 0.09, 'triangle', v * 0.85)
+        this.playTone(ctx, 659.25, 0.1, 'triangle', v * 0.85, 0.065)
+        this.playTone(ctx, 783.99, 0.12, 'sine', v * 0.9, 0.13)
+        this.playTone(ctx, 1046.5, 0.24, 'sine', v * 0.78, 0.2)
         break
       case 'festival':
       case 'victory':

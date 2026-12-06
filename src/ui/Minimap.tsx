@@ -390,6 +390,25 @@ export function Minimap({
             )
           })}
 
+          {/* Presentes de exploração descobertos: losango dourado brilhante */}
+          {Object.values(state.mapGifts ?? {}).map(gift => {
+            const fog = viewer.fog[coordKey(gift.coord)] ?? 0
+            if (fog === 0) return null
+            const p = axialToWorld(gift.coord, 1)
+            const s = 0.56
+            const pts = `${p.x.toFixed(2)},${(p.z - s).toFixed(2)} ${(p.x + s).toFixed(2)},${p.z.toFixed(2)} ${p.x.toFixed(2)},${(p.z + s).toFixed(2)} ${(p.x - s).toFixed(2)},${p.z.toFixed(2)}`
+            return (
+              <polygon
+                key={gift.id}
+                points={pts}
+                fill="#ffd166"
+                stroke="#140c07"
+                stroke-width={0.22}
+                pointer-events="none"
+              />
+            )
+          })}
+
           {/* Unidades: círculo com cor secundária e anel de tinta + velino */}
           {Object.values(state.units).map(u => {
             const fog = viewer.fog[coordKey(u.coord)] ?? 0

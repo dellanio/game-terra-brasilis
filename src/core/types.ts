@@ -13,6 +13,15 @@ export type GameMode = 'padrao' | 'epico' | 'campanha' | 'e_se' | 'desafio_dia' 
 export type VictoryType = 'dominacao' | 'economica' | 'pontuacao' | 'guardiao' | 'cenario'
 export type DiplomacyStatus = 'paz' | 'guerra' | 'fronteiras_abertas' | 'acordo_comercial' | 'alianca'
 export type FreePeopleType = 'aldeia' | 'quilombo' | 'missao'
+export type MapGiftKind = 'bau_bandeirante' | 'oferenda_mata' | 'marco_navegador' | 'fardo_tropeiro'
+export type MapGiftRewardKind =
+  | 'gold'
+  | 'science'
+  | 'tech_impulse'
+  | 'food'
+  | 'reveal_map'
+  | 'free_unit'
+  | 'unit_boost'
 export type ImprovementType =
   | 'roca'
   | 'fazenda'
@@ -554,6 +563,12 @@ export interface RaiderCampState {
   kind: 'pirata' | 'contrabandista'
 }
 
+export interface MapGiftState {
+  readonly id: string
+  readonly kind: MapGiftKind
+  readonly coord: AxialCoord
+}
+
 export interface ActiveDish {
   readonly recipeId: string
   turnsRemaining: number
@@ -656,6 +671,7 @@ export interface GameState {
   freePeoples: Record<string, FreePeopleState>
   enchanted: Record<string, EnchantedState>
   raiderCamps: Record<string, RaiderCampState>
+  mapGifts: Record<string, MapGiftState>
   economicCycle: EconomicCycleState
   phenomena: NaturalPhenomenon[]
   cucaActiveTurns: number
@@ -715,6 +731,7 @@ export interface GameEvent {
     | 'DISH_COOKED'
     | 'JEITINHO_USED'
     | 'ENCHANTED_TRIGGERED'
+    | 'GIFT_COLLECTED'
     | 'PHENOMENON_ANNOUNCED'
     | 'CYCLE_SHIFTED'
     | 'DIPLOMACY_CHANGED'

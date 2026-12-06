@@ -64,6 +64,7 @@ interface SmokeSource {
   color: string
   isFestival?: boolean
   isEnchanted?: boolean
+  isGift?: boolean
 }
 
 /**
@@ -341,6 +342,22 @@ export class VfxSystem {
       })
     }
 
+    // Exploration gift golden glint motes
+    for (const gift of Object.values(state.mapGifts ?? {})) {
+      const k = coordKey(gift.coord)
+      if ((fog[k] ?? 0) === 0) continue
+      const tile = state.tiles[k]
+      if (!tile) continue
+      const { x, z } = axialToWorld(gift.coord, HEX_RADIUS)
+      this.smokeSources.push({
+        x,
+        y: mapMesh.getTileSurfaceY(tile) + 0.48,
+        z,
+        color: '#ffe27a',
+        isGift: true,
+      })
+    }
+
     if (this.quality === 'baixa') return
 
     // Single GPU Points draw call for biome sunlit motes / fireflies / mist sparkles
@@ -429,6 +446,18 @@ export class VfxSystem {
             1.0,
             0.75,
             0.12,
+            0,
+            false,
+          )
+        } else if (src.isGift) {
+          const ang = Math.random() * Math.PI * 2
+          this.addParticle(
+            new THREE.Vector3(src.x + Math.cos(ang) * 0.2, src.y, src.z + Math.sin(ang) * 0.2),
+            new THREE.Vector3(Math.cos(ang) * 0.12, 0.65, Math.sin(ang) * 0.12),
+            Math.random() > 0.35 ? '#ffe27a' : '#fff7d6',
+            0.85,
+            0.68,
+            0.08,
             0,
             false,
           )

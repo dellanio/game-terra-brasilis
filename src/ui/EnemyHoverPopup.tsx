@@ -1,6 +1,6 @@
 import { useMemo } from 'preact/hooks'
 import type { AxialCoord, CombatPreview, GameData, GameState, PlayerState, UnitClass, UnitState } from '../core'
-import { coordKey, getCityAt, getCityGarrisonMilitaryUnit, UNIT_PROMOTIONS } from '../core'
+import { coordKey, getCityAt, getCityGarrisonMilitaryUnit, getMapGiftAt, MAP_GIFT_INFO, UNIT_PROMOTIONS } from '../core'
 import { getHpTone } from './a11y'
 import { StateFlag } from './StateFlag'
 
@@ -150,6 +150,17 @@ export function EnemyHoverPopup({
           tile,
           fogLevel,
         }
+      }
+    }
+
+    // 6. Presente de exploração descoberto (fog >= 1)
+    const gift = getMapGiftAt(state, hoveredCoord)
+    if (gift) {
+      return {
+        kind: 'gift' as const,
+        gift,
+        tile,
+        fogLevel,
       }
     }
 
@@ -487,6 +498,33 @@ export function EnemyHoverPopup({
           </div>
         )}
         {def?.mechanicDescription && <p class="enemy-popup-desc">{def.mechanicDescription}</p>}
+      </div>
+    )
+  }
+
+  if (target.kind === 'gift') {
+    const { gift } = target
+    const info = MAP_GIFT_INFO[gift.kind]
+    return (
+      <div
+        class="enemy-hover-popup is-tone-gift"
+        role="tooltip"
+        data-enemy-popup="gift"
+        style={{ left: `${left}px`, top: `${top}px` }}
+      >
+        <div class="enemy-popup-head">
+          <div class="enemy-popup-titles">
+            <strong class="enemy-popup-name">{info.name}</strong>
+            <span class="enemy-popup-sub">
+              {info.subtitle}{terrainLabel ? ` · ${terrainLabel}` : ''}
+            </span>
+          </div>
+          <span class="enemy-popup-badge is-gift">Presente</span>
+        </div>
+        <div class="enemy-popup-chips">
+          <span class="enemy-popup-chip is-accent">Ouro · Ciência · Impulso · Mapa · Reforço</span>
+        </div>
+        <p class="enemy-popup-desc">{info.description}</p>
       </div>
     )
   }

@@ -17,12 +17,14 @@ import {
   getAvailableTechsForPlayer,
   getCityAt,
   getCityGarrisonMilitaryUnit,
+  getMapGiftAt,
   getProductionName,
   getTechCostForPlayer,
   getUnitReachableMap,
   hexDistance,
   hexNeighbors,
   loadGameData,
+  MAP_GIFT_INFO,
   previewCityAttack,
   previewUnitCombat,
   runAllPendingAiTurns,
@@ -837,6 +839,31 @@ export function App({ scene, onExposeDebug }: AppProps) {
       if (evt.type === 'FESTIVAL_STARTED') audio.playSfx('festival')
       if (evt.type === 'ENCHANTED_TRIGGERED') audio.playSfx('enchanted')
       if (evt.type === 'GAME_ENDED') audio.playSfx('victory')
+      if (evt.type === 'GIFT_COLLECTED') {
+        const humanId = humanPlayer?.id ?? next.players[0]?.id
+        const isHumanGift = !evt.payload?.playerId || evt.payload.playerId === humanId
+        if (isHumanGift) {
+          audio.playSfx('gift')
+          if (evt.coord) {
+            const pos = scene.getCoordWorldPos(next, evt.coord)
+            const accentColor =
+              typeof evt.payload?.accentColor === 'string' ? evt.payload.accentColor : '#ffd166'
+            const floatingLabel =
+              typeof evt.payload?.floatingLabel === 'string' ? evt.payload.floatingLabel : 'Presente!'
+            scene.vfxSystem.spawnCelebrationBeam(pos, accentColor)
+            scene.vfxSystem.spawnFloatingText(pos, floatingLabel, accentColor)
+          }
+          const rewardKind = evt.payload?.rewardKind as string | undefined
+          const giftChronicleKind: ChronicleKind =
+            rewardKind === 'science' || rewardKind === 'tech_impulse'
+              ? 'tech'
+              : rewardKind === 'food'
+                ? 'city'
+                : 'terrain'
+          pushToast(evt.message, next.turn, giftChronicleKind)
+        }
+        continue
+      }
       if (evt.narratorText) {
         setNarratorBanner(evt.narratorText)
         window.setTimeout(() => setNarratorBanner(prev => (prev === evt.narratorText ? null : prev)), 5500)
@@ -1187,6 +1214,9 @@ export function App({ scene, onExposeDebug }: AppProps) {
     ? Object.values(state.enchanted).find(
         e => e.active && coordKey(e.coord) === coordKey(selectedCoord) && (humanPlayer.fog[coordKey(e.coord)] ?? 0) >= 2,
       ) ?? null
+    : null
+  const selectedMapGift = state && selectedCoord && humanPlayer && (humanPlayer.fog[coordKey(selectedCoord)] ?? 0) >= 1
+    ? getMapGiftAt(state, selectedCoord) ?? null
     : null
   const hoveredTile = state && hoveredCoord && humanPlayer && (humanPlayer.fog[coordKey(hoveredCoord)] ?? 0) > 0
     ? state.tiles[coordKey(hoveredCoord)] ?? null
@@ -2060,7 +2090,8 @@ export function App({ scene, onExposeDebug }: AppProps) {
       (selectedTile.resource ||
         selectedTile.improvement ||
         (selectedTile.district && selectedTile.district !== 'centro') ||
-        selectedTile.wonderId),
+        selectedTile.wonderId ||
+        selectedMapGift),
   )
   const isCompactTile = Boolean(
     selectedTile &&
@@ -3251,6 +3282,15 @@ export function App({ scene, onExposeDebug }: AppProps) {
                     {selectedTile.resource && <span>Recurso: {data.resources[selectedTile.resource]?.name ?? selectedTile.resource}</span>}
                     {impLabel && <span>Melhoria: {impLabel}</span>}
                   </div>
+                  {selectedMapGift && (
+                    <div class="tile-gift-banner" data-tile-gift={selectedMapGift.kind}>
+                      <div class="tile-gift-head">
+                        <strong>{MAP_GIFT_INFO[selectedMapGift.kind].name}</strong>
+                        <span class="tile-gift-tag">Presente</span>
+                      </div>
+                      <p>{MAP_GIFT_INFO[selectedMapGift.kind].description}</p>
+                    </div>
+                  )}
                 </div>
               )
             })()}

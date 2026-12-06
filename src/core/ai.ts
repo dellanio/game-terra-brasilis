@@ -503,12 +503,28 @@ function executeSingleUnitAi(
   // Movimento tático (aproximar inimigo/cidade visível ou explorar névoa desconhecida)
   const reach = getUnitReachableMap(state, unit, data)
   const range = unit.isHero ? 1 : (def?.range ?? 1)
+  const visibleGifts = Object.values(state.mapGifts ?? {}).filter(
+    g => (player.fog[coordKey(g.coord)] ?? 0) >= 1,
+  )
+  const visibleGiftKeys = new Set(visibleGifts.map(g => coordKey(g.coord)))
   let bestMove: { coord: AxialCoord; score: number } | null = null
 
   for (const [k, step] of reach.entries()) {
     const tile = state.tiles[k]
     if (!tile) continue
     let score = 0
+
+    // Coletar presente de exploração visível ao alcance ou aproximar-se dele
+    if (visibleGiftKeys.has(k)) {
+      score += 28 * weights.expansion
+    } else if (visibleGifts.length > 0) {
+      for (const g of visibleGifts) {
+        const before = hexDistance(unit.coord, g.coord)
+        if (before > 4) continue
+        const after = hexDistance(step.coord, g.coord)
+        if (after < before) score += (before - after) * 9 * weights.expansion
+      }
+    }
 
     // Exploração de névoa desconhecida (fog === 0)
     let unknownNearby = 0

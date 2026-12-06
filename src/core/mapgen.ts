@@ -8,6 +8,8 @@ import type {
   FreePeopleType,
   GameData,
   HexTile,
+  MapGiftKind,
+  MapGiftState,
   ReliefType,
   RiverBasin,
   ScenarioDef,
@@ -18,6 +20,7 @@ export interface GeneratedMapResult {
   starts: AxialCoord[]
   freePeoples: Record<string, FreePeopleState>
   enchanted: Record<string, EnchantedState>
+  mapGifts: Record<string, MapGiftState>
   rngState: number
 }
 
@@ -787,5 +790,87 @@ export function generateMap(
     }
   }
 
-  return { tiles, starts, freePeoples, enchanted, rngState: rng }
+  // Presentes de exploração espalhados pelo mapa (incentivam desbravar a névoa de guerra)
+  const mapGifts: Record<string, MapGiftState> = {}
+  let giftRng = ((seedInt ^ 0x517cc1b7) >>> 0) || 1
+  const blockedKeys = new Set<string>([
+    ...starts.map(coordKey),
+    ...Object.values(freePeoples).map(fp => coordKey(fp.coord)),
+    ...Object.values(enchanted).map(enc => coordKey(enc.coord)),
+  ])
+  const usedGiftCoords: AxialCoord[] = []
+  let giftSeq = 1
+
+  const pickGiftKind = (tile: HexTile): MapGiftKind => {
+    const nearWater =
+      tile.navigableRiver ||
+      hexNeighbors(tile).some(nb => tiles[coordKey(nb)]?.biome === 'agua')
+    if (nearWater) return 'marco_navegador'
+    if (tile.biome === 'amazonia' || tile.biome === 'mata_atlantica' || tile.biome === 'pantanal' || tile.nativeForest) {
+      return 'oferenda_mata'
+    }
+    if (tile.relief === 'colina' || tile.biome === 'cerrado') {
+      return 'bau_bandeirante'
+    }
+    return 'fardo_tropeiro'
+  }
+
+  const addGiftAt = (coord: AxialCoord): void => {
+    const k = coordKey(coord)
+    const tile = tiles[k]
+    if (!tile) return
+    const id = `gift_${giftSeq++}`
+    mapGifts[id] = {
+      id,
+      kind: pickGiftKind(tile),
+      coord: { q: coord.q, r: coord.r },
+    }
+    blockedKeys.add(k)
+    usedGiftCoords.push({ q: coord.q, r: coord.r })
+  }
+
+  // 1) Garante ao menos 1 presente próximo (distância 2..3) de cada posição inicial para estimular a exploração cedo
+  for (const start of starts) {
+    const allRing = landCoords.filter(c => {
+      const k = coordKey(c)
+      if (blockedKeys.has(k)) return false
+      const t = tiles[k]!
+      if (t.relief === 'serra' || t.biome === 'agua') return false
+      const d = hexDistance(start, c)
+      if (d < 2 || d > 3) return false
+      if (starts.some(other => hexDistance(other, c) < 2)) return false
+      if (usedGiftCoords.some(u => hexDistance(u, c) < 2)) return false
+      return true
+    })
+    const flatRing = allRing.filter(c => tiles[coordKey(c)]?.relief === 'plano')
+    const ringCandidates = flatRing.length > 0 ? flatRing : allRing
+    if (ringCandidates.length > 0) {
+      const pick = nextInt(giftRng, 0, ringCandidates.length - 1)
+      giftRng = pick.nextState
+      addGiftAt(ringCandidates[pick.value]!)
+    }
+  }
+
+  // 2) Espalha presentes pelo restante do mapa de forma equilibrada
+  const targetGiftCount = Math.max(starts.length + 3, Math.min(26, Math.round(landCoords.length / 20)))
+  const minGiftSpacing = landCoords.length < 90 ? 2 : 3
+  for (let attempt = 0; attempt < targetGiftCount * 2 && usedGiftCoords.length < targetGiftCount; attempt += 1) {
+    const allCandidates = landCoords.filter(c => {
+      const k = coordKey(c)
+      if (blockedKeys.has(k)) return false
+      const t = tiles[k]!
+      if (t.relief === 'serra' || t.biome === 'agua') return false
+      if (starts.some(s => hexDistance(s, c) < 2)) return false
+      if (usedGiftCoords.some(u => hexDistance(u, c) < minGiftSpacing)) return false
+      return true
+    })
+    const flatCandidates = allCandidates.filter(c => tiles[coordKey(c)]?.relief === 'plano')
+    const candidates = flatCandidates.length > 0 ? flatCandidates : allCandidates
+    if (candidates.length === 0) break
+    const pick = nextInt(giftRng, 0, candidates.length - 1)
+    giftRng = pick.nextState
+    addGiftAt(candidates[pick.value]!)
+  }
+
+  return { tiles, starts, freePeoples, enchanted, mapGifts, rngState: rng }
 }

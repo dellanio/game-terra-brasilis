@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { axialToWorld, coordKey } from '../core/hex'
 import type { AxialCoord } from '../core/hex'
-import type { CityState, GameData, GameState, UnitState } from '../core/types'
+import type { CityState, GameData, GameState, MapGiftKind, UnitState } from '../core/types'
 import { HEX_RADIUS, MapMesh } from './MapMesh'
 import {
   getCityPresentationTransform,
@@ -58,6 +58,13 @@ export class EntityRenderer {
   private unitGroup = new THREE.Group()
   private extrasGroup = new THREE.Group()
   private enchantedMeshes: Array<{ group: THREE.Group; baseY: number; phase: number }> = []
+  private giftMeshes: Array<{
+    group: THREE.Group
+    orb: THREE.Mesh
+    halo: THREE.Mesh
+    orbBaseY: number
+    phase: number
+  }> = []
   private staticPickTargets: Array<{ coord: AxialCoord; center: THREE.Vector3; radius: number }> = []
   private pickSphereTmp = new THREE.Sphere()
   private pickHitTmp = new THREE.Vector3()
@@ -211,6 +218,14 @@ export class EntityRenderer {
     for (const enc of this.enchantedMeshes) {
       enc.group.position.y = enc.baseY + Math.sin(elapsed * 2.2 + enc.phase) * 0.06
       enc.group.rotation.y += step * 0.55
+    }
+
+    // Floating beacon & subtle golden halo pulse for exploration gifts
+    for (const gift of this.giftMeshes) {
+      gift.orb.position.y = gift.orbBaseY + Math.sin(elapsed * 2.8 + gift.phase) * 0.065
+      gift.orb.rotation.y += step * 1.65
+      const haloScale = 1 + Math.sin(elapsed * 3.1 + gift.phase) * 0.08
+      gift.halo.scale.set(haloScale, haloScale, 1)
     }
   }
 
@@ -373,6 +388,7 @@ export class EntityRenderer {
       this.extrasGroup.remove(this.extrasGroup.children[0]!)
     }
     this.enchantedMeshes = []
+    this.giftMeshes = []
 
     // Povos livres, Encantados e Acampamentos de Saqueadores
     for (const fp of Object.values(state.freePeoples)) {
@@ -485,6 +501,38 @@ export class EntityRenderer {
       })
       this.extrasGroup.add(camp)
     }
+
+    // Presentes de exploração (visíveis assim que o hexágono é explorado: fog >= 1)
+    for (const gift of Object.values(state.mapGifts ?? {})) {
+      const k = coordKey(gift.coord)
+      if ((fog[k] ?? 0) === 0) continue
+      const tile = state.tiles[k]
+      if (!tile) continue
+      const { x, z } = axialToWorld(gift.coord, HEX_RADIUS)
+      const baseY = mapMesh.getTileSurfaceY(tile) + (tile.relief === 'colina' ? 0.34 : 0)
+      const { group: giftGroup, orb, halo, orbBaseY } = this.createGiftMesh(gift.kind)
+      giftGroup.position.set(x, baseY, z)
+      giftGroup.scale.setScalar(1.16)
+      giftGroup.traverse(o => {
+        if (o instanceof THREE.Mesh) {
+          if (o !== halo && o !== orb) o.castShadow = true
+          o.raycast = () => {}
+        }
+      })
+      this.staticPickTargets.push({
+        coord: { q: gift.coord.q, r: gift.coord.r },
+        center: new THREE.Vector3(x, baseY + 0.38, z),
+        radius: 0.5,
+      })
+      this.extrasGroup.add(giftGroup)
+      this.giftMeshes.push({
+        group: giftGroup,
+        orb,
+        halo,
+        orbBaseY,
+        phase: x * 0.65 + z * 0.45,
+      })
+    }
   }
 
   private createCityMesh(city: CityState, primary: string, secondary: string): THREE.Group {
@@ -583,6 +631,121 @@ export class EntityRenderer {
     }
 
     return g
+  }
+
+  private createGiftMesh(kind: MapGiftKind): {
+    group: THREE.Group
+    orb: THREE.Mesh
+    halo: THREE.Mesh
+    orbBaseY: number
+  } {
+    const g = new THREE.Group()
+    const goldMat = new THREE.MeshStandardMaterial({
+      color: '#f2c957',
+      emissive: '#6e4d08',
+      metalness: 0.45,
+      roughness: 0.3,
+      flatShading: true,
+    })
+    const ribbonMat = new THREE.MeshStandardMaterial({
+      color: '#d9483b',
+      emissive: '#4d100a',
+      roughness: 0.55,
+      flatShading: true,
+    })
+
+    // Anel luminoso no chão para leitura imediata em qualquer bioma
+    const halo = new THREE.Mesh(
+      new THREE.RingGeometry(0.32, 0.43, 16),
+      new THREE.MeshBasicMaterial({
+        color: '#ffd166',
+        transparent: true,
+        opacity: 0.84,
+        side: THREE.DoubleSide,
+      }),
+    )
+    halo.rotation.x = -Math.PI / 2
+    halo.position.y = 0.035
+    g.add(halo)
+
+    if (kind === 'oferenda_mata') {
+      const base = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.24, 0.28, 0.08, 7),
+        new THREE.MeshStandardMaterial({ color: '#6b7559', roughness: 0.85, flatShading: true }),
+      )
+      base.position.y = 0.04
+      const jar = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.17, 0.14, 0.28, 8),
+        new THREE.MeshStandardMaterial({ color: '#b85630', roughness: 0.7, flatShading: true }),
+      )
+      jar.position.y = 0.21
+      const band = new THREE.Mesh(new THREE.CylinderGeometry(0.185, 0.185, 0.06, 8), goldMat)
+      band.position.y = 0.22
+      const leaf = new THREE.Mesh(
+        new THREE.ConeGeometry(0.14, 0.12, 6),
+        new THREE.MeshStandardMaterial({ color: '#39b372', emissive: '#114d2c', flatShading: true }),
+      )
+      leaf.position.y = 0.39
+      g.add(base, jar, band, leaf)
+    } else if (kind === 'marco_navegador') {
+      const chest = new THREE.Mesh(
+        new THREE.BoxGeometry(0.38, 0.22, 0.28),
+        new THREE.MeshStandardMaterial({ color: '#2b4f73', roughness: 0.62, flatShading: true }),
+      )
+      chest.position.y = 0.13
+      const trimA = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.24, 0.06), goldMat)
+      trimA.position.y = 0.14
+      const trimB = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.24, 0.3), goldMat)
+      trimB.position.y = 0.14
+      const globe = new THREE.Mesh(new THREE.IcosahedronGeometry(0.11, 0), goldMat)
+      globe.position.y = 0.34
+      g.add(chest, trimA, trimB, globe)
+    } else if (kind === 'fardo_tropeiro') {
+      const leatherMat = new THREE.MeshStandardMaterial({ color: '#8f552d', roughness: 0.78, flatShading: true })
+      const packL = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.22, 0.32), leatherMat)
+      packL.position.set(-0.11, 0.13, 0)
+      const packR = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.22, 0.32), leatherMat)
+      packR.position.set(0.11, 0.13, 0)
+      const strapX = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.24, 0.07), ribbonMat)
+      strapX.position.y = 0.135
+      const strapZ = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.24, 0.34), ribbonMat)
+      strapZ.position.y = 0.135
+      const seal = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 0.05, 8), goldMat)
+      seal.position.y = 0.27
+      g.add(packL, packR, strapX, strapZ, seal)
+    } else {
+      // bau_bandeirante (Baú de Expedição clássico com ferragens e laço dourado)
+      const woodMat = new THREE.MeshStandardMaterial({ color: '#6b3e1f', roughness: 0.75, flatShading: true })
+      const body = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.21, 0.3), woodMat)
+      body.position.y = 0.12
+      const lid = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.09, 0.32), woodMat)
+      lid.position.y = 0.265
+      const bandX = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.3, 0.065), goldMat)
+      bandX.position.y = 0.165
+      const bandZ = new THREE.Mesh(new THREE.BoxGeometry(0.065, 0.3, 0.33), goldMat)
+      bandZ.position.y = 0.165
+      const bow = new THREE.Mesh(new THREE.OctahedronGeometry(0.08, 0), ribbonMat)
+      bow.position.y = 0.34
+      g.add(body, lid, bandX, bandZ, bow)
+    }
+
+    // Estrela / gema dourada flutuante acima do presente (visível até sobre árvores)
+    const orbBaseY = 0.84
+    const orb = new THREE.Mesh(
+      new THREE.OctahedronGeometry(0.13, 0),
+      new THREE.MeshStandardMaterial({
+        color: '#fff1a6',
+        emissive: '#c98a10',
+        emissiveIntensity: 0.85,
+        roughness: 0.2,
+        metalness: 0.35,
+        flatShading: true,
+      }),
+    )
+    orb.position.y = orbBaseY
+    g.add(orb)
+
+    return { group: g, orb, halo, orbBaseY }
   }
 
   private createEnchantedMesh(defId: string, allied: boolean): THREE.Group {

@@ -77,7 +77,11 @@ export async function loadGameSlot(id: string): Promise<GameState | null> {
   })
   db.close()
   if (!record) return null
-  return JSON.parse(record.stateJson) as GameState
+  const parsed = JSON.parse(record.stateJson) as GameState
+  if (!parsed.mapGifts) {
+    parsed.mapGifts = {}
+  }
+  return parsed
 }
 
 export async function listSaveSlots(): Promise<SaveSlotMeta[]> {

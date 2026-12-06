@@ -5801,6 +5801,11 @@ select:focus-visible {
   border-color: var(--tb-azulejo-400);
 }
 
+.enemy-hover-popup.is-tone-gift {
+  border-color: var(--tb-ouro-400);
+  box-shadow: 0 14px 30px rgba(14, 8, 4, 0.72), 0 0 0 1px rgba(236, 196, 104, 0.25);
+}
+
 @keyframes enemyPopupFade {
   from {
     opacity: 0;
@@ -5881,6 +5886,53 @@ select:focus-visible {
   background: var(--tb-jacaranda-750);
   border-color: var(--tb-ouro-500);
   color: var(--tb-ouro-300);
+}
+
+.enemy-popup-badge.is-gift {
+  background: linear-gradient(180deg, #9a6c18 0%, #6f4b0c 100%);
+  border-color: var(--tb-ouro-300);
+  color: var(--tb-velino-50);
+}
+
+.tile-gift-banner {
+  margin-top: 8px;
+  padding: 8px 10px;
+  border-radius: var(--tb-radius-sm);
+  border: 1px solid var(--tb-ouro-500);
+  background: rgba(111, 75, 12, 0.28);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.tile-gift-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.tile-gift-head strong {
+  font-family: var(--tb-font-display);
+  font-size: var(--tb-type-body-size);
+  color: var(--tb-ouro-300);
+}
+
+.tile-gift-tag {
+  padding: 1px 7px;
+  border-radius: var(--tb-radius-sm);
+  background: #7c540f;
+  border: 1px solid var(--tb-ouro-400);
+  color: var(--tb-velino-50);
+  font-size: var(--tb-type-caption-size);
+  font-weight: 700;
+}
+
+.tile-gift-banner p {
+  margin: 0;
+  font-size: var(--tb-type-caption-size);
+  line-height: 1.38;
+  color: var(--tb-velino-100);
 }
 
 .enemy-popup-hp-row {

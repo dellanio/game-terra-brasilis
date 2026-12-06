@@ -46,11 +46,51 @@ import type {
   GameData,
   GameEvent,
   GameState,
+  MapGiftKind,
+  MapGiftRewardKind,
+  MapGiftState,
   NaturalPhenomenon,
   PlayerState,
   ScenarioDef,
   UnitState,
 } from './types'
+
+export const MAP_GIFT_INFO: Record<
+  MapGiftKind,
+  { readonly name: string; readonly subtitle: string; readonly description: string }
+> = {
+  bau_bandeirante: {
+    name: 'Baú de Expedição',
+    subtitle: 'Presente de Exploração',
+    description:
+      'Relíquia deixada por antigas expedições. Mova qualquer unidade até esta casa para receber ouro, ciência, impulso tecnológico, suprimentos, mapas ou reforços.',
+  },
+  oferenda_mata: {
+    name: 'Oferenda da Mata',
+    subtitle: 'Presente de Exploração',
+    description:
+      'Cesto cerâmico e sementes raras preservados na floresta. Envie uma unidade até este hexágono para recolher a dádiva e impulsionar seu Estado.',
+  },
+  marco_navegador: {
+    name: 'Marco de Desbravador',
+    subtitle: 'Presente de Exploração',
+    description:
+      'Arca náutica com cartas e instrumentos de navegação. Leve qualquer unidade até aqui para coletar tesouros, ciência ou revelar o entorno.',
+  },
+  fardo_tropeiro: {
+    name: 'Fardo de Tropeiro',
+    subtitle: 'Presente de Exploração',
+    description:
+      'Provisões e mercadorias esquecidas nas trilhas do interior. Mova uma unidade sobre a casa para resgatar suprimentos, ouro ou batedores voluntários.',
+  },
+}
+
+export function getMapGiftAt(state: GameState, coord: AxialCoord): MapGiftState | undefined {
+  const gifts = state.mapGifts
+  if (!gifts) return undefined
+  const k = coordKey(coord)
+  return Object.values(gifts).find(g => coordKey(g.coord) === k)
+}
 
 export interface CreateGameOptions {
   seed?: string
@@ -182,6 +222,7 @@ export function createGameFromScenario(
     freePeoples: map.freePeoples,
     enchanted: map.enchanted,
     raiderCamps: {},
+    mapGifts: map.mapGifts,
     economicCycle: {
       activeEra: 1,
       activeResources: CYCLE_BY_ERA[1],
@@ -633,6 +674,7 @@ export function applyCommand(prevState: GameState, cmd: Command, data: GameData)
   }
 
   const state = cloneState(prevState)
+  if (!state.mapGifts) state.mapGifts = {}
   const player = state.players[state.activePlayerIndex]!
   const events: GameEvent[] = []
 
@@ -692,6 +734,7 @@ export function applyCommand(prevState: GameState, cmd: Command, data: GameData)
       }
 
       recomputeFogForPlayer(state, player, data)
+      collectMapGiftInternal(state, player, unit, targetKey, data, events)
       checkTechImpulses(state, player, data)
       events.push({
         type: 'UNIT_MOVED',
@@ -755,6 +798,7 @@ export function applyCommand(prevState: GameState, cmd: Command, data: GameData)
             !getMilitaryUnitAt(state, defCoord)
           if (canAdvance) {
             attacker.coord = defCoord
+            collectMapGiftInternal(state, player, attacker, coordKey(defCoord), data, events)
           }
         }
         msg = `${attName} derrotou ${defName}!`
@@ -2759,6 +2803,7 @@ function maybeSpawnRaiderCamp(state: GameState): void {
   const candidates = Object.values(state.tiles).filter(tile => {
     if (tile.biome === 'agua' || tile.relief === 'serra' || tile.ownerId !== null) return false
     if (getMilitaryUnitAt(state, tile) || getCityAt(state, tile)) return false
+    if (getMapGiftAt(state, tile)) return false
     if (Object.values(state.freePeoples).some(fp => !fp.defeated && hexDistance(fp.coord, tile) <= 2)) return false
     if (Object.values(state.cities).some(c => hexDistance(c.coord, tile) <= 3)) return false
     return true
@@ -2774,6 +2819,249 @@ function maybeSpawnRaiderCamp(state: GameState): void {
     maxHp: 40,
     kind: coastal ? 'pirata' : 'contrabandista',
   }
+}
+
+export function collectMapGiftInternal(
+  state: GameState,
+  player: PlayerState,
+  unit: UnitState,
+  targetKey: HexKey,
+  data: GameData,
+  events: GameEvent[],
+  forcedReward?: MapGiftRewardKind,
+): MapGiftRewardKind | null {
+  const gifts = state.mapGifts
+  if (!gifts) return null
+  const gift = Object.values(gifts).find(g => coordKey(g.coord) === targetKey)
+  if (!gift) return null
+
+  delete gifts[gift.id]
+
+  const giftInfo = MAP_GIFT_INFO[gift.kind]
+  const unitName = getUnitName(unit, data)
+  const coord = { q: gift.coord.q, r: gift.coord.r }
+
+  // Candidatos elegíveis de recompensa para nunca desperdiçar o achado
+  const playerCities = Object.values(state.cities).filter(c => c.ownerId === player.id)
+  const impulseCandidates = data.techList.filter(
+    tech =>
+      tech.era <= Math.min(state.maxEra, player.era + 1) &&
+      !player.completedTechs.includes(tech.id) &&
+      !player.techImpulses.includes(tech.id),
+  )
+  const unknownNearby = hexInRadius(coord, 4).filter(c => {
+    const k = coordKey(c)
+    return Boolean(state.tiles[k]) && (player.fog[k] ?? 0) === 0
+  })
+  const freeAdjCoord = hexNeighbors(coord).find(nb => {
+    const t = state.tiles[coordKey(nb)]
+    if (!t || t.biome === 'agua' || t.relief === 'serra') return false
+    const cityHere = getCityAt(state, nb)
+    if (cityHere && cityHere.ownerId !== player.id) return false
+    if (getMilitaryUnitAt(state, nb)) return false
+    if (Object.values(state.units).some(u => u.ownerId !== player.id && coordKey(u.coord) === coordKey(nb))) return false
+    return true
+  })
+  const playerUnitCount = Object.values(state.units).filter(u => u.ownerId === player.id).length
+
+  const rewardPool: MapGiftRewardKind[] = ['gold', 'gold', 'science', 'science', 'unit_boost']
+  if (impulseCandidates.length > 0) rewardPool.push('tech_impulse', 'tech_impulse')
+  if (playerCities.length > 0) rewardPool.push('food', 'food')
+  if (unknownNearby.length >= 4) rewardPool.push('reveal_map', 'reveal_map')
+  if (freeAdjCoord && playerUnitCount < 14) rewardPool.push('free_unit')
+
+  let rewardKind: MapGiftRewardKind
+  if (forcedReward) {
+    rewardKind = forcedReward
+  } else {
+    const pick = nextInt(state.rngState, 0, rewardPool.length - 1)
+    state.rngState = pick.nextState
+    rewardKind = rewardPool[pick.value] ?? 'gold'
+  }
+
+  let msg = ''
+  let floatingLabel = ''
+  let accentColor = '#ffe07a'
+
+  switch (rewardKind) {
+    case 'science': {
+      const sciGain = 18 + player.era * 8
+      player.scienceStored += sciGain
+      floatingLabel = `+${sciGain} Ciência!`
+      accentColor = '#70c4ff'
+      msg = `${unitName} encontrou ${giftInfo.name}: +${sciGain} Ciência para a pesquisa!`
+
+      if (player.currentTechId) {
+        const techCost = getTechCostForPlayer(state, player, player.currentTechId, data)
+        if (player.scienceStored >= techCost) {
+          player.scienceStored -= techCost
+          const doneId = player.currentTechId
+          if (!player.completedTechs.includes(doneId)) {
+            player.completedTechs.push(doneId)
+          }
+          const techName = data.technologies[doneId]?.name ?? doneId
+          events.push({ type: 'TECH_COMPLETED', message: `${player.name} pesquisou ${techName}!`, coord })
+          state.log.push({ turn: state.turn, kind: 'tech', text: `${player.name} pesquisou ${techName}.`, playerId: player.id, coord })
+          const inCurrentEra = data.techList.filter(t => t.era === player.era && player.completedTechs.includes(t.id)).length
+          if (inCurrentEra >= 4 && player.era < state.maxEra) {
+            player.era = (player.era + 1) as EraNumber
+            player.jeitinhoCharges = Math.min(2, player.jeitinhoCharges + 1)
+          }
+          const nextAvail = getAvailableTechsForPlayer(state, player, data)
+          player.currentTechId = nextAvail[0] ?? null
+        }
+      }
+      break
+    }
+
+    case 'tech_impulse': {
+      if (impulseCandidates.length > 0) {
+        const pick = nextInt(state.rngState, 0, impulseCandidates.length - 1)
+        state.rngState = pick.nextState
+        const chosenTech = impulseCandidates[pick.value]!
+        player.techImpulses.push(chosenTech.id)
+        floatingLabel = 'Impulso -40%!'
+        accentColor = '#7ee0ff'
+        msg = `${unitName} encontrou ${giftInfo.name}: Impulso (-40% custo) em ${chosenTech.name}!`
+      } else {
+        const sciGain = 20 + player.era * 6
+        player.scienceStored += sciGain
+        floatingLabel = `+${sciGain} Ciência!`
+        accentColor = '#70c4ff'
+        msg = `${unitName} encontrou ${giftInfo.name}: +${sciGain} Ciência!`
+      }
+      break
+    }
+
+    case 'food': {
+      const targetCity = [...playerCities].sort(
+        (a, b) => hexDistance(a.coord, coord) - hexDistance(b.coord, coord),
+      )[0]
+      if (targetCity) {
+        const foodGain = 18 + player.era * 6
+        targetCity.foodStored += foodGain
+        let grew = false
+        if (targetCity.foodStored >= targetCity.foodNeeded) {
+          targetCity.foodStored -= targetCity.foodNeeded
+          targetCity.population += 1
+          targetCity.foodNeeded = 15 + 8 * targetCity.population
+          grew = true
+        }
+        floatingLabel = grew ? '+1 População!' : `+${foodGain} Comida!`
+        accentColor = '#7cf09a'
+        msg = grew
+          ? `${unitName} recolheu ${giftInfo.name}: ${targetCity.name} recebeu suprimentos e cresceu para população ${targetCity.population}!`
+          : `${unitName} recolheu ${giftInfo.name}: +${foodGain} Comida enviados para ${targetCity.name}!`
+      } else {
+        const goldGain = 25 + player.era * 10
+        player.gold += goldGain
+        floatingLabel = `+${goldGain} Ouro!`
+        accentColor = '#ffe07a'
+        msg = `${unitName} encontrou ${giftInfo.name}: +${goldGain} Ouro para o tesouro!`
+      }
+      break
+    }
+
+    case 'reveal_map': {
+      let revealed = 0
+      for (const c of hexInRadius(coord, 4)) {
+        const k = coordKey(c)
+        if (!state.tiles[k]) continue
+        if ((player.fog[k] ?? 0) === 0) {
+          player.fog[k] = 1
+          revealed += 1
+        }
+      }
+      const goldBonus = 15
+      player.gold += goldBonus
+      floatingLabel = revealed > 0 ? `Mapa +${revealed} hexes!` : `+${goldBonus} Ouro!`
+      accentColor = '#8ce8d8'
+      msg =
+        revealed > 0
+          ? `${unitName} encontrou cartas em ${giftInfo.name}: ${revealed} hexágonos revelados no mapa (+${goldBonus} Ouro)!`
+          : `${unitName} encontrou ${giftInfo.name}: +${goldBonus} Ouro!`
+      break
+    }
+
+    case 'free_unit': {
+      const scoutId =
+        player.era >= 2 && data.units.batedor_montado
+          ? 'batedor_montado'
+          : data.units.batedor
+            ? 'batedor'
+            : data.units.guerreiro_borduna
+              ? 'guerreiro_borduna'
+              : null
+      if (freeAdjCoord && scoutId) {
+        const spawned = spawnUnitInternal(state, player.id, scoutId, freeAdjCoord, data)
+        const spawnedName = getUnitName(spawned, data)
+        recomputeFogForPlayer(state, player, data)
+        floatingLabel = `+1 ${spawnedName}!`
+        accentColor = '#93f2a8'
+        msg = `${unitName} encontrou aliados em ${giftInfo.name}: um ${spawnedName} voluntário juntou-se à sua expedição!`
+      } else {
+        const goldGain = 30 + player.era * 10
+        player.gold += goldGain
+        floatingLabel = `+${goldGain} Ouro!`
+        accentColor = '#ffe07a'
+        msg = `${unitName} encontrou ${giftInfo.name}: +${goldGain} Ouro para o tesouro!`
+      }
+      break
+    }
+
+    case 'unit_boost': {
+      const isCombat = unit.isHero || (data.units[unit.defId]?.strength ?? 0) > 0
+      unit.movement = Math.round((unit.movement + 1) * 100) / 100
+      if (isCombat) {
+        const healed = Math.min(35, Math.max(0, unit.maxHp - unit.hp))
+        unit.hp = Math.min(unit.maxHp, unit.hp + 35)
+        grantUnitXp(unit, 20)
+        floatingLabel = healed > 0 ? `+${healed} HP · +20 XP!` : '+20 XP · +1 Mov!'
+        accentColor = '#a6f082'
+        msg = `${unitName} encontrou provisões em ${giftInfo.name}: +20 XP${healed > 0 ? `, +${healed} vida` : ''} e +1 movimento neste turno!`
+      } else {
+        const goldBonus = 20
+        player.gold += goldBonus
+        floatingLabel = `+1 Mov · +${goldBonus} Ouro!`
+        accentColor = '#ffe07a'
+        msg = `${unitName} recolheu provisões em ${giftInfo.name}: +1 movimento neste turno e +${goldBonus} Ouro!`
+      }
+      break
+    }
+
+    case 'gold':
+    default: {
+      const goldGain = 25 + player.era * 10
+      player.gold += goldGain
+      floatingLabel = `+${goldGain} Ouro!`
+      accentColor = '#ffe07a'
+      msg = `${unitName} encontrou ${giftInfo.name}: +${goldGain} Ouro para o tesouro!`
+      break
+    }
+  }
+
+  events.push({
+    type: 'GIFT_COLLECTED',
+    message: msg,
+    coord,
+    payload: {
+      playerId: player.id,
+      giftId: gift.id,
+      giftKind: gift.kind,
+      giftName: giftInfo.name,
+      rewardKind,
+      floatingLabel,
+      accentColor,
+    },
+  })
+  state.log.push({
+    turn: state.turn,
+    kind: 'event',
+    text: msg,
+    playerId: player.id,
+    coord,
+  })
+  return rewardKind
 }
 
 function updateEconomicHegemonyProgress(state: GameState, data: GameData): void {
