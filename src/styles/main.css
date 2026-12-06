@@ -1439,50 +1439,94 @@ html, body {
   gap: 10px;
 }
 
+.end-turn-seal-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.end-turn-next-btn {
+  min-height: var(--tb-target-min);
+  padding: 0 12px;
+  gap: 7px;
+  font-size: var(--tb-type-caption-size);
+  white-space: nowrap;
+  margin-bottom: 6px;
+}
+
+.end-turn-next-label {
+  line-height: 1.1;
+}
+
+.end-turn-next-key {
+  font-family: var(--tb-font-ui);
+  font-size: var(--tb-type-caption-size);
+  font-weight: 700;
+  color: var(--tb-text-accent);
+  padding: 1px 6px;
+  border-radius: 3px;
+  border: 1px solid var(--tb-border-subtle);
+  background: var(--tb-surface-sunken);
+  line-height: 1.1;
+}
+
 .seal-idle-pip {
   top: 2px;
   right: 2px;
   z-index: 2;
-  border: 1.5px solid var(--sepia-tinta);
-  box-shadow: 0 2px 6px rgba(14, 8, 4, 0.55);
+  background: var(--tb-lacre-700);
+  color: var(--tb-velino-50);
+  box-shadow: 0 0 0 1.5px var(--tb-jacaranda-950), 0 2px 6px rgba(14, 8, 4, 0.55);
 }
 
 .end-turn-seal {
   position: relative;
-  width: 108px;
-  height: 108px;
+  width: var(--tb-seal-size);
+  height: var(--tb-seal-size);
   border-radius: 50%;
-  border: 3px solid var(--ouro-claro);
+  border: 3px solid var(--tb-ouro-400);
   padding: 5px;
   cursor: pointer;
-  background: var(--jacaranda);
+  background: var(--tb-jacaranda-900);
   box-shadow:
-    0 12px 26px rgba(14, 8, 4, 0.72),
-    0 0 0 2px var(--sepia-tinta),
+    var(--tb-shadow-seal),
+    0 0 0 2px var(--tb-jacaranda-950),
     inset 0 0 0 2px rgba(201, 149, 50, 0.55);
   display: flex;
   align-items: center;
   justify-content: center;
-  transition: transform 160ms var(--ease-craft), box-shadow 160ms ease, border-color 160ms ease;
+  transition: transform var(--tb-dur-hover) var(--tb-ease-craft), box-shadow var(--tb-dur-hover) var(--tb-ease-craft), border-color var(--tb-dur-hover) var(--tb-ease-craft);
 }
 
 .end-turn-seal:hover:not(:disabled) {
-  transform: translateY(-3px);
-  border-color: #fff0b8;
+  transform: var(--tb-lift-hover);
+  border-color: var(--tb-ouro-200);
   box-shadow:
-    0 16px 32px rgba(14, 8, 4, 0.78),
-    0 0 0 2px var(--ouro),
-    inset 0 0 0 2px rgba(236, 196, 104, 0.85);
+    var(--tb-shadow-seal),
+    var(--tb-glow-ready);
 }
 
 .end-turn-seal:active:not(:disabled) {
   transform: translateY(1px) scale(0.97);
-  transition-duration: 120ms;
+  transition-duration: var(--tb-dur-press);
+}
+
+.end-turn-seal.is-stamping {
+  animation: tbSealStamp var(--tb-dur-stamp) var(--tb-ease-craft);
+}
+
+@keyframes tbSealStamp {
+  0% { transform: scale(1); }
+  45% { transform: scale(0.94); }
+  100% { transform: scale(1); }
 }
 
 .end-turn-seal:disabled {
-  opacity: 0.5;
+  opacity: 1;
   cursor: not-allowed;
+  border-color: var(--tb-ouro-700);
+  box-shadow: var(--tb-shadow-seal), 0 0 0 2px var(--tb-jacaranda-950);
 }
 
 .seal-outer-ring {
@@ -1501,30 +1545,62 @@ html, body {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 1px;
+  gap: 2px;
   text-align: center;
   border: 1.5px solid rgba(244, 233, 210, 0.34);
-  transition: background-color 180ms ease;
+  transition: background-color var(--tb-dur-hover) var(--tb-ease-craft);
 }
 
 /* Estado 1: Pronto para encerrar — Lacre Vermelho Pau-Brasil */
 .end-turn-seal.is-ready .seal-inner-disc {
-  background: var(--lacre);
-  box-shadow: inset 0 2px 10px rgba(255, 224, 160, 0.22), inset 0 -4px 10px rgba(40, 8, 6, 0.55);
+  background: var(--tb-lacre-700);
+  box-shadow: var(--tb-inner-wax);
 }
 
 .end-turn-seal.is-ready:hover:not(:disabled) .seal-inner-disc {
-  background: #b5322b;
+  background: var(--tb-lacre-600);
 }
 
 /* Estado 2: Unidades aguardando ordens — Esmalte Azul Azulejo */
 .end-turn-seal.is-waiting .seal-inner-disc {
-  background: var(--azulejo);
-  box-shadow: inset 0 2px 10px rgba(244, 233, 210, 0.2), inset 0 -4px 10px rgba(10, 28, 48, 0.58);
+  background: var(--tb-azulejo-700);
+  box-shadow: var(--tb-inner-enamel);
 }
 
 .end-turn-seal.is-waiting:hover:not(:disabled) .seal-inner-disc {
-  background: #2568a3;
+  background: var(--tb-azulejo-600);
+}
+
+/* No disco azul em hover, sub-rótulo sobe para velino 50 (ouro 300 sobre azulejo 600 cai abaixo de 4.5:1) */
+.end-turn-seal.is-waiting:hover:not(:disabled) .seal-sublabel {
+  color: var(--tb-velino-50);
+}
+
+/* Estado 3 e 4: Vez do adversário e Processando (IA) */
+.end-turn-seal.is-opponent .seal-inner-disc,
+.end-turn-seal.is-processing .seal-inner-disc,
+.end-turn-seal:disabled .seal-inner-disc {
+  background: var(--tb-jacaranda-800);
+  box-shadow: none;
+  border-color: var(--tb-border-subtle);
+}
+
+.end-turn-seal.is-opponent .seal-label,
+.end-turn-seal.is-processing .seal-label,
+.end-turn-seal:disabled .seal-label,
+.end-turn-seal.is-opponent .seal-sublabel,
+.end-turn-seal.is-processing .seal-sublabel,
+.end-turn-seal:disabled .seal-sublabel {
+  color: var(--tb-text-secondary);
+}
+
+.end-turn-seal.is-processing .seal-compass {
+  animation: tbSealSpin 1s linear infinite;
+}
+
+@keyframes tbSealSpin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
 }
 
 .seal-compass {
@@ -1532,19 +1608,23 @@ html, body {
 }
 
 .seal-label {
-  font-family: var(--font-display);
+  font-family: var(--tb-font-display);
   font-weight: 700;
-  font-size: 0.94rem;
-  line-height: 1.05;
-  color: var(--velino);
+  font-size: 1.0625rem;
+  line-height: 1;
+  color: var(--tb-text-on-seal);
 }
 
 .seal-sublabel {
-  font-family: var(--font-main);
+  font-family: var(--tb-font-ui);
   font-weight: 700;
-  font-size: 0.875rem;
+  font-size: var(--tb-type-caption-size);
   line-height: 1.1;
-  color: #f6dc92;
+  color: var(--tb-text-on-seal-sub);
+  max-width: 90%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* ==========================================================================
@@ -2436,23 +2516,107 @@ html, body {
 /* ==========================================================================
    MINIMAPA EMOLDURADO EM JACARANDÁ & AZULEJO
    ========================================================================== */
+.minimap-desktop-slot {
+  pointer-events: auto;
+}
+
+.minimap-wrap {
+  pointer-events: auto;
+  border-radius: var(--tb-radius-md);
+  transition: box-shadow var(--tb-dur-hover) var(--tb-ease-craft);
+}
+
+.minimap-wrap:has(.minimap-svg:focus-visible) {
+  box-shadow: var(--tb-focus-ring);
+}
+
 .minimap-box {
   position: relative;
-  padding: 7px;
+  padding: 12px 14px 10px;
+  width: calc(var(--tb-minimap-w) + 28px);
   display: flex;
   flex-direction: column;
-  align-items: center;
-  gap: 4px;
-  border-color: rgba(201, 149, 50, 0.65);
+  align-items: stretch;
+  gap: 0;
+  border-color: var(--tb-border-default);
+  clip-path: polygon(
+    14px 0,
+    calc(100% - 14px) 0,
+    100% 14px,
+    100% calc(100% - 14px),
+    calc(100% - 14px) 100%,
+    14px 100%,
+    0 calc(100% - 14px),
+    0 14px
+  );
+}
+
+.minimap-box .azulejo-corner.pos-tl { top: 9px; left: 9px; }
+.minimap-box .azulejo-corner.pos-tr { top: 9px; right: 9px; }
+.minimap-box .azulejo-corner.pos-bl { bottom: 9px; left: 9px; }
+.minimap-box .azulejo-corner.pos-br { bottom: 9px; right: 9px; }
+
+.minimap-mobile-body {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  width: 100%;
+}
+
+.minimap-frieze {
+  height: 6px;
+  background: var(--tb-tex-azulejo);
+  background-size: 6px 6px;
+  margin: -2px 6px 6px;
+  opacity: 0.9;
+  border-radius: 1px;
 }
 
 .minimap-svg {
-  width: 176px;
-  height: 132px;
-  background: #140c07;
-  border: 1.5px solid rgba(201, 149, 50, 0.52);
-  border-radius: 4px;
-  cursor: pointer;
+  display: block;
+  width: var(--tb-minimap-w);
+  height: var(--tb-minimap-h);
+  background: var(--tb-surface-sunken);
+  border: 1.5px solid var(--tb-border-default);
+  border-radius: var(--tb-radius-xs);
+  cursor: crosshair;
+  touch-action: none;
+}
+
+.minimap-wrap.is-mobile-overlay .minimap-svg {
+  width: 100%;
+  height: 220px;
+}
+
+.minimap-svg:focus-visible {
+  outline: none;
+  border-color: var(--tb-ouro-400);
+}
+
+.minimap-footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-top: 7px;
+  padding: 0 4px;
+  font-family: var(--tb-font-ui);
+  font-weight: 500;
+  font-size: var(--tb-type-caption-size);
+  line-height: 1.1;
+  color: var(--tb-text-secondary);
+}
+
+.minimap-shortcut-hint {
+  color: var(--tb-text-secondary);
+}
+
+.mobile-map-btn {
+  display: none;
+  pointer-events: auto;
+  min-height: var(--tb-target-min);
+  min-width: var(--tb-target-min);
+  margin-bottom: 6px;
 }
 
 /* ==========================================================================
@@ -3099,6 +3263,13 @@ select:focus-visible {
   color: var(--velino);
 }
 
+.state-flag-chip svg,
+.hero-portrait-flag-corner svg {
+  display: block;
+  border-radius: 2px;
+  box-shadow: var(--tb-faction-ring);
+}
+
 .state-flag-chip:hover {
   transform: translateY(-1px);
   border-color: var(--azulejo-claro);
@@ -3565,6 +3736,12 @@ select:focus-visible {
     width: min(var(--tb-context-w), calc(100vw - 20px));
     max-height: calc(100vh - 150px);
   }
+  .end-turn-next-label {
+    display: none;
+  }
+  .seal-label {
+    font-size: 0.9375rem;
+  }
 }
 
 @media (max-height: 780px) {
@@ -3682,12 +3859,26 @@ select:focus-visible {
   .hud-bottom-right {
     justify-content: flex-end;
   }
-  .minimap-box {
+  .minimap-desktop-slot {
+    display: none;
+  }
+  .mobile-map-btn {
+    display: inline-flex;
+  }
+  .end-turn-next-label {
     display: none;
   }
   .end-turn-seal {
-    width: 84px;
-    height: 84px;
+    width: var(--tb-seal-size);
+    height: var(--tb-seal-size);
+    padding: 3px;
+  }
+  .seal-compass {
+    width: 18px;
+    height: 18px;
+  }
+  .seal-label {
+    font-size: 0.875rem;
   }
   .context-panel {
     width: 100%;
@@ -3728,6 +3919,10 @@ select:focus-visible {
   .gazeta-sheet,
   .gazeta-strip,
   .hint-tooltip {
+    animation: none !important;
+  }
+  .end-turn-seal.is-stamping,
+  .end-turn-seal.is-processing .seal-compass {
     animation: none !important;
   }
   .btn:hover:not(:disabled),

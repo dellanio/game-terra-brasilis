@@ -59,3 +59,29 @@ export function getHpTone(hp: number, maxHp: number): 'hp-high' | 'hp-mid' | 'hp
   if (pct >= 30) return 'hp-mid'
   return 'hp-low'
 }
+
+export type EndTurnKeyAction = 'focus_next_unit' | 'end_turn' | 'none'
+
+export interface EndTurnKeyContext {
+  key: string
+  shiftKey: boolean
+  idleUnitsCount: number
+  canEndTurn: boolean
+  isInteractiveTarget: boolean
+}
+
+/**
+ * Regra I3 da Spec AAA:
+ * - Com unidades aguardando ordens: Enter e Espaço focam a próxima unidade ociosa; Shift+Enter encerra o turno.
+ * - Sem unidades aguardando ordens: Enter e Espaço encerram o turno normalmente.
+ * - Quando o foco está em elemento interativo (botão, link, input, minimapa) ou não é possível encerrar: nenhuma ação.
+ */
+export function resolveEndTurnKeyAction(ctx: EndTurnKeyContext): EndTurnKeyAction {
+  if (!ctx.canEndTurn || ctx.isInteractiveTarget) return 'none'
+  if (ctx.key !== 'Enter' && ctx.key !== ' ') return 'none'
+  if (ctx.idleUnitsCount > 0) {
+    if (ctx.shiftKey && ctx.key === 'Enter') return 'end_turn'
+    return 'focus_next_unit'
+  }
+  return 'end_turn'
+}

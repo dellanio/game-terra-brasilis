@@ -86,7 +86,7 @@ import {
   UpgradeCmdIcon,
 } from './ArtIcons'
 import type { ChronicleKind } from './ArtIcons'
-import { getHpTone, handleTabListKeyDown, handleToolbarKeyDown } from './a11y'
+import { getHpTone, handleTabListKeyDown, handleToolbarKeyDown, resolveEndTurnKeyAction } from './a11y'
 
 export interface AppProps {
   scene: SceneManager
@@ -223,6 +223,7 @@ export function App({ scene, onExposeDebug }: AppProps) {
   const [showOptionsModal, setShowOptionsModal] = useState(false)
   const [showEncyclopediaModal, setShowEncyclopediaModal] = useState(false)
   const [showModsModal, setShowModsModal] = useState(false)
+  const [showMobileMap, setShowMobileMap] = useState(false)
   const muted = settings.muted
 
   // Serviços Online (Marco M7: padrão local/mock; remoto se VITE_API_BASE_URL estiver definida)
@@ -1041,6 +1042,7 @@ export function App({ scene, onExposeDebug }: AppProps) {
       showReplayModal ||
       showCampaignModal ||
       showOnlineModal ||
+      showMobileMap ||
       Boolean(openingScenario)
 
     const onKeyDown = (e: KeyboardEvent) => {
@@ -1060,6 +1062,7 @@ export function App({ scene, onExposeDebug }: AppProps) {
           setShowReplayModal(false)
           setShowCampaignModal(false)
           setShowOnlineModal(false)
+          setShowMobileMap(false)
           setOpeningScenario(null)
         } else if (selectedUnitId || selectedCoord) {
           setSelectedUnitId(null)
@@ -1111,17 +1114,36 @@ export function App({ scene, onExposeDebug }: AppProps) {
           const next = myUnits[(idx + 1) % myUnits.length]!
           setSelectedUnitId(next.id)
           setSelectedCoord(next.coord)
+          setFolioTab('unit')
+          audio.playSfx('click')
           scene.focusOnCoord(next.coord)
         }
-      } else if (
-        (e.key === 'Enter' || e.key === ' ') &&
-        target?.tagName !== 'BUTTON' &&
-        target?.tagName !== 'A' &&
-        activePlayer?.isHuman &&
-        state.phase !== 'ended'
-      ) {
-        e.preventDefault()
-        dispatchCommand({ type: 'END_TURN', playerId: humanPlayer.id })
+      } else {
+        const myIdleUnits = Object.values(state.units).filter(u => u.ownerId === humanPlayer.id && u.movement > 0)
+        const isInteractive =
+          target?.tagName === 'BUTTON' ||
+          target?.tagName === 'A' ||
+          target?.getAttribute?.('role') === 'application'
+        const action = resolveEndTurnKeyAction({
+          key: e.key,
+          shiftKey: e.shiftKey,
+          idleUnitsCount: myIdleUnits.length,
+          canEndTurn: Boolean(activePlayer?.isHuman && state.phase !== 'ended'),
+          isInteractiveTarget: isInteractive,
+        })
+        if (action === 'focus_next_unit' && myIdleUnits.length > 0) {
+          e.preventDefault()
+          const idx = myIdleUnits.findIndex(u => u.id === selectedUnitId)
+          const next = myIdleUnits[(idx + 1) % myIdleUnits.length]!
+          setSelectedUnitId(next.id)
+          setSelectedCoord(next.coord)
+          setFolioTab('unit')
+          audio.playSfx('click')
+          scene.focusOnCoord(next.coord)
+        } else if (action === 'end_turn') {
+          e.preventDefault()
+          dispatchCommand({ type: 'END_TURN', playerId: humanPlayer.id })
+        }
       }
     }
     window.addEventListener('keydown', onKeyDown)
@@ -2803,23 +2825,66 @@ export function App({ scene, onExposeDebug }: AppProps) {
         )}
 
         <div class="hud-bottom-right">
-          <Minimap
-            state={state}
-            viewerPlayerId={humanPlayer.id}
-            data={data}
-            cameraBounds={cameraBounds}
-            onFocus={c => scene.focusOnCoord(c)}
-          />
+          <div class="minimap-desktop-slot">
+            <Minimap
+              state={state}
+              viewerPlayerId={humanPlayer.id}
+              data={data}
+              cameraBounds={cameraBounds}
+              onFocus={c => scene.focusOnCoord(c)}
+            />
+          </div>
+          <button
+            type="button"
+            class="btn mobile-map-btn"
+            data-action="open-mobile-map"
+            aria-label="Abrir minimapa"
+            aria-expanded={showMobileMap}
+            aria-controls="modal-mobile-map"
+            onClick={() => openDrawer(setShowMobileMap)}
+          >
+            Mapa
+          </button>
           <EndTurnSeal
             turn={state.turn}
             idleUnitsCount={idleUnits.length}
             disabled={!activePlayer?.isHuman || state.phase === 'ended'}
             isMyTurn={Boolean(activePlayer?.isHuman)}
+            activePlayerName={
+              activePlayer ? (data.tribes[activePlayer.tribeId]?.name ?? activePlayer.name) : undefined
+            }
+            isProcessing={Boolean(activePlayer && !activePlayer.isHuman && state.phase === 'playing')}
             onEndTurn={() => dispatchCommand({ type: 'END_TURN', playerId: humanPlayer.id })}
             onFocusNextUnit={focusNextIdleUnit}
           />
         </div>
       </div>
+
+      {/* Overlay do Minimapa no Celular */}
+      {showMobileMap && (
+        <DialogModal
+          id="modal-mobile-map"
+          labelledBy="modal-mobile-map-title"
+          cardStyle={{ width: 'min(420px, 94vw)' }}
+          onClose={() => setShowMobileMap(false)}
+        >
+          <div class="context-header">
+            <h2 id="modal-mobile-map-title" class="context-title">Mapa Estratégico</h2>
+            <button type="button" class="btn btn-close-x" aria-label="Fechar" onClick={() => setShowMobileMap(false)}>✕</button>
+          </div>
+          <Minimap
+            state={state}
+            viewerPlayerId={humanPlayer.id}
+            data={data}
+            cameraBounds={cameraBounds}
+            isMobileOverlay
+            onFocus={c => {
+              scene.focusOnCoord(c)
+              setShowMobileMap(false)
+            }}
+          />
+        </DialogModal>
+      )}
 
       {/* Modal de Tecnologias */}
       {showTechModal && (
