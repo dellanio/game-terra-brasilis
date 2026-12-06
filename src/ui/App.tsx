@@ -1684,7 +1684,7 @@ export function App({ scene, onExposeDebug }: AppProps) {
             </div>
           )}
 
-          <div class="hud-resources-bar" aria-label="Recursos do Estado">
+          <div class="hud-resources-bar" role="group" aria-label="Recursos do Estado">
             <div
               class="hud-state-crest"
               data-hint={(() => {
@@ -1693,41 +1693,47 @@ export function App({ scene, onExposeDebug }: AppProps) {
                 return `Líder: ${h.name} (${humanTribe.name})|Economia: ${h.economyTrait?.name ?? ''} (${h.economyTrait?.description ?? ''}) · Estratégia: ${h.strategyTrait?.name ?? ''} (${h.strategyTrait?.description ?? ''})`
               })()}
             >
-              <StateFlag uf={humanTribe.code} width={26} height={18} />
+              <StateFlag uf={humanTribe.code} width={28} height={20} />
               <span class="hud-state-name">{humanTribe.name}</span>
             </div>
 
             <div class="hud-res-group">
               <div
-                class="hud-res-cell hud-res-food"
-                data-hint={`Comida (${totalFoodStored} estocado · +${totalYields.food} por turno)|Alimenta suas cidades para aumentar a população e trabalhar mais hexágonos no território.`}
+                class={`hud-res-cell hud-res-food${totalFoodStored < 0 || totalYields.food < 0 ? ' is-alert' : ''}`}
+                tabIndex={0}
+                aria-label={`${t(data, 'hud.food')}: ${totalFoodStored}, ${totalYields.food >= 0 ? 'mais' : 'menos'} ${Math.abs(totalYields.food)} por turno`}
+                data-hint={`Comida (${totalFoodStored} estocado · ${totalYields.food >= 0 ? '+' : ''}${totalYields.food} por turno)|Alimenta suas cidades para aumentar a população e trabalhar mais hexágonos no território.`}
               >
                 <FoodArtIcon size={26} />
                 <span class="hud-res-copy">
                   <span class="hud-res-label">{t(data, 'hud.food')}</span>
                   <span class="hud-res-nums">
                     <AnimatedNumber value={totalFoodStored} className="hud-res-value" />
-                    <span class="hud-res-delta num-tabular">+{totalYields.food}/t</span>
+                    <span class={`hud-res-delta num-tabular${totalYields.food < 0 ? ' is-neg' : ''}`}>{totalYields.food >= 0 ? '+' : ''}{totalYields.food}/t</span>
                   </span>
                 </span>
               </div>
 
               <div
-                class="hud-res-cell hud-res-prod"
-                data-hint={`Produção (${totalProdStored} em andamento · +${totalYields.production} por turno)|Velocidade com que suas cidades treinam unidades e erguem edifícios, distritos e maravilhas.`}
+                class={`hud-res-cell hud-res-prod${totalProdStored < 0 || totalYields.production < 0 ? ' is-alert' : ''}`}
+                tabIndex={0}
+                aria-label={`${t(data, 'hud.production')}: ${totalProdStored}, ${totalYields.production >= 0 ? 'mais' : 'menos'} ${Math.abs(totalYields.production)} por turno`}
+                data-hint={`Produção (${totalProdStored} em andamento · ${totalYields.production >= 0 ? '+' : ''}${totalYields.production} por turno)|Velocidade com que suas cidades treinam unidades e erguem edifícios, distritos e maravilhas.`}
               >
                 <ProdArtIcon size={26} />
                 <span class="hud-res-copy">
                   <span class="hud-res-label">{t(data, 'hud.production')}</span>
                   <span class="hud-res-nums">
                     <AnimatedNumber value={totalProdStored} className="hud-res-value" />
-                    <span class="hud-res-delta num-tabular">+{totalYields.production}/t</span>
+                    <span class={`hud-res-delta num-tabular${totalYields.production < 0 ? ' is-neg' : ''}`}>{totalYields.production >= 0 ? '+' : ''}{totalYields.production}/t</span>
                   </span>
                 </span>
               </div>
 
               <div
-                class="hud-res-cell hud-res-gold"
+                class={`hud-res-cell hud-res-gold${humanPlayer.gold < 0 || totalYields.gold < 0 ? ' is-alert' : ''}`}
+                tabIndex={0}
+                aria-label={`${t(data, 'hud.gold')}: ${humanPlayer.gold}, ${totalYields.gold >= 0 ? 'mais' : 'menos'} ${Math.abs(totalYields.gold)} por turno`}
                 data-hint={`Tesouro de Ouro (${humanPlayer.gold} no caixa · ${totalYields.gold >= 0 ? '+' : ''}${totalYields.gold} por turno)|Compra obras instantaneamente, moderniza tropas, financia acordos e mantém o exército.`}
               >
                 <GoldArtIcon size={26} />
@@ -1735,13 +1741,15 @@ export function App({ scene, onExposeDebug }: AppProps) {
                   <span class="hud-res-label">{t(data, 'hud.gold')}</span>
                   <span class="hud-res-nums">
                     <AnimatedNumber value={humanPlayer.gold} className="hud-res-value" />
-                    <span class="hud-res-delta num-tabular">{totalYields.gold >= 0 ? '+' : ''}{totalYields.gold}/t</span>
+                    <span class={`hud-res-delta num-tabular${totalYields.gold < 0 ? ' is-neg' : ''}`}>{totalYields.gold >= 0 ? '+' : ''}{totalYields.gold}/t</span>
                   </span>
                 </span>
               </div>
 
               <div
                 class="hud-res-cell hud-res-science"
+                tabIndex={0}
+                aria-label={`${t(data, 'hud.science')}: ${humanPlayer.scienceStored}, mais ${totalYields.science} por turno`}
                 data-hint={`Ciência (${humanPlayer.scienceStored} acumulada · +${totalYields.science} por turno)|Avança a pesquisa na Árvore de Tecnologias e desbloqueia novas Eras e unidades modernas.`}
               >
                 <ScienceArtIcon size={26} />
@@ -1756,6 +1764,8 @@ export function App({ scene, onExposeDebug }: AppProps) {
 
               <div
                 class="hud-res-cell hud-res-culture"
+                tabIndex={0}
+                aria-label={`${t(data, 'hud.score')}: ${humanPlayer.score} pontos`}
                 data-hint={`Cultura e Prestígio (${humanPlayer.score} pontos · ${humanPlayer.jeitinhoCharges} cargas de Jeitinho)|Soma maravilhas, território, população, tecnologias e feitos do seu Estado.`}
               >
                 <CultureArtIcon size={26} />
@@ -1794,35 +1804,60 @@ export function App({ scene, onExposeDebug }: AppProps) {
         <div class="hud-center-cluster">
           <div
             class="hud-chronicle-plaque"
+            role="status"
+            aria-live="polite"
             aria-label={`Era ${humanPlayer.era}, ${eraName}, Turno ${state.turn} de ${state.maxTurns}`}
             data-hint={`Era ${eraRoman} — ${eraName}|Turno atual ${state.turn} de ${state.maxTurns}. Avance na árvore tecnológica para inaugurar a próxima Era.`}
           >
-            <CompassRoseSvg size={28} />
+            <CompassRoseSvg size={30} />
             <div class="hud-chronicle-text">
               <span class="hud-era-label">Era {eraRoman} · {eraName}</span>
               <span class="hud-turn-readout num-tabular">
-                {t(data, 'hud.turn')} {state.turn} / {state.maxTurns}
+                {t(data, 'hud.turn')} {state.turn} <small class="hud-turn-max">/ {state.maxTurns}</small>
               </span>
             </div>
           </div>
 
           <button
             type="button"
-            class="hud-research-btn"
+            class={`hud-research-btn${!currentTech ? ' is-idle' : ''}${showTechModal ? ' is-open' : ''}`}
             data-action="open-tech"
+            aria-expanded={showTechModal}
+            aria-controls="modal-tech"
+            aria-label={
+              currentTech
+                ? `Pesquisa: ${currentTech.name}, ${humanPlayer.scienceStored} de ${currentTechCost}. Atalho T`
+                : 'Escolher pesquisa. Atalho T'
+            }
             data-hint={
               currentTech
                 ? `Pesquisa: ${currentTech.name} (${humanPlayer.scienceStored}/${currentTechCost})|Clique ou pressione T para abrir a Árvore de Tecnologias (+${totalYields.science} Ciência/turno).`
-                : 'Árvore de Tecnologias (T)|Escolha qual tecnologia pesquisar com sua Ciência para liberar unidades, edifícios, distritos e novas Eras.'
+                : 'Escolher pesquisa (T)|Escolha qual tecnologia pesquisar com sua Ciência para liberar unidades, edifícios, distritos e novas Eras.'
             }
             onClick={() => openDrawer(setShowTechModal)}
           >
-            <ScienceArtIcon size={20} />
+            <ScienceArtIcon size={22} />
             <span class="hud-research-copy">
               <span class="hud-research-name num-tabular">
-                {currentTech ? `${currentTech.name} (${humanPlayer.scienceStored}/${currentTechCost})` : t(data, 'hud.tech')}
+                {currentTech ? (
+                  <>
+                    {currentTech.name}{' '}
+                    <span class="hud-research-progress-num">
+                      {humanPlayer.scienceStored}/{currentTechCost}
+                    </span>
+                  </>
+                ) : (
+                  'Escolher pesquisa'
+                )}
               </span>
-              <span class="hud-research-bar" aria-hidden="true">
+              <span
+                class="hud-research-bar"
+                role="progressbar"
+                aria-label="Progresso da pesquisa"
+                aria-valuenow={currentTech ? humanPlayer.scienceStored : 0}
+                aria-valuemin={0}
+                aria-valuemax={currentTech ? currentTechCost : 100}
+              >
                 <span class="hud-research-fill" style={{ width: `${currentTech ? currentTechPct : 0}%` }} />
               </span>
             </span>
@@ -1833,8 +1868,10 @@ export function App({ scene, onExposeDebug }: AppProps) {
         <nav class="hud-nav-cluster" aria-label="Menu de Estado e Sistema">
           <button
             type="button"
-            class="hud-icon-btn"
+            class={`hud-icon-btn${showDiplomacyModal ? ' is-open' : ''}`}
             aria-label="Diplomacia"
+            aria-expanded={showDiplomacyModal}
+            aria-controls="modal-diplomacy"
             data-hint="Diplomacia (D)|Declare guerra, proponha paz, abra fronteiras, feche acordos comerciais (+2 Ouro) ou alianças com outros Estados."
             onClick={() => openDrawer(setShowDiplomacyModal)}
           >
@@ -1842,21 +1879,27 @@ export function App({ scene, onExposeDebug }: AppProps) {
           </button>
           <button
             type="button"
-            class="hud-icon-btn"
+            class={`hud-icon-btn${showCultureModal ? ' is-open' : ''}`}
             aria-label={`Cultura e Jeitinho (${humanPlayer.jeitinhoCharges})`}
+            aria-expanded={showCultureModal}
+            aria-controls="modal-culture"
             data-hint={`Cultura & Jeitinho Brasileiro (K)|Você possui ${humanPlayer.jeitinhoCharges} cargas de Jeitinho para ações especiais e acompanha Encantados, Festas e vitórias culturais.`}
             onClick={() => openDrawer(setShowCultureModal)}
           >
             <CultureNavIcon />
             {humanPlayer.jeitinhoCharges > 0 && (
-              <span class="hud-icon-pip num-tabular">{humanPlayer.jeitinhoCharges}</span>
+              <span class="hud-icon-pip num-tabular">
+                {humanPlayer.jeitinhoCharges > 99 ? '99+' : humanPlayer.jeitinhoCharges}
+              </span>
             )}
           </button>
           <button
             type="button"
-            class="hud-icon-btn"
+            class={`hud-icon-btn${showEncyclopediaModal ? ' is-open' : ''}`}
             data-action="hud-encyclopedia"
             aria-label="Enciclopédia"
+            aria-expanded={showEncyclopediaModal}
+            aria-controls="modal-encyclopedia"
             data-hint="Enciclopédia Terra Brasilis (H)|Consulte regras detalhadas, controles do mouse, 27 Estados, biomas, unidades e Encantados."
             onClick={() => openDrawer(setShowEncyclopediaModal)}
           >
@@ -1867,8 +1910,10 @@ export function App({ scene, onExposeDebug }: AppProps) {
 
           <button
             type="button"
-            class="hud-icon-btn is-utility"
+            class={`hud-icon-btn is-utility${showSaveModal ? ' is-open' : ''}`}
             aria-label="Salvar ou Carregar"
+            aria-expanded={showSaveModal}
+            aria-controls="modal-saves"
             data-hint="Salvar / Carregar|Salve manualmente sua partida atual em um slot no navegador ou recarregue partidas anteriores."
             onClick={() => { void refreshSaves(); openDrawer(setShowSaveModal) }}
           >
@@ -1878,6 +1923,7 @@ export function App({ scene, onExposeDebug }: AppProps) {
             type="button"
             class="hud-icon-btn is-utility"
             aria-label={muted ? 'Ativar áudio' : 'Silenciar áudio'}
+            aria-pressed={muted}
             data-hint={muted ? 'Ativar Áudio|Reativa a trilha regional e os efeitos sonoros do jogo.' : 'Silenciar Áudio|Coloca trilha sonora e efeitos sonoros em mudo.'}
             onClick={toggleMute}
           >
@@ -1885,9 +1931,11 @@ export function App({ scene, onExposeDebug }: AppProps) {
           </button>
           <button
             type="button"
-            class="hud-icon-btn is-utility"
+            class={`hud-icon-btn is-utility${showOptionsModal ? ' is-open' : ''}`}
             data-action="hud-options"
             aria-label="Configurações"
+            aria-expanded={showOptionsModal}
+            aria-controls="modal-options"
             data-hint="Configurações e Acessibilidade (O)|Configure qualidade gráfica 3D (nuvens/sombras), áudio, velocidade das animações, dicas e filtros de daltonismo."
             onClick={() => openDrawer(setShowOptionsModal)}
           >

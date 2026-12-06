@@ -109,8 +109,8 @@ export function ProdArtIcon({ size = 26 }: { size?: number }) {
       <circle cx="12" cy="12" r="10.5" fill="#3B2412" stroke="#C99532" stroke-width="1.5" />
       {/* Martelo de forja e bigorna colonial */}
       <path d="M6.5 16.8l5.6-5.6" stroke="#F4E9D2" stroke-width="2" stroke-linecap="round" />
-      <path d="M9.6 7.4l4.8-2.2 3.1 3.1-2.2 4.8-1.9-1.9-1.9-1.9-1.9-1.9z" fill="#ECC468" stroke="#140C07" stroke-width="0.8" />
-      <path d="M12.5 16.5h6.2v2h-7.5l1.3-2z" fill="#C99532" stroke="#140C07" stroke-width="0.7" />
+      <path d="M9.6 7.4l4.8-2.2 3.1 3.1-2.2 4.8-1.9-1.9-1.9-1.9-1.9-1.9z" fill="#EAA15A" stroke="#140C07" stroke-width="0.8" />
+      <path d="M12.5 16.5h6.2v2h-7.5l1.3-2z" fill="#C87A35" stroke="#140C07" stroke-width="0.7" />
     </svg>
   )
 }
