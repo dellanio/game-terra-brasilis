@@ -22,6 +22,7 @@ export interface CityWorldPlatesProps {
   selectedCityId: string | null
   turnUpdates: Record<string, CityTurnProductionUpdate>
   onSelectCity: (city: CityState) => void
+  onHoverEnemyCity?: (city: CityState | null, pointer?: { x: number; y: number }) => void
 }
 
 export function CityWorldPlates({
@@ -32,6 +33,7 @@ export function CityWorldPlates({
   selectedCityId,
   turnUpdates,
   onSelectCity,
+  onHoverEnemyCity,
 }: CityWorldPlatesProps) {
   const plateRefs = useRef<Map<string, HTMLButtonElement>>(new Map())
   const fog = humanPlayer.fog
@@ -111,9 +113,22 @@ export function CityWorldPlates({
             data-city-plate={city.id}
             data-city-owner={isOwnedByHuman ? 'human' : 'other'}
             data-turn={state.turn}
-            data-hint={`${hintTitle}|${hintBody}`}
+            data-hint={isOwnedByHuman ? `${hintTitle}|${hintBody}` : undefined}
             aria-label={ariaLabel}
             onClick={() => onSelectCity(city)}
+            onPointerEnter={
+              !isOwnedByHuman && onHoverEnemyCity
+                ? e => onHoverEnemyCity(city, { x: e.clientX, y: e.clientY })
+                : undefined
+            }
+            onPointerMove={
+              !isOwnedByHuman && onHoverEnemyCity
+                ? e => onHoverEnemyCity(city, { x: e.clientX, y: e.clientY })
+                : undefined
+            }
+            onPointerLeave={
+              !isOwnedByHuman && onHoverEnemyCity ? () => onHoverEnemyCity(null) : undefined
+            }
           >
             <span class="city-plate-head">
               <span class="city-plate-flag" aria-hidden="true">

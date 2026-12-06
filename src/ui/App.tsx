@@ -56,6 +56,7 @@ import { StateFlag } from './StateFlag'
 import { CityLedgerPanel } from './CityLedgerPanel'
 import { CityWorldPlates } from './CityWorldPlates'
 import type { CityTurnProductionUpdate } from './CityWorldPlates'
+import { EnemyHoverPopup } from './EnemyHoverPopup'
 import { EndTurnSeal } from './EndTurnSeal'
 import { TurnChronicle, classifyChronicleKind } from './TurnChronicle'
 import type { ChronicleNotice } from './TurnChronicle'
@@ -233,6 +234,7 @@ export function App({ scene, onExposeDebug }: AppProps) {
   const [folioTab, setFolioTab] = useState<'city' | 'unit'>('city')
   const [showMoreCommands, setShowMoreCommands] = useState(false)
   const [hoveredCoord, setHoveredCoord] = useState<AxialCoord | null>(null)
+  const [hoverPointer, setHoverPointer] = useState<{ x: number; y: number } | null>(null)
   const [chronicleNotices, setChronicleNotices] = useState<ChronicleNotice[]>([])
   const noticeSeq = useRef(0)
   const [systemToasts, setSystemToasts] = useState<SystemToast[]>([])
@@ -1143,7 +1145,12 @@ export function App({ scene, onExposeDebug }: AppProps) {
     scene.setCallbacks({
       onHexClick: handleLeftClick,
       onHexRightClick: handleRightClick,
-      onHexHover: setHoveredCoord,
+      onHexHover: (coord, pointer) => {
+        setHoveredCoord(prev =>
+          prev && coord && prev.q === coord.q && prev.r === coord.r ? prev : coord,
+        )
+        setHoverPointer(coord && pointer ? pointer : null)
+      },
       onCameraBoundsChange: setCameraBounds,
     })
   })
@@ -2083,7 +2090,35 @@ export function App({ scene, onExposeDebug }: AppProps) {
           setFolioTab('city')
           audio.playSfx('page')
         }}
+        onHoverEnemyCity={(city, pointer) => {
+          setHoveredCoord(city ? city.coord : null)
+          setHoverPointer(city && pointer ? pointer : null)
+        }}
       />
+      {!(
+        showTechModal ||
+        showDiplomacyModal ||
+        showSaveModal ||
+        showCultureModal ||
+        showReplayModal ||
+        showCampaignModal ||
+        showOptionsModal ||
+        showEncyclopediaModal ||
+        showModsModal ||
+        showOnlineModal
+      ) && (
+        <EnemyHoverPopup
+          state={state}
+          humanPlayer={humanPlayer}
+          data={data}
+          hoveredCoord={hoveredCoord}
+          pointer={hoverPointer}
+          selectedUnit={selectedUnit}
+          combatPreview={combatPreview}
+          attackableKeys={highlights.attackable}
+          computeDefenseBonusPct={computeUnitDefenseBonusPct}
+        />
+      )}
       {/* Barra Superior — Hierarquia de Estúdio (Recursos · Era/Turno · Menu Silencioso) */}
       <div class="hud-top">
         {/* Esquerda: Brasão + 5 Recursos com números grandes tabulares e sub-faixa de economia */}

@@ -13,8 +13,8 @@ export type MapMeshQuality = 'baixa' | 'media' | 'alta'
 
 const SHALLOW_WATER_COLOR = new THREE.Color('#46b8c4')
 const DEEP_WATER_COLOR = new THREE.Color('#135869')
-const EXPLORED_FOG_TINT = new THREE.Color('#3d281b')
-const EXPLORED_ATLAS_TINT = new THREE.Color('#968879')
+const EXPLORED_FOG_TINT = new THREE.Color('#6b5340')
+const EXPLORED_ATLAS_TINT = new THREE.Color('#b5a694')
 
 const PACK_A_BASE = './assets/packs/kaykit-medieval-hexagon'
 const LAND_ATLAS_BIOMES = ['amazonia', 'mata_atlantica', 'cerrado', 'caatinga', 'pantanal', 'pampa'] as const
@@ -771,7 +771,7 @@ export class MapMesh {
         const mat =
           this.quality === 'baixa'
             ? new THREE.MeshLambertMaterial({ map: atlasTex, flatShading: true })
-            : new THREE.MeshStandardMaterial({ map: atlasTex, roughness: 0.85, metalness: 0.0, flatShading: true })
+            : new THREE.MeshStandardMaterial({ map: atlasTex, roughness: 0.78, metalness: 0.0, flatShading: true })
         biomeMaterials.set(atlasId, mat)
         this.gltfOwnedMaterials.push(mat)
         return mat

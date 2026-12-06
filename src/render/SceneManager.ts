@@ -25,7 +25,7 @@ export interface CameraViewBounds {
 export interface SceneCallbacks {
   onHexClick: (coord: AxialCoord, pointerType?: string) => void
   onHexRightClick?: (coord: AxialCoord) => void
-  onHexHover?: (coord: AxialCoord | null) => void
+  onHexHover?: (coord: AxialCoord | null, pointer?: { x: number; y: number }) => void
   onCameraRegionChange?: (normY: number) => void
   onCameraBoundsChange?: (bounds: CameraViewBounds) => void
 }
@@ -107,6 +107,8 @@ export class SceneManager {
   private rayTmp = new THREE.Vector3()
   private sunLight: THREE.DirectionalLight
   private fillLight: THREE.DirectionalLight
+  private rimLight: THREE.DirectionalLight
+  private envRenderTarget: THREE.WebGLRenderTarget | null = null
   private skyDome: THREE.Mesh
   private activeKeys = new Set<string>()
   private animationSpeed = 1
@@ -128,11 +130,16 @@ export class SceneManager {
     this.renderer.shadowMap.enabled = true
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap
     this.renderer.toneMapping = THREE.NeutralToneMapping
-    this.renderer.toneMappingExposure = 1.0
+    this.renderer.toneMappingExposure = 1.15
 
     // Atmosfera tropical quente harmonizada com a cartografia em pergaminho
     this.scene.background = new THREE.Color('#e6d4b1')
-    this.scene.fog = new THREE.FogExp2('#e6d4b1', 0.0068)
+    this.scene.fog = new THREE.FogExp2('#eadbc0', 0.0056)
+
+    // IBL tropical procedural (PMREM) para iluminar suavemente faces sombreadas de montanhas e unidades
+    this.envRenderTarget = this.createTropicalEnvironment()
+    this.scene.environment = this.envRenderTarget.texture
+    this.scene.environmentIntensity = 0.65
 
     this.camera = new THREE.PerspectiveCamera(48, window.innerWidth / window.innerHeight, 0.5, 260)
 
@@ -151,10 +158,10 @@ export class SceneManager {
     this.scene.add(this.skyDome)
 
     // Iluminação 3-pontos tropical: hemisfério quente + sol ~42° + contraluz sutil
-    const hemi = new THREE.HemisphereLight('#fff3dc', '#5a4630', 0.62)
+    const hemi = new THREE.HemisphereLight('#fff8eb', '#8c765a', 1.12)
     this.scene.add(hemi)
 
-    this.sunLight = new THREE.DirectionalLight('#ffe9c2', 2.1)
+    this.sunLight = new THREE.DirectionalLight('#fff2d6', 2.55)
     this.sunLight.position.copy(SUN_OFFSET)
     this.sunLight.castShadow = true
     this.sunLight.shadow.mapSize.set(2048, 2048)
@@ -166,9 +173,13 @@ export class SceneManager {
     this.scene.add(this.sunLight)
     this.scene.add(this.sunLight.target)
 
-    this.fillLight = new THREE.DirectionalLight('#8ad0f0', 0.30)
+    this.fillLight = new THREE.DirectionalLight('#b4e2fc', 0.92)
     this.fillLight.position.set(-SUN_OFFSET.x * 0.85, 18, -SUN_OFFSET.z * 0.85)
     this.scene.add(this.fillLight)
+
+    this.rimLight = new THREE.DirectionalLight('#ffe1ad', 0.42)
+    this.rimLight.position.set(SUN_OFFSET.z * 0.8, 14, -SUN_OFFSET.x * 0.8)
+    this.scene.add(this.rimLight)
 
     this.scene.add(
       this.mapMesh.group,
@@ -461,7 +472,56 @@ export class SceneManager {
     this.cloudSystem.dispose()
     this.vfxSystem.dispose()
     this.gltfLibrary.dispose()
+    if (this.envRenderTarget) {
+      this.envRenderTarget.dispose()
+      this.envRenderTarget = null
+    }
     this.renderer.dispose()
+  }
+
+  private createTropicalEnvironment(): THREE.WebGLRenderTarget {
+    const pmrem = new THREE.PMREMGenerator(this.renderer)
+    pmrem.compileEquirectangularShader()
+    const envScene = new THREE.Scene()
+    envScene.background = new THREE.Color('#d8e6ee')
+
+    const skyDome = new THREE.Mesh(
+      new THREE.SphereGeometry(20, 16, 12),
+      new THREE.MeshBasicMaterial({ color: '#cce6f5', side: THREE.BackSide }),
+    )
+    const groundBounce = new THREE.Mesh(
+      new THREE.PlaneGeometry(40, 40),
+      new THREE.MeshBasicMaterial({ color: '#bfa57f', side: THREE.DoubleSide }),
+    )
+    groundBounce.rotation.x = -Math.PI / 2
+    groundBounce.position.y = -4
+
+    const sunCard = new THREE.Mesh(
+      new THREE.PlaneGeometry(14, 14),
+      new THREE.MeshBasicMaterial({ color: '#fff3d4', side: THREE.DoubleSide }),
+    )
+    sunCard.position.set(10, 11, 9)
+    sunCard.lookAt(0, 0, 0)
+
+    const skyFillCard = new THREE.Mesh(
+      new THREE.PlaneGeometry(16, 12),
+      new THREE.MeshBasicMaterial({ color: '#c4e6fa', side: THREE.DoubleSide }),
+    )
+    skyFillCard.position.set(-10, 8, -9)
+    skyFillCard.lookAt(0, 0, 0)
+
+    envScene.add(skyDome, groundBounce, sunCard, skyFillCard)
+    const rt = pmrem.fromScene(envScene, 0.04)
+    skyDome.geometry.dispose()
+    ;(skyDome.material as THREE.Material).dispose()
+    groundBounce.geometry.dispose()
+    ;(groundBounce.material as THREE.Material).dispose()
+    sunCard.geometry.dispose()
+    ;(sunCard.material as THREE.Material).dispose()
+    skyFillCard.geometry.dispose()
+    ;(skyFillCard.material as THREE.Material).dispose()
+    pmrem.dispose()
+    return rt
   }
 
   private handleKeyboardPan(dt: number): void {
@@ -543,6 +603,11 @@ export class SceneManager {
       18,
       this.target.z - SUN_OFFSET.z * 0.85,
     )
+    this.rimLight.position.set(
+      this.target.x + SUN_OFFSET.z * 0.8,
+      14,
+      this.target.z - SUN_OFFSET.x * 0.8,
+    )
     this.updateShadowFrustum(false)
     this.emitCameraBoundsIfChanged()
   }
@@ -580,6 +645,8 @@ export class SceneManager {
     this.pointerNdc.x = ((clientX - rect.left) / rect.width) * 2 - 1
     this.pointerNdc.y = -((clientY - rect.top) / rect.height) * 2 + 1
     this.raycaster.setFromCamera(this.pointerNdc, this.camera)
+    const entityHit = this.entityRenderer.pickEntityCoord(this.raycaster)
+    if (entityHit) return entityHit
     const targets = this.mapMesh.getRaycastTargets()
     if (targets.length === 0) return null
     const hits = this.raycaster.intersectObjects(targets, false)
@@ -643,10 +710,18 @@ export class SceneManager {
         this.clampTarget()
         this.updateCameraTransform()
       } else if (!this.isDragging && !this.isRotating && this.callbacks.onHexHover) {
-        const hovered = this.pickHexAt(e.clientX, e.clientY)
-        this.callbacks.onHexHover(hovered)
+        if (e.target === this.canvas) {
+          const hovered = this.pickHexAt(e.clientX, e.clientY)
+          this.callbacks.onHexHover(hovered, { x: e.clientX, y: e.clientY })
+        } else if (!(e.target instanceof Element && e.target.closest('.city-world-plate[data-city-owner="other"]'))) {
+          this.callbacks.onHexHover(null)
+        }
       }
       this.lastPointer = { x: e.clientX, y: e.clientY }
+    })
+
+    this.canvas.addEventListener('pointerleave', () => {
+      if (this.callbacks.onHexHover) this.callbacks.onHexHover(null)
     })
 
     window.addEventListener('pointerup', e => {

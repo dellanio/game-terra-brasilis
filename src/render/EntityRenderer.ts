@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { axialToWorld, coordKey } from '../core/hex'
+import type { AxialCoord } from '../core/hex'
 import type { CityState, GameData, GameState, UnitState } from '../core/types'
 import { HEX_RADIUS, MapMesh } from './MapMesh'
 
@@ -25,6 +26,7 @@ interface VisualEntity {
   hpBarBg: THREE.Mesh
   hpBarFill: THREE.Mesh
   fortShield: THREE.Mesh
+  coord: AxialCoord
   baseY: number
   anim: AnimState
   animTimer: number
@@ -49,6 +51,9 @@ export class EntityRenderer {
   private unitGroup = new THREE.Group()
   private extrasGroup = new THREE.Group()
   private enchantedMeshes: Array<{ group: THREE.Group; baseY: number; phase: number }> = []
+  private staticPickTargets: Array<{ coord: AxialCoord; center: THREE.Vector3; radius: number }> = []
+  private pickSphereTmp = new THREE.Sphere()
+  private pickHitTmp = new THREE.Vector3()
   private animSpeed = 1
 
   constructor() {
@@ -68,8 +73,42 @@ export class EntityRenderer {
     return v ? v.group.position.clone() : null
   }
 
+  pickEntityCoord(raycaster: THREE.Raycaster): AxialCoord | null {
+    let bestCoord: AxialCoord | null = null
+    let bestDistSq = Infinity
+    const origin = raycaster.ray.origin
+
+    // Prioridade para unidades (corpo 3D erguido acima do hexágono)
+    for (const v of this.unitVisuals.values()) {
+      this.pickSphereTmp.center.set(v.group.position.x, v.group.position.y + 0.44, v.group.position.z)
+      this.pickSphereTmp.radius = 0.48
+      if (raycaster.ray.intersectSphere(this.pickSphereTmp, this.pickHitTmp)) {
+        const d2 = origin.distanceToSquared(this.pickHitTmp)
+        if (d2 < bestDistSq) {
+          bestDistSq = d2
+          bestCoord = v.coord
+        }
+      }
+    }
+
+    for (const t of this.staticPickTargets) {
+      this.pickSphereTmp.center.copy(t.center)
+      this.pickSphereTmp.radius = t.radius
+      if (raycaster.ray.intersectSphere(this.pickSphereTmp, this.pickHitTmp)) {
+        const d2 = origin.distanceToSquared(this.pickHitTmp)
+        if (d2 < bestDistSq) {
+          bestDistSq = d2
+          bestCoord = t.coord
+        }
+      }
+    }
+
+    return bestCoord
+  }
+
   sync(state: GameState, viewerPlayerId: string, data: GameData, mapMesh: MapMesh): void {
     const viewer = state.players.find(p => p.id === viewerPlayerId) ?? state.players[0]
+    this.staticPickTargets = []
     this.syncCities(state, viewer?.fog ?? {}, data, mapMesh)
     this.syncUnits(state, viewer?.fog ?? {}, viewerPlayerId, data, mapMesh)
     this.syncExtras(state, viewer?.fog ?? {}, data, mapMesh)
@@ -166,7 +205,13 @@ export class EntityRenderer {
       const secondary = tribe?.secondaryColor ?? '#e3b341'
       const mesh = this.createCityMesh(city, primary, secondary)
       const { x, z } = axialToWorld(city.coord, HEX_RADIUS)
-      mesh.position.set(x, mapMesh.getTileSurfaceY(tile), z)
+      const baseY = mapMesh.getTileSurfaceY(tile)
+      mesh.position.set(x, baseY, z)
+      this.staticPickTargets.push({
+        coord: { q: city.coord.q, r: city.coord.r },
+        center: new THREE.Vector3(x, baseY + 0.42, z),
+        radius: 0.56,
+      })
       mesh.traverse(obj => {
         if (obj instanceof THREE.Mesh) {
           obj.castShadow = true
@@ -214,6 +259,7 @@ export class EntityRenderer {
         }
         existing.baseY = baseY
         existing.targetPos.copy(nextTarget)
+        existing.coord = { q: unit.coord.q, r: unit.coord.r }
         this.applyUnitIndicators(existing, hpRatio, unit.fortified, isReady)
       } else {
         const owner = state.players.find(p => p.id === unit.ownerId)
@@ -223,6 +269,7 @@ export class EntityRenderer {
         this.unitGroup.add(built.group)
         const ent: VisualEntity = {
           ...built,
+          coord: { q: unit.coord.q, r: unit.coord.r },
           baseY,
           anim: 'idle',
           animTimer: 0,
@@ -324,6 +371,11 @@ export class EntityRenderer {
           o.raycast = () => {}
         }
       })
+      this.staticPickTargets.push({
+        coord: { q: fp.coord.q, r: fp.coord.r },
+        center: new THREE.Vector3(x, mapMesh.getTileSurfaceY(tile) + 0.3, z),
+        radius: 0.44,
+      })
       this.extrasGroup.add(hut)
     }
 
@@ -342,6 +394,11 @@ export class EntityRenderer {
           o.castShadow = true
           o.raycast = () => {}
         }
+      })
+      this.staticPickTargets.push({
+        coord: { q: enc.coord.q, r: enc.coord.r },
+        center: new THREE.Vector3(x, baseY + 0.42, z),
+        radius: 0.48,
       })
       this.extrasGroup.add(mesh)
       this.enchantedMeshes.push({ group: mesh, baseY, phase: x * 0.7 + z * 0.5 })
@@ -377,6 +434,11 @@ export class EntityRenderer {
           o.castShadow = true
           o.raycast = () => {}
         }
+      })
+      this.staticPickTargets.push({
+        coord: { q: rc.coord.q, r: rc.coord.r },
+        center: new THREE.Vector3(x, mapMesh.getTileSurfaceY(tile) + 0.32, z),
+        radius: 0.46,
       })
       this.extrasGroup.add(camp)
     }

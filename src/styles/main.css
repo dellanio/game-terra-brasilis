@@ -561,7 +561,7 @@ html, body {
   inset: 0;
   pointer-events: none;
   z-index: 1;
-  background: radial-gradient(circle at 50% 45%, transparent 55%, rgba(20, 12, 7, 0.28) 100%);
+  background: radial-gradient(circle at 50% 45%, transparent 62%, rgba(20, 12, 7, 0.14) 100%);
 }
 
 /* Barra de rolagem em madeira e latão */
@@ -4565,7 +4565,7 @@ select:focus-visible {
   display: block;
   width: 100%;
   height: 5px;
-  border-radius: var(--tb-radius-pill);
+  border-radius: var(--tb-radius-bar);
   background: var(--tb-surface-track);
   overflow: hidden;
 }
@@ -4574,7 +4574,7 @@ select:focus-visible {
   display: block;
   height: 100%;
   background: var(--tb-cobre-400);
-  border-radius: var(--tb-radius-pill);
+  border-radius: var(--tb-radius-bar);
   transition: width 280ms var(--tb-ease-craft);
 }
 
@@ -4613,6 +4613,265 @@ select:focus-visible {
     min-width: 136px;
     max-width: 210px;
     padding: 4px 6px 5px;
+  }
+}
+
+/* ==========================================================================
+   POPUP DE INSPEÇÃO DE INIMIGOS AO PASSAR O MOUSE NO MAPA 3D
+   ========================================================================== */
+.enemy-hover-popup {
+  position: fixed;
+  z-index: 42;
+  width: 312px;
+  max-width: calc(100vw - 24px);
+  padding: 10px 12px;
+  pointer-events: none;
+  border-radius: var(--tb-radius-md);
+  border: 1.5px solid var(--tb-border-default);
+  background: var(--tb-tex-wood), var(--tb-surface-panel);
+  color: var(--tb-text-primary);
+  box-shadow: var(--tb-frame-panel);
+  font-family: var(--tb-font-ui);
+  font-size: var(--tb-type-caption-size);
+  line-height: 1.35;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  animation: enemyPopupFade 110ms var(--tb-ease-craft);
+}
+
+.enemy-hover-popup.is-tone-war {
+  border-color: var(--tb-lacre-400);
+}
+
+.enemy-hover-popup.is-tone-ally {
+  border-color: var(--tb-mata-400);
+}
+
+.enemy-hover-popup.is-tone-open {
+  border-color: var(--tb-azulejo-400);
+}
+
+@keyframes enemyPopupFade {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.enemy-popup-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.enemy-popup-flag {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  margin-top: 2px;
+  border-radius: 2px;
+  box-shadow: var(--tb-faction-ring);
+}
+
+.enemy-popup-titles {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+  gap: 1px;
+}
+
+.enemy-popup-name {
+  font-family: var(--tb-font-display);
+  font-size: var(--tb-type-section-size);
+  font-weight: 700;
+  color: var(--tb-velino-50);
+  line-height: 1.2;
+}
+
+.enemy-popup-sub {
+  font-size: var(--tb-type-caption-size);
+  color: var(--tb-text-secondary);
+}
+
+.enemy-popup-badge {
+  flex-shrink: 0;
+  padding: 2px 7px;
+  border-radius: var(--tb-radius-sm);
+  font-size: var(--tb-type-caption-size);
+  font-weight: 700;
+  border: 1px solid var(--tb-border-subtle);
+  background: var(--tb-jacaranda-800);
+  color: var(--tb-velino-50);
+}
+
+.enemy-popup-badge.is-war {
+  background: var(--tb-lacre-700);
+  border-color: var(--tb-lacre-400);
+  color: var(--tb-velino-50);
+}
+
+.enemy-popup-badge.is-ally {
+  background: var(--tb-mata-700);
+  border-color: var(--tb-mata-400);
+  color: var(--tb-velino-50);
+}
+
+.enemy-popup-badge.is-open {
+  background: var(--tb-azulejo-700);
+  border-color: var(--tb-azulejo-400);
+  color: var(--tb-velino-50);
+}
+
+.enemy-popup-badge.is-peace {
+  background: var(--tb-jacaranda-750);
+  border-color: var(--tb-ouro-500);
+  color: var(--tb-ouro-300);
+}
+
+.enemy-popup-hp-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.enemy-popup-hp-label {
+  min-width: 54px;
+  font-weight: 700;
+  color: var(--tb-text-secondary);
+}
+
+.enemy-popup-hp-bar {
+  flex: 1;
+  height: 8px;
+}
+
+.enemy-popup-hp-val {
+  font-weight: 800;
+  color: var(--tb-velino-50);
+}
+
+.enemy-popup-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.enemy-popup-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 5px 7px;
+  border-radius: var(--tb-radius-sm);
+  background: var(--tb-jacaranda-800);
+  border: 1px solid var(--tb-border-subtle);
+}
+
+.enemy-popup-stat-k {
+  font-size: var(--tb-type-caption-size);
+  color: var(--tb-text-secondary);
+}
+
+.enemy-popup-stat-v {
+  font-size: var(--tb-type-body-size);
+  font-weight: 800;
+  color: var(--tb-velino-50);
+}
+
+.enemy-popup-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.enemy-popup-chip {
+  padding: 2px 7px;
+  border-radius: var(--tb-radius-xs);
+  background: var(--tb-jacaranda-800);
+  border: 1px solid var(--tb-border-subtle);
+  color: var(--tb-text-secondary);
+  font-size: var(--tb-type-caption-size);
+}
+
+.enemy-popup-chip.is-accent {
+  color: var(--tb-ouro-300);
+  border-color: var(--tb-border-default);
+}
+
+.enemy-popup-desc {
+  margin: 0;
+  color: var(--tb-text-secondary);
+  font-size: var(--tb-type-caption-size);
+}
+
+.enemy-popup-combat {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 7px 9px;
+  border-radius: var(--tb-radius-sm);
+  background: var(--tb-lacre-950);
+  border: 1px solid var(--tb-lacre-500);
+}
+
+.enemy-popup-combat.is-muted {
+  background: var(--tb-jacaranda-800);
+  border-color: var(--tb-border-subtle);
+}
+
+.enemy-popup-combat-reason {
+  color: var(--tb-text-secondary);
+  font-size: var(--tb-type-caption-size);
+}
+
+.enemy-popup-combat-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-weight: 700;
+  color: var(--tb-velino-50);
+}
+
+.enemy-popup-combat-tag {
+  flex-shrink: 0;
+  white-space: nowrap;
+  padding: 1px 6px;
+  border-radius: var(--tb-radius-xs);
+  background: var(--tb-jacaranda-800);
+  color: var(--tb-text-secondary);
+  font-size: var(--tb-type-caption-size);
+}
+
+.enemy-popup-combat-tag.is-ready {
+  background: var(--tb-ouro-500);
+  color: var(--tb-text-on-gold);
+}
+
+.enemy-popup-combat-tag.is-lethal {
+  background: var(--tb-lacre-600);
+  color: var(--tb-velino-50);
+}
+
+.enemy-popup-combat-stats {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  color: var(--tb-text-secondary);
+}
+
+.enemy-popup-combat-stats strong {
+  color: var(--tb-lacre-300);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .enemy-hover-popup {
+    animation: none;
   }
 }
 
