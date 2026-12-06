@@ -746,14 +746,22 @@ html, body {
 }
 
 .btn-close-x {
+  width: 44px;
+  height: 44px;
   min-width: 44px;
   min-height: 44px;
-  padding: 6px 14px;
-  font-size: 0.9rem;
-  background: var(--lacre);
-  border-color: var(--lacre-claro);
-  border-bottom: 3px solid #591411;
-  color: var(--velino);
+  padding: 0;
+  font-size: 1.125rem;
+  line-height: 1;
+  background: var(--tb-action-secondary-bg);
+  border-color: var(--tb-action-secondary-border);
+  border-bottom: var(--tb-border-width-base3d) solid var(--tb-action-secondary-base);
+  color: var(--tb-action-secondary-text);
+}
+
+.btn-close-x:hover:not(:disabled) {
+  background: var(--tb-action-secondary-bg-hover);
+  border-color: var(--tb-border-strong);
 }
 
 /* ==========================================================================
@@ -2075,7 +2083,7 @@ html, body {
   display: inline-block;
   padding: 3px 10px;
   border-radius: 4px;
-  font-size: 0.85rem;
+  font-size: var(--tb-type-caption-size);
   font-weight: 700;
   border: 1px solid rgba(244, 233, 210, 0.25);
 }
@@ -2139,7 +2147,7 @@ html, body {
 .modal-backdrop {
   position: fixed;
   inset: 0;
-  background: rgba(14, 8, 4, 0.78);
+  background: var(--tb-surface-overlay);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -2152,9 +2160,17 @@ html, body {
   width: min(720px, 96vw);
   max-height: 88vh;
   overflow-y: auto;
-  padding: 20px 24px;
-  border-top: 3px solid var(--ouro);
+  padding: 0 24px 20px;
   animation: folioSlideIn 190ms var(--ease-craft);
+}
+
+.modal-frieze {
+  height: 8px;
+  margin: 0 -24px 16px;
+  background: var(--tb-tex-azulejo);
+  background-size: 8px 8px;
+  border-radius: 4px 4px 0 0;
+  flex: none;
 }
 
 .title-overlay {
@@ -2281,9 +2297,9 @@ html, body {
 }
 
 .brazil-map-3d-stage:focus-visible {
-  outline: 3px solid var(--ouro-claro);
-  outline-offset: 2px;
-  border-color: var(--ouro-claro);
+  outline: none;
+  box-shadow: var(--tb-focus-ring);
+  border-color: var(--tb-ouro-400);
 }
 
 .brazil-map-tooltip {
@@ -2528,8 +2544,16 @@ select {
 .input:focus,
 select:focus {
   outline: none;
-  border-color: var(--ouro-claro);
-  box-shadow: 0 0 0 2px rgba(201, 149, 50, 0.28);
+  border-color: var(--tb-ouro-400);
+}
+
+.form-field select:focus-visible,
+.form-field input:focus-visible,
+.input:focus-visible,
+select:focus-visible {
+  outline: none;
+  border-color: var(--tb-ouro-400);
+  box-shadow: var(--tb-focus-ring);
 }
 
 .map-selector-section {
@@ -2603,7 +2627,7 @@ select:focus {
 }
 
 .map-preset-tag {
-  font-size: 0.78rem;
+  font-size: var(--tb-type-caption-size);
   font-weight: 700;
   padding: 1px 7px;
   border-radius: 3px;
@@ -2618,7 +2642,7 @@ select:focus {
 }
 
 .map-preset-biomes {
-  font-size: 0.82rem;
+  font-size: var(--tb-type-caption-size);
   color: var(--sepia-suave);
 }
 
@@ -2765,7 +2789,7 @@ select:focus {
 
 .hero-rarity-pill {
   display: inline-block;
-  font-size: 0.75rem;
+  font-size: var(--tb-type-caption-size);
   font-weight: 800;
   color: var(--sepia-tinta);
   padding: 1px 8px;
@@ -2844,7 +2868,7 @@ select:focus {
 .trait-tag {
   display: inline-block;
   width: fit-content;
-  font-size: 0.78rem;
+  font-size: var(--tb-type-caption-size);
   font-weight: 800;
   padding: 1px 7px;
   border-radius: 3px;
@@ -2861,7 +2885,7 @@ select:focus {
 }
 
 .trait-desc {
-  font-size: 0.86rem;
+  font-size: var(--tb-type-caption-size);
   color: var(--sepia-suave);
   line-height: 1.32;
 }
@@ -2883,7 +2907,7 @@ select:focus {
 }
 
 .hero-portrait-stats span {
-  font-size: 0.84rem;
+  font-size: var(--tb-type-caption-size);
   font-weight: 700;
   padding: 3px 9px;
   border-radius: 4px;
@@ -3038,8 +3062,24 @@ select:focus {
 
 /* Acessibilidade por teclado */
 :focus-visible {
-  outline: 3px solid var(--ouro-claro);
-  outline-offset: 2px;
+  outline: none;
+  box-shadow: var(--tb-focus-ring);
+}
+
+.gazeta-sheet :focus-visible,
+.tb-paper :focus-visible {
+  outline: none;
+  box-shadow: var(--tb-focus-ring-paper);
+}
+
+.folio-tab-btn:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 2px var(--tb-jacaranda-950), inset 0 0 0 4px var(--tb-ouro-400);
+}
+
+.end-turn-seal:focus-visible {
+  outline: none;
+  box-shadow: var(--tb-shadow-seal), var(--tb-focus-ring);
 }
 
 /* Modos de Daltonismo e Alto Contraste */

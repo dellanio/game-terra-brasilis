@@ -37,7 +37,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
               <pre
                 style={{
                   textAlign: 'left',
-                  fontSize: '0.74rem',
+                  fontSize: '0.875rem',
                   background: '#efe3c8',
                   padding: 8,
                   borderRadius: 4,

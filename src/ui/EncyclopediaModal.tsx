@@ -1,5 +1,6 @@
 import { useState } from 'preact/hooks'
 import type { GameData } from '../core'
+import { DialogModal } from './DialogModal'
 import { StateFlag } from './StateFlag'
 
 export type EncyclopediaTab =
@@ -47,29 +48,23 @@ export function EncyclopediaModal({ data, initialTab = 'tribos', onClose }: Ency
   }
 
   return (
-    <div
-      class="modal-backdrop"
-      role="dialog"
-      aria-modal="true"
-      aria-label="Enciclopédia Terra Brasilis"
-      onClick={onClose}
+    <DialogModal
+      id="modal-encyclopedia"
+      labelledBy="modal-encyclopedia-title"
+      onClose={onClose}
+      cardStyle={{ width: 'min(960px, 96vw)', maxHeight: '88vh', display: 'flex', flexDirection: 'column', gap: 10 }}
     >
-      <div
-        class="panel-paper modal-card"
-        style={{ width: 'min(920px, 96vw)', maxHeight: '90vh', display: 'flex', flexDirection: 'column', gap: 10 }}
-        onClick={e => e.stopPropagation()}
-      >
         <div class="context-header">
           <div>
-            <h2 style={{ margin: 0, fontSize: '1.35rem' }}>Enciclopédia Terra Brasilis</h2>
-            <div style={{ fontSize: '0.76rem', color: 'var(--ink-muted)' }}>
+            <h2 id="modal-encyclopedia-title" style={{ margin: 0, fontSize: '1.5rem' }}>Enciclopédia Terra Brasilis</h2>
+            <div style={{ fontSize: '0.875rem', color: 'var(--ink-muted)' }}>
               Gerada automaticamente das tabelas de dados JSON: {data.tribeList.length} tribos ·{' '}
               {data.biomeList.length} biomas · {data.unitList.length} unidades · {data.techList.length} tecnologias ·{' '}
               {data.enchantedList.length} encantados · {data.recipeList.length} receitas
             </div>
           </div>
-          <button class="btn btn-close-x" onClick={onClose}>
-            Fechar (Esc)
+          <button type="button" class="btn btn-close-x" aria-label="Fechar" onClick={onClose}>
+            ✕
           </button>
         </div>
 
@@ -89,7 +84,7 @@ export function EncyclopediaModal({ data, initialTab = 'tribos', onClose }: Ency
             <button
               key={id}
               class={`btn ${tab === id ? 'btn-primary' : ''}`}
-              style={{ fontSize: '0.78rem', padding: '5px 9px' }}
+              style={{ fontSize: '0.875rem', padding: '5px 9px' }}
               onClick={() => setTab(id)}
             >
               {label}
@@ -98,7 +93,7 @@ export function EncyclopediaModal({ data, initialTab = 'tribos', onClose }: Ency
           {tab !== 'atalhos' && (
             <input
               class="input"
-              style={{ marginLeft: 'auto', minWidth: 190, fontSize: '0.8rem', padding: '5px 8px' }}
+              style={{ marginLeft: 'auto', minWidth: 190, fontSize: '0.875rem', padding: '5px 8px' }}
               placeholder="Buscar por nome, bioma, efeito..."
               aria-label="Buscar na enciclopédia"
               value={query}
@@ -136,26 +131,26 @@ export function EncyclopediaModal({ data, initialTab = 'tribos', onClose }: Ency
                           {tr.name} — Capital: {tr.capitalName}
                         </strong>
                       </div>
-                      <span style={{ fontSize: '0.75rem', color: 'var(--ink-muted)' }}>
+                      <span style={{ fontSize: '0.875rem', color: 'var(--ink-muted)' }}>
                         Bioma: {biome?.name ?? tr.primaryBiome} · Região: {tr.region.replace('_', '-')}
                       </span>
                     </div>
-                    <div style={{ fontSize: '0.8rem' }}>
+                    <div style={{ fontSize: '0.875rem' }}>
                       <b>Bônus:</b> {tr.bonus.description}
                     </div>
-                    <div style={{ fontSize: '0.77rem', color: '#cfe0fa' }}>
+                    <div style={{ fontSize: '0.875rem', color: '#cfe0fa' }}>
                       <b>Unidade única:</b> {unit?.name ?? tr.uniqueUnitId} · <b>Construção única:</b>{' '}
                       {bld?.name ?? tr.uniqueBuildingId} · <b>Festa:</b> {fest?.name ?? tr.festivalId} ·{' '}
                       <b>Líder / Herói:</b> {hero?.name ?? tr.heroId}
                     </div>
                     {hero?.economyTrait && hero?.strategyTrait && (
-                      <div style={{ fontSize: '0.74rem', color: '#9bd8ff' }}>
+                      <div style={{ fontSize: '0.875rem', color: '#9bd8ff' }}>
                         <b style={{ color: '#5efca8' }}>Economia ({hero.economyTrait.name}):</b> {hero.economyTrait.description} ·{' '}
                         <b style={{ color: '#7dd3fc' }}>Estratégia ({hero.strategyTrait.name}):</b> {hero.strategyTrait.description}
                       </div>
                     )}
                     {tr.voiceLines.length > 0 && (
-                      <div style={{ fontSize: '0.75rem', fontStyle: 'italic', color: 'var(--gold-bright)' }}>
+                      <div style={{ fontSize: '0.875rem', fontStyle: 'italic', color: 'var(--gold-bright)' }}>
                         Fala regional: “{tr.voiceLines[0]}”
                       </div>
                     )}
@@ -184,15 +179,15 @@ export function EncyclopediaModal({ data, initialTab = 'tribos', onClose }: Ency
                       />
                       {b.name} {!b.enabled && '(Expansão América do Sul — desativado no jogo base)'}
                     </strong>
-                    <span style={{ fontSize: '0.76rem' }}>
+                    <span style={{ fontSize: '0.875rem' }}>
                       Mov: {b.moveCost} · Defesa: +{Math.round(b.defenseBonus * 100)}%
                     </span>
                   </div>
-                  <div style={{ fontSize: '0.78rem', color: '#cfe0fa' }}>
+                  <div style={{ fontSize: '0.875rem', color: '#cfe0fa' }}>
                     Rendimentos base: Comida {b.baseYields.food} · Produção {b.baseYields.production} · Ouro{' '}
                     {b.baseYields.gold} · Ciência {b.baseYields.science} · Arquitetura: {b.architectureStyle}
                   </div>
-                  <div style={{ fontSize: '0.78rem', color: 'var(--ink-muted)' }}>{b.description}</div>
+                  <div style={{ fontSize: '0.875rem', color: 'var(--ink-muted)' }}>{b.description}</div>
                 </div>
               ))}
 
@@ -201,7 +196,7 @@ export function EncyclopediaModal({ data, initialTab = 'tribos', onClose }: Ency
             <>
               <div class="prod-item" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 4, background: 'rgba(18, 42, 68, 0.85)', borderColor: 'rgba(56, 189, 248, 0.55)' }}>
                 <strong style={{ color: '#7dd3fc' }}>Sistema de Batalha, Guarnição & Balanceamento Naval</strong>
-                <div style={{ fontSize: '0.77rem', color: '#d8eafd', lineHeight: 1.45 }}>
+                <div style={{ fontSize: '0.875rem', color: '#d8eafd', lineHeight: 1.45 }}>
                   <b>Guarnição da Cidade:</b> Uma unidade militar posicionada sobre uma cidade sempre defende primeiro (com cobertura da cidade) antes que qualquer ataque reduza o HP da cidade.
                   <br />
                   <b>Triângulo Tático:</b> Submarinos (+35% vs Couraçados, Galeões e Porta-Aviões) &gt; Navios Capitais (+25% vs Escoltas e Fluviais; +35% a +55% contra cidades e derrubam Muralhas Nv. 4) &gt; Escoltas/Destróieres/Corvetas (+35% guerra antissubmarino).
@@ -220,12 +215,12 @@ export function EncyclopediaModal({ data, initialTab = 'tribos', onClose }: Ency
                       )}
                       <strong>{u.name}</strong>
                     </div>{' '}
-                    <span style={{ fontSize: '0.75rem', color: 'var(--ink-muted)' }}>
+                    <span style={{ fontSize: '0.875rem', color: 'var(--ink-muted)' }}>
                       Era {u.era} · {u.unitClass}{u.navalRole ? ` (${u.navalRole})` : ''} · Custo {u.cost} · Manutenção {u.upkeep}o/t
                     </span>
-                    <div style={{ fontSize: '0.76rem', color: '#cfe0fa' }}>{u.description}</div>
+                    <div style={{ fontSize: '0.875rem', color: '#cfe0fa' }}>{u.description}</div>
                   </div>
-                  <div style={{ fontSize: '0.78rem', fontWeight: 700, whiteSpace: 'nowrap', color: '#ffe066' }}>
+                  <div style={{ fontSize: '0.875rem', fontWeight: 700, whiteSpace: 'nowrap', color: '#ffe066' }}>
                     Força {u.strength}
                     {u.rangedStrength > 0 ? ` / Dist ${u.rangedStrength} (alc ${u.range})` : ''} · Mov {u.movement}
                   </div>
@@ -263,20 +258,20 @@ export function EncyclopediaModal({ data, initialTab = 'tribos', onClose }: Ency
                             {h.name} — {tribe?.name ?? h.tribeId}
                           </strong>
                         </div>
-                        <span style={{ fontSize: '0.74rem', color: 'var(--ink-muted)' }}>
+                        <span style={{ fontSize: '0.875rem', color: 'var(--ink-muted)' }}>
                           {h.heroClass.toUpperCase()} · Força {h.strength} · Recarga {h.abilityCooldown}t
                         </span>
                       </div>
                       {h.economyTrait && h.strategyTrait && (
-                        <div style={{ fontSize: '0.76rem', color: '#dbe8fd' }}>
+                        <div style={{ fontSize: '0.875rem', color: '#dbe8fd' }}>
                           <b style={{ color: '#5efca8' }}>Economia ({h.economyTrait.name}):</b> {h.economyTrait.description} ·{' '}
                           <b style={{ color: '#7dd3fc' }}>Estratégia ({h.strategyTrait.name}):</b> {h.strategyTrait.description}
                         </div>
                       )}
-                      <div style={{ fontSize: '0.77rem' }}>
+                      <div style={{ fontSize: '0.875rem' }}>
                         <b>Habilidade Nv. 3 ({h.abilityName}):</b> {h.abilityDescription}
                       </div>
-                      <div style={{ fontSize: '0.74rem', color: 'var(--ink-muted)', fontStyle: 'italic' }}>{h.bio}</div>
+                      <div style={{ fontSize: '0.875rem', color: 'var(--ink-muted)', fontStyle: 'italic' }}>{h.bio}</div>
                     </div>
                   </div>
                 )
@@ -292,11 +287,11 @@ export function EncyclopediaModal({ data, initialTab = 'tribos', onClose }: Ency
                     <strong>
                       Era {tech.era} · {tech.name} ({tech.branch})
                     </strong>
-                    <span style={{ fontSize: '0.76rem', color: '#7dd3fc' }}>Custo: {tech.cost} Ciência</span>
+                    <span style={{ fontSize: '0.875rem', color: '#7dd3fc' }}>Custo: {tech.cost} Ciência</span>
                   </div>
-                  <div style={{ fontSize: '0.79rem' }}>{tech.effectDescription}</div>
+                  <div style={{ fontSize: '0.875rem' }}>{tech.effectDescription}</div>
                   {tech.impulseDescription && (
-                    <div style={{ fontSize: '0.74rem', color: '#5efca8' }}>
+                    <div style={{ fontSize: '0.875rem', color: '#5efca8' }}>
                       Impulso (-40%): {tech.impulseDescription}
                     </div>
                   )}
@@ -315,10 +310,10 @@ export function EncyclopediaModal({ data, initialTab = 'tribos', onClose }: Ency
                       <strong>
                         ★ {w.name} (Era {w.era})
                       </strong>
-                      <span style={{ fontSize: '0.76rem' }}>Custo {w.cost} Produção</span>
+                      <span style={{ fontSize: '0.875rem' }}>Custo {w.cost} Produção</span>
                     </div>
-                    <div style={{ fontSize: '0.79rem' }}>{w.globalEffect}</div>
-                    <div style={{ fontSize: '0.75rem', color: 'var(--ink-muted)' }}>{w.description}</div>
+                    <div style={{ fontSize: '0.875rem' }}>{w.globalEffect}</div>
+                    <div style={{ fontSize: '0.875rem', color: 'var(--ink-muted)' }}>{w.description}</div>
                   </div>
                 ))}
               <div style={{ fontWeight: 700, fontSize: '0.9rem', marginTop: 8 }}>
@@ -330,9 +325,9 @@ export function EncyclopediaModal({ data, initialTab = 'tribos', onClose }: Ency
                   <div key={b.id} class="prod-item">
                     <div>
                       <strong>{b.name}</strong> (Era {b.era} · Custo {b.cost})
-                      <div style={{ fontSize: '0.76rem', color: 'var(--ink-muted)' }}>{b.description}</div>
+                      <div style={{ fontSize: '0.875rem', color: 'var(--ink-muted)' }}>{b.description}</div>
                     </div>
-                    <span style={{ fontSize: '0.74rem', whiteSpace: 'nowrap', color: '#ffe066' }}>
+                    <span style={{ fontSize: '0.875rem', whiteSpace: 'nowrap', color: '#ffe066' }}>
                       +{b.yields.food}C +{b.yields.production}P +{b.yields.gold}O +{b.yields.science}Ci
                     </span>
                   </div>
@@ -352,12 +347,12 @@ export function EncyclopediaModal({ data, initialTab = 'tribos', onClose }: Ency
                   <div key={e.id} class="prod-item" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 3 }}>
                     <div class="context-header" style={{ marginBottom: 0 }}>
                       <strong>{e.name}</strong>
-                      <span style={{ fontSize: '0.75rem', color: 'var(--ink-muted)' }}>
+                      <span style={{ fontSize: '0.875rem', color: 'var(--ink-muted)' }}>
                         Biomas: {e.biomes.map(id => data.biomes[id]?.name ?? id).join(', ')}
                       </span>
                     </div>
-                    <div style={{ fontSize: '0.79rem' }}>{e.mechanicDescription}</div>
-                    <div style={{ fontSize: '0.74rem', fontStyle: 'italic', color: 'var(--ink-muted)' }}>{e.folkloreNote}</div>
+                    <div style={{ fontSize: '0.875rem' }}>{e.mechanicDescription}</div>
+                    <div style={{ fontSize: '0.875rem', fontStyle: 'italic', color: 'var(--ink-muted)' }}>{e.folkloreNote}</div>
                   </div>
                 ))}
 
@@ -370,9 +365,9 @@ export function EncyclopediaModal({ data, initialTab = 'tribos', onClose }: Ency
                   <div key={r.id} class="prod-item">
                     <div>
                       <strong>{r.name}</strong> ({r.ingredients.map(i => data.resources[i]?.name ?? i).join(' + ')})
-                      <div style={{ fontSize: '0.76rem', color: 'var(--ink-muted)' }}>{r.description}</div>
+                      <div style={{ fontSize: '0.875rem', color: 'var(--ink-muted)' }}>{r.description}</div>
                     </div>
-                    <span style={{ fontSize: '0.75rem', fontWeight: 700, whiteSpace: 'nowrap', color: '#ffe066' }}>
+                    <span style={{ fontSize: '0.875rem', fontWeight: 700, whiteSpace: 'nowrap', color: '#ffe066' }}>
                       {r.duration} turnos
                     </span>
                   </div>
@@ -383,7 +378,7 @@ export function EncyclopediaModal({ data, initialTab = 'tribos', onClose }: Ency
           {/* ATALHOS DE TECLADO */}
           {tab === 'atalhos' && (
             <div style={{ display: 'grid', gap: 6 }}>
-              <p style={{ fontSize: '0.82rem', color: 'var(--ink-muted)', marginBottom: 4 }}>
+              <p style={{ fontSize: '0.875rem', color: 'var(--ink-muted)', marginBottom: 4 }}>
                 Terra Brasilis suporta comandos pelo mouse (esquerdo seleciona, direito move/ataca) e navegação completa pelo teclado, com foco visível em Tab/Shift+Tab.
                 {' '}Unidades fortificadas recebem +20% defesa e se curam a cada turno (+20 HP em cidade própria, +10 HP em território próprio, +5 HP fora).
               </p>
@@ -397,18 +392,17 @@ export function EncyclopediaModal({ data, initialTab = 'tribos', onClose }: Ency
                       background: '#0b1426',
                       color: '#ffe066',
                       fontWeight: 700,
-                      fontSize: '0.8rem',
+                      fontSize: '0.875rem',
                     }}
                   >
                     {sc.keys}
                   </kbd>
-                  <span style={{ fontSize: '0.82rem' }}>{sc.desc}</span>
+                  <span style={{ fontSize: '0.875rem' }}>{sc.desc}</span>
                 </div>
               ))}
             </div>
           )}
         </div>
-      </div>
-    </div>
+    </DialogModal>
   )
 }

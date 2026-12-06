@@ -3,6 +3,7 @@ import type { GameData, ScenarioDef } from '../core'
 import { isChapterUnlocked, totalCampaignStars } from '../storage/campaignProgress'
 import type { CampaignProgress } from '../storage/campaignProgress'
 import { StateFlag } from './StateFlag'
+import { DialogModal } from './DialogModal'
 
 interface CampaignModalProps {
   data: GameData
@@ -25,14 +26,13 @@ export function CampaignModal({ data, progress, onLaunchScenario, onClose }: Cam
   const maxStars = chapters.length * 3
 
   return (
-    <div class="modal-backdrop" onClick={onClose}>
-      <div class="panel-paper modal-card" style={{ maxWidth: 740 }} onClick={e => e.stopPropagation()}>
+    <DialogModal id="modal-campaign" labelledBy="modal-campaign-title" cardStyle={{ maxWidth: 740 }} onClose={onClose}>
         <div class="context-header">
-          <span class="context-title">Campanha Histórica do Brasil (10 Capítulos)</span>
-          <button class="btn btn-close-x" onClick={onClose}>Fechar</button>
+          <h2 id="modal-campaign-title" class="context-title">Campanha Histórica do Brasil (10 Capítulos)</h2>
+          <button type="button" class="btn btn-close-x" aria-label="Fechar" onClick={onClose}>✕</button>
         </div>
 
-        <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8, marginBottom: 10, fontSize: '0.82rem', color: 'var(--ink-muted)' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8, marginBottom: 10, fontSize: '0.875rem', color: 'var(--ink-muted)' }}>
           <span>Da Terra Brasilis antes de 1500 à inauguração de Brasília em 1960. Conclua cada capítulo para liberar o próximo e sua variante <strong>"E se?"</strong>.</span>
           <strong style={{ color: '#ffe066' }}>Estrelas: {earnedStars}/{maxStars} ★ · Guerra dos Estados: +{progress.campaignWarPoints} pts</strong>
         </div>
@@ -63,7 +63,7 @@ export function CampaignModal({ data, progress, onLaunchScenario, onClose }: Cam
                   <div style={{ display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap' }}>
                     {tribeDef && <StateFlag uf={tribeDef.code} width={24} height={16} />}
                     <strong>{ch.name}</strong>{' '}
-                    <span style={{ fontSize: '0.76rem', color: 'var(--cyan)' }}>
+                    <span style={{ fontSize: '0.875rem', color: 'var(--cyan)' }}>
                       ({ch.period}) · {tribeDef?.name ?? chosenTribe}
                     </span>
                   </div>
@@ -72,21 +72,21 @@ export function CampaignModal({ data, progress, onLaunchScenario, onClose }: Cam
                   </div>
                 </div>
 
-                <div style={{ fontSize: '0.78rem', color: '#d6e4fb' }}>{ch.description}</div>
+                <div style={{ fontSize: '0.875rem', color: '#d6e4fb' }}>{ch.description}</div>
                 {ch.systemTaught && (
-                  <div style={{ fontSize: '0.74rem', color: '#5efca8' }}>
+                  <div style={{ fontSize: '0.875rem', color: '#5efca8' }}>
                     <strong>Sistema ensinado:</strong> {ch.systemTaught}
                   </div>
                 )}
 
                 {ch.playerChoices && ch.playerChoices.length > 1 && (
-                  <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap', fontSize: '0.76rem' }}>
+                  <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap', fontSize: '0.875rem' }}>
                     <span>Escolha a província:</span>
                     {ch.playerChoices.map(tid => (
                       <button
                         key={tid}
                         class={`btn ${chosenTribe === tid ? 'btn-primary' : ''}`}
-                        style={{ padding: '2px 8px', fontSize: '0.74rem' }}
+                        style={{ padding: '2px 8px', fontSize: '0.875rem' }}
                         onClick={() => setSelectedChoices(prev => ({ ...prev, [ch.id]: tid }))}
                       >
                         {data.tribes[tid]?.name ?? tid}
@@ -99,7 +99,7 @@ export function CampaignModal({ data, progress, onLaunchScenario, onClose }: Cam
                   <button
                     class="btn btn-primary"
                     disabled={!unlocked}
-                    style={{ padding: '4px 12px', fontSize: '0.8rem' }}
+                    style={{ padding: '4px 12px', fontSize: '0.875rem' }}
                     onClick={() => onLaunchScenario(ch, chosenTribe)}
                   >
                     {!unlocked ? `Bloqueado (Conclua o Cap. ${num - 1})` : rec?.completed ? 'Jogar Novamente' : num === 1 ? 'Iniciar Tutorial Guiado' : 'Jogar Capítulo'}
@@ -109,7 +109,7 @@ export function CampaignModal({ data, progress, onLaunchScenario, onClose }: Cam
                     <button
                       class="btn btn-gold"
                       disabled={!whatIfUnlocked}
-                      style={{ padding: '4px 10px', fontSize: '0.78rem' }}
+                      style={{ padding: '4px 10px', fontSize: '0.875rem' }}
                       title={whatIf.description}
                       onClick={() => onLaunchScenario(whatIf)}
                     >
@@ -121,7 +121,6 @@ export function CampaignModal({ data, progress, onLaunchScenario, onClose }: Cam
             )
           })}
         </div>
-      </div>
-    </div>
+    </DialogModal>
   )
 }

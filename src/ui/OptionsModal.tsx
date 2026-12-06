@@ -14,26 +14,15 @@ export function OptionsModal({ settings, onChange, onClose }: OptionsModalProps)
   }
 
   return (
-    <div
-      class="modal-backdrop"
-      role="dialog"
-      aria-modal="true"
-      aria-label="Configurações do jogo"
-      onClick={onClose}
-    >
-      <div
-        class="panel-paper modal-card"
-        style={{ maxWidth: 560 }}
-        onClick={e => e.stopPropagation()}
-      >
+    <DialogModal id="modal-options" labelledBy="modal-options-title" cardStyle={{ maxWidth: 560 }} onClose={onClose}>
         <div class="context-header" style={{ marginBottom: 12 }}>
-          <h2 style={{ margin: 0, fontSize: '1.35rem' }}>Configurações e Acessibilidade</h2>
-          <button class="btn btn-close-x" onClick={onClose}>
-            Fechar (Esc)
+          <h2 id="modal-options-title" style={{ margin: 0, fontSize: '1.5rem' }}>Configurações e Acessibilidade</h2>
+          <button type="button" class="btn btn-close-x" aria-label="Fechar" onClick={onClose}>
+            ✕
           </button>
         </div>
 
-        <div style={{ display: 'grid', gap: 12, fontSize: '0.86rem' }}>
+        <div style={{ display: 'grid', gap: 12, fontSize: '0.875rem' }}>
           {/* Áudio */}
           <div class="panel-paper" style={{ padding: 12 }}>
             <div style={{ fontWeight: 700, marginBottom: 8 }}>Áudio e Narração</div>
@@ -143,7 +132,7 @@ export function OptionsModal({ settings, onChange, onClose }: OptionsModalProps)
             </button>
           </div>
         </div>
-      </div>
-    </div>
+    </DialogModal>
   )
 }
+import { DialogModal } from './DialogModal'

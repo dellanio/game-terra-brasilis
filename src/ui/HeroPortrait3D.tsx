@@ -66,7 +66,7 @@ export function HeroPortrait3D({ tribe, hero, biome, uniqueUnit }: HeroPortrait3
             }}
           >
             <StateFlag uf={tribe.code} width={68} height={46} />
-            <div style={{ fontSize: '0.84rem', fontWeight: 800, color: '#f4f8ff', marginTop: 10 }}>{hero.name}</div>
+            <div style={{ fontSize: '0.875rem', fontWeight: 800, color: '#f4f8ff', marginTop: 10 }}>{hero.name}</div>
           </div>
         )}
 

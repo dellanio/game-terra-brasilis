@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { axialToWorld, exportReplayPayload } from '../core'
 import type { GameData, GameState } from '../core'
+import { DialogModal } from './DialogModal'
 
 interface ReplayModalProps {
   state: GameState
@@ -173,11 +174,10 @@ export function ReplayModal({ state, data, onClose }: ReplayModalProps) {
   const currentSnap = snapshots[frameIdx] ?? snapshots[0]!
 
   return (
-    <div class="modal-backdrop" onClick={onClose}>
-      <div class="panel-paper modal-card" style={{ maxWidth: 680 }} onClick={e => e.stopPropagation()}>
+    <DialogModal id="modal-replay" labelledBy="modal-replay-title" cardStyle={{ maxWidth: 680 }} onClose={onClose}>
         <div class="context-header">
-          <span class="context-title">Replay Acelerado da Campanha ({snapshots.length} quadros)</span>
-          <button class="btn btn-close-x" onClick={onClose}>Fechar</button>
+          <h2 id="modal-replay-title" class="context-title">Replay Acelerado da Campanha ({snapshots.length} quadros)</h2>
+          <button type="button" class="btn btn-close-x" aria-label="Fechar" onClick={onClose}>✕</button>
         </div>
         <canvas
           ref={canvasRef}
@@ -200,7 +200,7 @@ export function ReplayModal({ state, data, onClose }: ReplayModalProps) {
             }}
             style={{ flex: 1, minWidth: 140 }}
           />
-          <span style={{ fontSize: '0.82rem', fontWeight: 700 }}>Turno {currentSnap.turn}</span>
+          <span style={{ fontSize: '0.875rem', fontWeight: 700 }}>Turno {currentSnap.turn}</span>
         </div>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           <button class="btn btn-gold" onClick={() => void handleExportVideo()}>
@@ -210,8 +210,7 @@ export function ReplayModal({ state, data, onClose }: ReplayModalProps) {
             Exportar Replay Determinístico (.json)
           </button>
         </div>
-        {exportStatus && <p style={{ fontSize: '0.8rem', marginTop: 8, color: '#5efca8' }}>{exportStatus}</p>}
-      </div>
-    </div>
+        {exportStatus && <p style={{ fontSize: '0.875rem', marginTop: 8, color: '#5efca8' }}>{exportStatus}</p>}
+    </DialogModal>
   )
 }

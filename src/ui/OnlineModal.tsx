@@ -160,23 +160,23 @@ export function OnlineModal({
   const heartStanding = leaderboard.standings.find(s => s.tribeId === profile.heartStateId)
 
   return (
-    <div class="modal-backdrop" onClick={onClose}>
-      <div
-        class="panel-paper modal-card"
-        style={{ width: 'min(920px, 96vw)', maxHeight: '90vh', overflowY: 'auto' }}
-        onClick={e => e.stopPropagation()}
-      >
+    <DialogModal
+      id="modal-online"
+      labelledBy="modal-online-title"
+      onClose={onClose}
+      cardStyle={{ width: 'min(920px, 96vw)', maxHeight: '88vh', overflowY: 'auto' }}
+    >
         <div class="context-header" style={{ marginBottom: 8 }}>
           <div>
-            <h2 style={{ margin: 0 }}>Terra Brasilis Online — Guerra dos Estados</h2>
-            <div style={{ fontSize: 11.5, color: 'var(--ink-muted)' }}>
+            <h2 id="modal-online-title" style={{ margin: 0 }}>Terra Brasilis Online — Guerra dos Estados</h2>
+            <div style={{ fontSize: '0.875rem', color: 'var(--ink-muted)' }}>
               {services.mode === 'remote'
                 ? `Conectado ao servidor edge (${services.apiBaseUrl})`
                 : 'Modo local/offline ativo (pronto para conectar ao Cloudflare Worker via VITE_API_BASE_URL)'}
             </div>
           </div>
-          <button class="btn btn-close-x" onClick={onClose}>
-            Fechar
+          <button type="button" class="btn btn-close-x" aria-label="Fechar" onClick={onClose}>
+            ✕
           </button>
         </div>
 
@@ -217,7 +217,7 @@ export function OnlineModal({
               <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 4 }}>
                 {leaderboard.seasonName}
               </div>
-              <div style={{ fontSize: 11.5, color: 'var(--ink-muted)', marginBottom: 10 }}>
+              <div style={{ fontSize: '0.875rem', color: 'var(--ink-muted)', marginBottom: 10 }}>
                 Temporada de 4 semanas ({leaderboard.startsAt} a {leaderboard.endsAt}) ·{' '}
                 <b>{leaderboard.daysRemaining} dias restantes</b>
               </div>
@@ -238,7 +238,7 @@ export function OnlineModal({
                   gridTemplateColumns: '1fr 1fr 1fr',
                   gap: 6,
                   marginTop: 10,
-                  fontSize: 11.5,
+                  fontSize: '0.875rem',
                   textAlign: 'center',
                 }}
               >
@@ -246,23 +246,23 @@ export function OnlineModal({
                   <div style={{ fontWeight: 800, color: '#ffe066', marginBottom: 3 }}>1º Campeão</div>
                   <StateFlag uf={leaderboard.champion.uf} width={28} height={19} style={{ margin: '0 auto 3px' }} />
                   <div>{leaderboard.champion.stateName}</div>
-                  <div style={{ fontSize: 10.5, color: '#ffe066' }}>{leaderboard.champion.weightedScore} pts</div>
+                  <div style={{ fontSize: '0.875rem', color: '#ffe066' }}>{leaderboard.champion.weightedScore} pts</div>
                 </div>
                 <div style={{ padding: 6, borderRadius: 7, background: 'rgba(148, 163, 184, 0.16)', border: '1px solid rgba(203, 213, 225, 0.5)' }}>
                   <div style={{ fontWeight: 800, color: '#e2e8f0', marginBottom: 3 }}>2º Vice</div>
                   <StateFlag uf={leaderboard.runnerUp.uf} width={28} height={19} style={{ margin: '0 auto 3px' }} />
                   <div>{leaderboard.runnerUp.stateName}</div>
-                  <div style={{ fontSize: 10.5, color: '#cbd5e1' }}>{leaderboard.runnerUp.weightedScore} pts</div>
+                  <div style={{ fontSize: '0.875rem', color: '#cbd5e1' }}>{leaderboard.runnerUp.weightedScore} pts</div>
                 </div>
                 <div style={{ padding: 6, borderRadius: 7, background: 'rgba(240, 68, 56, 0.16)', border: '1px solid rgba(240, 68, 56, 0.6)' }}>
                   <div style={{ fontWeight: 800, color: '#fca5a5', marginBottom: 3 }}>27º Lanterna</div>
                   <StateFlag uf={leaderboard.lanterna.uf} width={28} height={19} style={{ margin: '0 auto 3px' }} />
                   <div>{leaderboard.lanterna.stateName}</div>
-                  <div style={{ fontSize: 10.5, color: '#fca5a5' }}>{leaderboard.lanterna.weightedScore} pts</div>
+                  <div style={{ fontSize: '0.875rem', color: '#fca5a5' }}>{leaderboard.lanterna.weightedScore} pts</div>
                 </div>
               </div>
 
-              <p style={{ fontSize: 11, color: 'var(--ink-muted)', margin: '10px 0 0' }}>
+              <p style={{ fontSize: '0.875rem', color: 'var(--ink-muted)', margin: '10px 0 0' }}>
                 Pontuação ponderada por <code>pontos / √jogadores ativos</code>: assim estados menores como
                 Roraima ou Acre competem de igual para igual com São Paulo e Minas Gerais.
               </p>
@@ -272,12 +272,12 @@ export function OnlineModal({
               <div class="context-header" style={{ marginBottom: 8 }}>
                 <b>Classificação Nacional (27 Estados)</b>
                 {heartStanding && (
-                  <span style={{ fontSize: 11.5, fontWeight: 700, color: '#5efca8', display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                  <span style={{ fontSize: '0.875rem', fontWeight: 700, color: '#5efca8', display: 'inline-flex', alignItems: 'center', gap: 5 }}>
                     Seu estado: #{heartStanding.rank} <StateFlag uf={heartStanding.uf} width={20} height={14} />
                   </span>
                 )}
               </div>
-              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}>
+              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.875rem' }}>
                 <thead>
                   <tr style={{ borderBottom: '1px solid rgba(112, 168, 240, 0.35)', textAlign: 'left', color: 'var(--ink-muted)' }}>
                     <th style={{ padding: '4px 3px' }}>#</th>
@@ -325,14 +325,14 @@ export function OnlineModal({
         {tab === 'diario' && dailyInfo && (
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(290px, 1fr))', gap: 14 }}>
             <div class="panel-paper" style={{ padding: 14 }}>
-              <div style={{ fontSize: 11.5, textTransform: 'uppercase', letterSpacing: 1, color: 'var(--cyan)' }}>
+              <div style={{ fontSize: '0.875rem', textTransform: 'uppercase', letterSpacing: 1, color: 'var(--cyan)' }}>
                 Semente UTC · {dailyInfo.dateKey}
               </div>
               <h3 style={{ margin: '4px 0 8px' }}>{dailyInfo.scenario.name}</h3>
-              <p style={{ fontSize: 12.5, lineHeight: 1.45, margin: '0 0 10px' }}>
+              <p style={{ fontSize: '0.875rem', lineHeight: 1.45, margin: '0 0 10px' }}>
                 {dailyInfo.scenario.description}
               </p>
-              <div style={{ fontSize: 12, marginBottom: 12, color: 'var(--ink-muted)' }}>
+              <div style={{ fontSize: '0.875rem', marginBottom: 12, color: 'var(--ink-muted)' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                   <b>Tribo do dia:</b>{' '}
                   <StateFlag uf={data.tribes[dailyInfo.scenario.playerTribeId ?? '']?.code ?? 'SP'} width={22} height={15} />
@@ -355,14 +355,14 @@ export function OnlineModal({
               >
                 Jogar Desafio de Hoje (30 turnos)
               </button>
-              <p style={{ fontSize: 11, color: 'var(--ink-muted)', marginTop: 8 }}>
+              <p style={{ fontSize: '0.875rem', color: 'var(--ink-muted)', marginTop: 8 }}>
                 Ao concluir, você recebe uma grade de hexágonos coloridos pronta para copiar e enviar sem revelar sua estratégia.
               </p>
             </div>
 
             <div class="panel-paper" style={{ padding: 14, maxHeight: 390, overflowY: 'auto' }}>
               <b>Placar de Hoje ({dailyInfo.dateKey})</b>
-              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12, marginTop: 8 }}>
+              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.875rem', marginTop: 8 }}>
                 <thead>
                   <tr style={{ borderBottom: '1px solid rgba(112, 168, 240, 0.35)', textAlign: 'left', color: 'var(--ink-muted)' }}>
                     <th style={{ padding: 4 }}>#</th>
@@ -401,7 +401,7 @@ export function OnlineModal({
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(290px, 1fr))', gap: 14 }}>
             <div class="panel-paper" style={{ padding: 14 }}>
               <h3 style={{ margin: '0 0 8px' }}>Criar Sala por Link (sem cadastro)</h3>
-              <div style={{ display: 'grid', gap: 8, fontSize: 12.5 }}>
+              <div style={{ display: 'grid', gap: 8, fontSize: '0.875rem' }}>
                 <label>
                   Modo de Turnos:
                   <select
@@ -488,13 +488,13 @@ export function OnlineModal({
                     borderRadius: 8,
                     background: 'rgba(16, 28, 50, 0.92)',
                     border: '1px solid rgba(255, 190, 36, 0.5)',
-                    fontSize: 12,
+                    fontSize: '0.875rem',
                   }}
                 >
                   <div>
                     <b>Link da Sala {lastCreatedRoom.summary.roomId}:</b>
                   </div>
-                  <div style={{ wordBreak: 'break-all', fontSize: 11, margin: '4px 0 8px' }}>
+                  <div style={{ wordBreak: 'break-all', fontSize: '0.875rem', margin: '4px 0 8px' }}>
                     {lastCreatedRoom.summary.shareUrl}
                   </div>
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
@@ -549,7 +549,7 @@ export function OnlineModal({
                     background: 'rgba(255, 190, 36, 0.16)',
                     border: '1px solid rgba(255, 190, 36, 0.55)',
                     color: '#ffe066',
-                    fontSize: 12,
+                    fontSize: '0.875rem',
                     marginBottom: 8,
                   }}
                 >
@@ -557,11 +557,11 @@ export function OnlineModal({
                 </div>
               )}
 
-              <div style={{ fontSize: 12, fontWeight: 700, marginBottom: 6 }}>
+              <div style={{ fontSize: '0.875rem', fontWeight: 700, marginBottom: 6 }}>
                 Salas Ativas ({rooms.length})
               </div>
               {rooms.length === 0 ? (
-                <p style={{ fontSize: 12, color: 'var(--ink-muted)' }}>
+                <p style={{ fontSize: '0.875rem', color: 'var(--ink-muted)' }}>
                   Nenhuma sala aberta ainda. Crie uma sala ao lado e envie o link pelo WhatsApp.
                 </p>
               ) : (
@@ -574,7 +574,7 @@ export function OnlineModal({
                         borderRadius: 6,
                         border: rm.isYourTurn ? '2px solid #22e27d' : '1px solid rgba(112, 168, 240, 0.32)',
                         background: rm.isYourTurn ? 'rgba(34, 226, 125, 0.12)' : 'rgba(16, 28, 48, 0.85)',
-                        fontSize: 12,
+                        fontSize: '0.875rem',
                       }}
                     >
                       <div class="context-header" style={{ marginBottom: 2 }}>
@@ -587,7 +587,7 @@ export function OnlineModal({
                           <span style={{ color: 'var(--ink-muted)' }}>Vez de {rm.activePlayerName}</span>
                         )}
                       </div>
-                      <div style={{ fontSize: 11, color: 'var(--ink-muted)', margin: '2px 0 6px' }}>
+                      <div style={{ fontSize: '0.875rem', color: 'var(--ink-muted)', margin: '2px 0 6px' }}>
                         Turno {rm.turn} · Humanos: {rm.joinedHumans}/{rm.maxHumans}
                       </div>
                       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
@@ -608,13 +608,13 @@ export function OnlineModal({
 
               {/* Troca assíncrona offline via Código da Rodada */}
               <div style={{ marginTop: 10, paddingTop: 8, borderTop: '1px solid rgba(112, 168, 240, 0.25)' }}>
-                <div style={{ fontSize: 11.5, fontWeight: 700, marginBottom: 4 }}>
+                <div style={{ fontSize: '0.875rem', fontWeight: 700, marginBottom: 4 }}>
                   Importar Código da Rodada (Assíncrono sem servidor)
                 </div>
                 <div style={{ display: 'flex', gap: 6 }}>
                   <input
                     class="input"
-                    style={{ flex: 1, fontSize: 11 }}
+                    style={{ flex: 1, fontSize: '0.875rem' }}
                     placeholder="Cole aqui o código da rodada recebido no WhatsApp..."
                     value={importTurnCode}
                     onInput={e => setImportTurnCode((e.target as HTMLInputElement).value)}
@@ -635,12 +635,12 @@ export function OnlineModal({
               <StateFlag uf={data.tribes[heartInput]?.code ?? 'SP'} width={42} height={28} />
               <h3 style={{ margin: 0 }}>Seu Perfil — Estado de Coração</h3>
             </div>
-            <p style={{ fontSize: 12.5, color: 'var(--ink-muted)', margin: '0 0 12px' }}>
+            <p style={{ fontSize: '0.875rem', color: 'var(--ink-muted)', margin: '0 0 12px' }}>
               Toda vitória — com qualquer tribo e em qualquer modo — soma pontos para o seu Estado de Coração
               no placar nacional da Guerra dos Estados.
             </p>
             <div style={{ display: 'grid', gap: 10 }}>
-              <label style={{ fontSize: 12.5 }}>
+              <label style={{ fontSize: '0.875rem' }}>
                 Apelido no placar:
                 <input
                   class="input"
@@ -650,7 +650,7 @@ export function OnlineModal({
                   onInput={e => setNameInput((e.target as HTMLInputElement).value)}
                 />
               </label>
-              <label style={{ fontSize: 12.5 }}>
+              <label style={{ fontSize: '0.875rem' }}>
                 Estado de Coração (27 estados + DF):
                 <select
                   class="input"
@@ -669,7 +669,7 @@ export function OnlineModal({
                 Salvar Perfil e Estado de Coração
               </button>
               {profileSavedMsg && (
-                <div style={{ fontSize: 12, color: '#5efca8', fontWeight: 700 }}>{profileSavedMsg}</div>
+                <div style={{ fontSize: '0.875rem', color: '#5efca8', fontWeight: 700 }}>{profileSavedMsg}</div>
               )}
               <div
                 style={{
@@ -678,7 +678,7 @@ export function OnlineModal({
                   borderRadius: 8,
                   background: 'rgba(10, 18, 34, 0.85)',
                   border: '1px solid rgba(112, 168, 240, 0.32)',
-                  fontSize: 12,
+                  fontSize: '0.875rem',
                 }}
               >
                 <div>
@@ -695,7 +695,7 @@ export function OnlineModal({
             </div>
           </div>
         )}
-      </div>
-    </div>
+    </DialogModal>
   )
 }
+import { DialogModal } from './DialogModal'

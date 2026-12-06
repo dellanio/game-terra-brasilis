@@ -44,6 +44,7 @@ import { CultureModal } from './CultureModal'
 import { ReplayModal } from './ReplayModal'
 import { CampaignModal } from './CampaignModal'
 import { BrazilWarMap } from './BrazilWarMap'
+import { DialogModal } from './DialogModal'
 import { OnlineModal } from './OnlineModal'
 import type { OnlineTab } from './OnlineModal'
 import { OptionsModal } from './OptionsModal'
@@ -1207,24 +1208,22 @@ export function App({ scene, onExposeDebug }: AppProps) {
         )}
 
         {showModsModal && (
-          <div
-            class="modal-backdrop"
-            role="dialog"
-            aria-modal="true"
-            aria-label="Modos de Jogo"
-            data-modal="mods"
-            onClick={() => setShowModsModal(false)}
+          <DialogModal
+            id="modal-mods"
+            labelledBy="modal-mods-title"
+            backdropProps={{ 'data-modal': 'mods' } as Record<string, string>}
+            cardStyle={{ maxWidth: 640 }}
+            onClose={() => setShowModsModal(false)}
           >
-            <div class="panel-paper modal-card" style={{ maxWidth: 640 }} onClick={e => e.stopPropagation()}>
               <div class="context-header" style={{ marginBottom: 12 }}>
                 <div>
-                  <h2 style={{ margin: 0, fontSize: '1.35rem' }}>Modos de Jogo</h2>
+                  <h2 id="modal-mods-title" style={{ margin: 0, fontSize: '1.5rem' }}>Modos de Jogo</h2>
                   <div style={{ fontSize: '0.875rem', color: 'var(--ink-muted)' }}>
                     Selecione um modo oficial ou especial de Terra Brasilis
                   </div>
                 </div>
-                <button class="btn btn-close-x" onClick={() => setShowModsModal(false)}>
-                  Fechar (Esc)
+                <button type="button" class="btn btn-close-x" aria-label="Fechar" onClick={() => setShowModsModal(false)}>
+                  ✕
                 </button>
               </div>
               <div class="mods-grid">
@@ -1313,8 +1312,7 @@ export function App({ scene, onExposeDebug }: AppProps) {
                   </button>
                 </div>
               </div>
-            </div>
-          </div>
+          </DialogModal>
         )}
 
         {showOnlineModal && profile && leaderboard && (
@@ -1346,18 +1344,21 @@ export function App({ scene, onExposeDebug }: AppProps) {
         )}
 
         {showSaveModal && (
-          <div class="modal-backdrop" onClick={() => setShowSaveModal(false)}>
-            <div class="panel-paper modal-card" onClick={e => e.stopPropagation()}>
+          <DialogModal
+            id="modal-saves-lobby"
+            labelledBy="modal-saves-lobby-title"
+            onClose={() => setShowSaveModal(false)}
+          >
               <div class="context-header">
-                <span class="context-title">Partidas Salvas (IndexedDB)</span>
-                <button class="btn btn-close-x" onClick={() => setShowSaveModal(false)}>Fechar</button>
+                <h2 id="modal-saves-lobby-title" class="context-title">Partidas Salvas (IndexedDB)</h2>
+                <button type="button" class="btn btn-close-x" aria-label="Fechar" onClick={() => setShowSaveModal(false)}>✕</button>
               </div>
               <div class="prod-list">
                 {saves.map(slot => (
                   <div key={slot.id} class="prod-item">
                     <div>
                       <strong>{slot.name}</strong>
-                      <div style={{ fontSize: '0.76rem', color: 'var(--ink-muted)' }}>
+                      <div style={{ fontSize: '0.875rem', color: 'var(--ink-muted)' }}>
                         Turno {slot.turn} · Era {slot.era} · {new Date(slot.savedAt).toLocaleString('pt-BR')}
                       </div>
                     </div>
@@ -1368,8 +1369,7 @@ export function App({ scene, onExposeDebug }: AppProps) {
                   </div>
                 ))}
               </div>
-            </div>
-          </div>
+          </DialogModal>
         )}
         {hintNode}
       </div>
@@ -1452,7 +1452,7 @@ export function App({ scene, onExposeDebug }: AppProps) {
                 data-control="map-select"
                 value={setupMapType ?? 'continente'}
                 onChange={e => setSetupMapType((e.target as HTMLSelectElement).value as ScenarioDef['mapType'])}
-                style={{ padding: '4px 8px', fontSize: '0.78rem' }}
+                style={{ padding: '4px 8px', fontSize: '0.875rem' }}
               >
                 {SELECTABLE_MAPS.map(mp => (
                   <option key={mp.id} value={mp.id}>
@@ -2314,11 +2314,15 @@ export function App({ scene, onExposeDebug }: AppProps) {
 
       {/* Modal de Tecnologias */}
       {showTechModal && (
-        <div class="modal-backdrop" onClick={() => setShowTechModal(false)}>
-          <div class="panel-paper modal-card" onClick={e => e.stopPropagation()}>
+        <DialogModal
+          id="modal-tech"
+          labelledBy="modal-tech-title"
+          cardStyle={{ width: 'min(960px, 96vw)' }}
+          onClose={() => setShowTechModal(false)}
+        >
             <div class="context-header">
-              <span class="context-title">Árvore de Tecnologias (Era {humanPlayer.era}/{state.maxEra})</span>
-              <button class="btn btn-close-x" onClick={() => setShowTechModal(false)}>Fechar</button>
+              <h2 id="modal-tech-title" class="context-title">Árvore de Tecnologias (Era {humanPlayer.era}/{state.maxEra})</h2>
+              <button type="button" class="btn btn-close-x" aria-label="Fechar" onClick={() => setShowTechModal(false)}>✕</button>
             </div>
             <div class="prod-list">
               {data.techList
@@ -2333,7 +2337,7 @@ export function App({ scene, onExposeDebug }: AppProps) {
                     <div key={tech.id} class="prod-item">
                       <div>
                         <strong>{tech.name}</strong> (Era {tech.era} · Custo {cost}{boosted ? ' · Impulso -40%' : ''})
-                        <div style={{ fontSize: '0.78rem', color: 'var(--ink-muted)' }}>{tech.effectDescription}</div>
+                        <div style={{ fontSize: '0.875rem', color: 'var(--ink-muted)' }}>{tech.effectDescription}</div>
                       </div>
                       {done ? (
                         <span class="badge-status badge-peace">Concluída</span>
@@ -2355,17 +2359,19 @@ export function App({ scene, onExposeDebug }: AppProps) {
                   )
                 })}
             </div>
-          </div>
-        </div>
+        </DialogModal>
       )}
 
       {/* Modal de Diplomacia */}
       {showDiplomacyModal && (
-        <div class="modal-backdrop" onClick={() => setShowDiplomacyModal(false)}>
-          <div class="panel-paper modal-card" onClick={e => e.stopPropagation()}>
+        <DialogModal
+          id="modal-diplomacy"
+          labelledBy="modal-diplomacy-title"
+          onClose={() => setShowDiplomacyModal(false)}
+        >
             <div class="context-header">
-              <span class="context-title">Diplomacia entre Estados</span>
-              <button class="btn btn-close-x" onClick={() => setShowDiplomacyModal(false)}>Fechar</button>
+              <h2 id="modal-diplomacy-title" class="context-title">Diplomacia entre Estados</h2>
+              <button type="button" class="btn btn-close-x" aria-label="Fechar" onClick={() => setShowDiplomacyModal(false)}>✕</button>
             </div>
             <div class="prod-list">
               {state.players
@@ -2380,14 +2386,14 @@ export function App({ scene, onExposeDebug }: AppProps) {
                         <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
                           <StateFlag uf={data.tribes[other.tribeId]?.code ?? 'SP'} width={24} height={16} />
                           <strong>{other.name}</strong>
-                          <span style={{ fontSize: '0.78rem', color: 'var(--ink-muted)' }}>
+                          <span style={{ fontSize: '0.875rem', color: 'var(--ink-muted)' }}>
                             {!other.alive ? '(Eliminada)' : `Pontos: ${other.score} · Era ${other.era}`}
                           </span>
                         </div>
                         <div style={{ marginTop: 4 }}>
                           <span class={`badge-status ${badgeClass}`}>{rel.toUpperCase()}</span>
                           {(humanPlayer.diplomacy[other.id]?.peaceCooldown ?? 0) > 0 && (
-                            <span style={{ marginLeft: 6, fontSize: '0.74rem', color: 'var(--ink-muted)' }}>
+                            <span style={{ marginLeft: 6, fontSize: '0.875rem', color: 'var(--ink-muted)' }}>
                               Trégua ({humanPlayer.diplomacy[other.id]!.peaceCooldown}t)
                             </span>
                           )}
@@ -2399,7 +2405,7 @@ export function App({ scene, onExposeDebug }: AppProps) {
                             <button
                               class="btn btn-danger"
                               disabled={(humanPlayer.diplomacy[other.id]?.peaceCooldown ?? 0) > 0}
-                              style={{ padding: '4px 8px', fontSize: '0.78rem' }}
+                              style={{ padding: '4px 8px', fontSize: '0.875rem' }}
                               onClick={() => dispatchCommand({ type: 'DIPLOMACY_ACTION', playerId: humanPlayer.id, targetPlayerId: other.id, action: 'guerra' })}
                             >
                               Declarar Guerra
@@ -2407,7 +2413,7 @@ export function App({ scene, onExposeDebug }: AppProps) {
                           ) : (
                             <button
                               class="btn btn-primary"
-                              style={{ padding: '4px 8px', fontSize: '0.78rem' }}
+                              style={{ padding: '4px 8px', fontSize: '0.875rem' }}
                               onClick={() => dispatchCommand({ type: 'DIPLOMACY_ACTION', playerId: humanPlayer.id, targetPlayerId: other.id, action: 'paz' })}
                             >
                               Propor Paz
@@ -2416,7 +2422,7 @@ export function App({ scene, onExposeDebug }: AppProps) {
                           {rel !== 'guerra' && rel !== 'fronteiras_abertas' && rel !== 'alianca' && (
                             <button
                               class="btn"
-                              style={{ padding: '4px 8px', fontSize: '0.78rem' }}
+                              style={{ padding: '4px 8px', fontSize: '0.875rem' }}
                               onClick={() => dispatchCommand({ type: 'DIPLOMACY_ACTION', playerId: humanPlayer.id, targetPlayerId: other.id, action: 'fronteiras' })}
                             >
                               Fronteiras
@@ -2425,7 +2431,7 @@ export function App({ scene, onExposeDebug }: AppProps) {
                           {rel !== 'guerra' && rel !== 'acordo_comercial' && rel !== 'alianca' && (
                             <button
                               class="btn"
-                              style={{ padding: '4px 8px', fontSize: '0.78rem' }}
+                              style={{ padding: '4px 8px', fontSize: '0.875rem' }}
                               onClick={() => dispatchCommand({ type: 'DIPLOMACY_ACTION', playerId: humanPlayer.id, targetPlayerId: other.id, action: 'comercio' })}
                             >
                               Comércio (+2o)
@@ -2434,7 +2440,7 @@ export function App({ scene, onExposeDebug }: AppProps) {
                           {rel !== 'guerra' && rel !== 'alianca' && (
                             <button
                               class="btn btn-gold"
-                              style={{ padding: '4px 8px', fontSize: '0.78rem' }}
+                              style={{ padding: '4px 8px', fontSize: '0.875rem' }}
                               onClick={() => dispatchCommand({ type: 'DIPLOMACY_ACTION', playerId: humanPlayer.id, targetPlayerId: other.id, action: 'alianca' })}
                             >
                               Aliança
@@ -2446,17 +2452,19 @@ export function App({ scene, onExposeDebug }: AppProps) {
                   )
                 })}
             </div>
-          </div>
-        </div>
+        </DialogModal>
       )}
 
       {/* Modal de Salvar / Carregar */}
       {showSaveModal && (
-        <div class="modal-backdrop" onClick={() => setShowSaveModal(false)}>
-          <div class="panel-paper modal-card" onClick={e => e.stopPropagation()}>
+        <DialogModal
+          id="modal-saves"
+          labelledBy="modal-saves-title"
+          onClose={() => setShowSaveModal(false)}
+        >
             <div class="context-header">
-              <span class="context-title">Salvar e Carregar (IndexedDB)</span>
-              <button class="btn btn-close-x" onClick={() => setShowSaveModal(false)}>Fechar</button>
+              <h2 id="modal-saves-title" class="context-title">Salvar e Carregar (IndexedDB)</h2>
+              <button type="button" class="btn btn-close-x" aria-label="Fechar" onClick={() => setShowSaveModal(false)}>✕</button>
             </div>
             <div style={{ marginBottom: 12, display: 'flex', gap: 8 }}>
               <button
@@ -2478,7 +2486,7 @@ export function App({ scene, onExposeDebug }: AppProps) {
                 <div key={slot.id} class="prod-item">
                   <div>
                     <strong>{slot.name}</strong>
-                    <div style={{ fontSize: '0.76rem', color: 'var(--ink-muted)' }}>
+                    <div style={{ fontSize: '0.875rem', color: 'var(--ink-muted)' }}>
                       Turno {slot.turn} · Era {slot.era} · {new Date(slot.savedAt).toLocaleString('pt-BR')}
                     </div>
                   </div>
@@ -2488,10 +2496,9 @@ export function App({ scene, onExposeDebug }: AppProps) {
                   </div>
                 </div>
               ))}
-              {saves.length === 0 && <div style={{ fontSize: '0.84rem', color: 'var(--ink-muted)' }}>Nenhum salvamento gravado ainda.</div>}
+              {saves.length === 0 && <div style={{ fontSize: '0.875rem', color: 'var(--ink-muted)' }}>Nenhum salvamento gravado ainda.</div>}
             </div>
-          </div>
-        </div>
+        </DialogModal>
       )}
 
       {showCultureModal && (
@@ -2528,17 +2535,21 @@ export function App({ scene, onExposeDebug }: AppProps) {
 
       {/* Abertura em Cordel do Capítulo */}
       {openingScenario && (
-        <div class="modal-backdrop" onClick={() => setOpeningScenario(null)}>
-          <div class="panel-paper modal-card" style={{ maxWidth: 620, textAlign: 'center' }} onClick={e => e.stopPropagation()}>
+        <DialogModal
+          id="modal-cordel-opening"
+          labelledBy="modal-cordel-opening-title"
+          cardStyle={{ maxWidth: 620, textAlign: 'center' }}
+          onClose={() => setOpeningScenario(null)}
+        >
             <div class="cordel-border" style={{ padding: 14, marginBottom: 12 }}>
-              <div style={{ fontSize: '0.78rem', letterSpacing: '0.1em', color: 'var(--cyan)' }}>{openingScenario.period}</div>
-              <h2 style={{ fontSize: '1.55rem', margin: '4px 0 10px' }}>{openingScenario.name}</h2>
+              <div style={{ fontSize: '0.875rem', letterSpacing: '0.1em', color: 'var(--cyan)' }}>{openingScenario.period}</div>
+              <h2 id="modal-cordel-opening-title" style={{ fontSize: '1.55rem', margin: '4px 0 10px' }}>{openingScenario.name}</h2>
               <div style={{ fontStyle: 'italic', lineHeight: 1.6, fontSize: '0.95rem', color: '#e6f0ff' }}>
                 {openingScenario.openingCordel?.map((line, i) => <div key={i}>{line}</div>)}
               </div>
             </div>
             {openingScenario.objectives && openingScenario.objectives.length > 0 && (
-              <div style={{ textAlign: 'left', fontSize: '0.82rem', marginBottom: 12 }}>
+              <div style={{ textAlign: 'left', fontSize: '0.875rem', marginBottom: 12 }}>
                 <strong>Objetivos do Capítulo (até 3 ★):</strong>
                 {openingScenario.objectives.map(o => (
                   <div key={o.id} style={{ marginTop: 4 }}>
@@ -2566,8 +2577,7 @@ export function App({ scene, onExposeDebug }: AppProps) {
                 Iniciar Capítulo
               </button>
             </div>
-          </div>
-        </div>
+        </DialogModal>
       )}
 
       {/* Tela de Vitória / Derrota: Primeira Página da Gazeta da Terra Brasilis + Cordel de 4 Estrofes + Replay */}
@@ -2580,16 +2590,22 @@ export function App({ scene, onExposeDebug }: AppProps) {
           : undefined
         const whatIfVariant = activeScenario?.whatIfVariantId ? data.scenarios[activeScenario.whatIfVariantId] : undefined
         return (
-          <div class="modal-backdrop" data-screen="victory" data-active="true">
-            <div class="panel-paper modal-card" style={{ maxWidth: 740, textAlign: 'left' }}>
+          <DialogModal
+            id="modal-victory"
+            labelledBy="modal-victory-title"
+            closeOnBackdrop={false}
+            closeOnEsc={false}
+            backdropProps={{ 'data-screen': 'victory', 'data-active': 'true' } as Record<string, string>}
+            cardStyle={{ maxWidth: 740, textAlign: 'left' }}
+          >
               <div style={{ borderTop: '3px solid var(--gold)', borderBottom: '1.5px solid var(--border-strong)', padding: '6px 0', textAlign: 'center', marginBottom: 10 }}>
-                <div style={{ fontSize: '0.72rem', letterSpacing: '0.16em', color: 'var(--cyan)' }}>{chronicle.editionLabel}</div>
-                <h2 style={{ fontSize: '1.75rem', fontStyle: 'italic', letterSpacing: '0.08em', margin: '2px 0', color: 'var(--gold-bright)' }}>{chronicle.paperName}</h2>
+                <div style={{ fontSize: '0.875rem', letterSpacing: '0.16em', color: 'var(--cyan)' }}>{chronicle.editionLabel}</div>
+                <h2 id="modal-victory-title" style={{ fontSize: '1.75rem', fontStyle: 'italic', letterSpacing: '0.08em', margin: '2px 0', color: 'var(--gold-bright)' }}>{chronicle.paperName}</h2>
               </div>
 
               <h3 style={{ fontSize: '1.22rem', textAlign: 'center', marginBottom: 4, color: '#ffffff' }}>{chronicle.headline}</h3>
-              <p style={{ textAlign: 'center', fontSize: '0.84rem', color: 'var(--ink-muted)', marginBottom: 10 }}>{chronicle.subheadline}</p>
-              <p style={{ fontSize: '0.84rem', lineHeight: 1.5, marginBottom: 12 }}>{chronicle.leadParagraph}</p>
+              <p style={{ textAlign: 'center', fontSize: '0.875rem', color: 'var(--ink-muted)', marginBottom: 10 }}>{chronicle.subheadline}</p>
+              <p style={{ fontSize: '0.875rem', lineHeight: 1.5, marginBottom: 12 }}>{chronicle.leadParagraph}</p>
 
               {lastGuerraNotice && (
                 <div
@@ -2625,7 +2641,7 @@ export function App({ scene, onExposeDebug }: AppProps) {
                       textAlign: 'center',
                     }}
                   >
-                    <div style={{ fontWeight: 700, fontSize: '0.86rem', marginBottom: 4 }}>
+                    <div style={{ fontWeight: 700, fontSize: '0.875rem', marginBottom: 4 }}>
                       Resultado Compartilhável — Desafio do Dia ({grid.dateKey})
                     </div>
                     <pre
@@ -2677,7 +2693,7 @@ export function App({ scene, onExposeDebug }: AppProps) {
                       </span>
                     )}
                   </div>
-                  <div style={{ fontSize: '0.75rem', color: 'var(--ink-muted)', marginBottom: 4 }}>
+                  <div style={{ fontSize: '0.875rem', color: 'var(--ink-muted)', marginBottom: 4 }}>
                     <strong>Personagens históricos:</strong> {activeScenario.historicalSheet.figures.join(', ')}
                   </div>
                   <div><strong>O que aconteceu de fato:</strong> {activeScenario.historicalSheet.whatHappened}</div>
@@ -2686,7 +2702,7 @@ export function App({ scene, onExposeDebug }: AppProps) {
 
               <div class="cordel-border" style={{ padding: 10, marginBottom: 12, background: 'var(--jacaranda-mid)', borderRadius: 6 }}>
                 <div style={{ fontWeight: 800, textAlign: 'center', marginBottom: 8, color: 'var(--gold-bright)' }}>{chronicle.cordelTitle}</div>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 10, fontSize: '0.78rem', lineHeight: 1.45, fontStyle: 'italic' }}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 10, fontSize: '0.875rem', lineHeight: 1.45, fontStyle: 'italic' }}>
                   {chronicle.cordelStanzas.map((stanza, si) => (
                     <div key={si}>
                       {stanza.map((line, li) => <div key={li}>{line}</div>)}
@@ -2730,8 +2746,7 @@ export function App({ scene, onExposeDebug }: AppProps) {
                 </button>
                 <button class="btn" data-hint="Menu Principal|Retorna à tela inicial." onClick={() => setScreen('title')}>Menu Principal</button>
               </div>
-            </div>
-          </div>
+          </DialogModal>
         )
       })()}
       {activeHint && (
