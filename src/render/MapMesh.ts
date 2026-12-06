@@ -11,6 +11,11 @@ import {
   createMountainRockMaterial,
   createTerrainTileMaterial,
 } from './TileGeometry'
+import {
+  buildVegetationMeshes,
+  collectTileVegetation,
+  type VegetationPlacement,
+} from './VegetationBuilder'
 
 export const HEX_RADIUS = 1.0
 export const TILE_HEIGHT_BASE = 0.40
@@ -163,9 +168,8 @@ export class MapMesh {
   private reducedMotion = false
   private phase1PreloadStarted = false
   private phase1Ready = false
-  private treeCanopyMesh: THREE.InstancedMesh | null = null
-  private treeUpperCanopyMesh: THREE.InstancedMesh | null = null
-  private treeTrunkMesh: THREE.InstancedMesh | null = null
+  private vegetationMeshes: THREE.InstancedMesh[] = []
+  private vegetationMaterials: THREE.Material[] = []
   private hillConeMesh: THREE.InstancedMesh | null = null
   private waterFoamMesh: THREE.InstancedMesh | null = null
   private parchmentOutlineMesh: THREE.InstancedMesh | null = null
@@ -351,15 +355,7 @@ export class MapMesh {
       Array<{ x: number; y: number; z: number; rotY: number; scale: number }>
     >()
 
-    const treePositions: Array<{
-      x: number
-      y: number
-      z: number
-      scale: number
-      color: string
-      upperColor: string
-      style: 'forest' | 'cactus' | 'araucaria' | 'savanna'
-    }> = []
+    const vegetationPlacements: VegetationPlacement[] = []
     const mountainPositions: Array<{ x: number; y: number; z: number; scale: number; hScale: number; color: string }> = []
     const foamPositions: Array<{ x: number; z: number }> = []
     const parchmentPositions: Array<{ x: number; y: number; z: number }> = []
@@ -536,70 +532,8 @@ export class MapMesh {
 
       if (fog === 0) return
 
-      // Vegetação low-poly estilizada por bioma brasileiro
-      if (tile.biome !== 'agua' && !tile.cityId && !(tile.relief === 'serra' && hasGltfMountains)) {
-        const hash = Math.abs(Math.sin(tile.q * 12.9898 + tile.r * 78.233) * 43758.5453) % 1
-        if (tile.nativeForest && !tile.deforested) {
-          const count = tile.biome === 'amazonia' ? 3 : 2
-          for (let i = 0; i < count; i += 1) {
-            const ang = (i / count) * Math.PI * 2 + hash * 4.2
-            const rad = 0.24 + ((hash * (i + 2.3)) % 0.34)
-            const isAm = tile.biome === 'amazonia'
-            treePositions.push({
-              x: x + Math.cos(ang) * rad,
-              y: treeBaseY,
-              z: z + Math.sin(ang) * rad,
-              scale: isAm ? 0.35 : 0.29,
-              color: isAm ? '#16522a' : '#216e40',
-              upperColor: isAm ? '#2a8543' : '#3a9b56',
-              style: 'forest',
-            })
-          }
-        } else if (tile.biome === 'cerrado' && hash > 0.32) {
-          const isIpe = hash > 0.68
-          treePositions.push({
-            x: x + (hash - 0.5) * 0.42,
-            y: treeBaseY,
-            z: z + ((hash * 3) % 0.42) - 0.21,
-            scale: 0.23,
-            color: isIpe ? '#d9a416' : '#6c7a2e',
-            upperColor: isIpe ? '#ffe047' : '#8da33c',
-            style: 'savanna',
-          })
-        } else if (tile.biome === 'caatinga' && hash > 0.34) {
-          treePositions.push({
-            x: x + (hash - 0.5) * 0.42,
-            y: h,
-            z: z + ((hash * 5) % 0.42) - 0.21,
-            scale: 0.22,
-            color: tile.seasonalState === 'chuva' ? '#4d9435' : '#6f874d',
-            upperColor: tile.seasonalState === 'chuva' ? '#6eb84f' : '#8aa663',
-            style: 'cactus',
-          })
-        } else if (tile.biome === 'pampa' && hash > 0.56) {
-          // Araucárias icônicas do Sul
-          treePositions.push({
-            x: x + (hash - 0.5) * 0.44,
-            y: h,
-            z: z + ((hash * 7) % 0.44) - 0.22,
-            scale: 0.24,
-            color: '#2c5e2c',
-            upperColor: '#43853a',
-            style: 'araucaria',
-          })
-        } else if (tile.biome === 'pantanal' && hash > 0.42) {
-          const isPinkIpe = hash > 0.7
-          treePositions.push({
-            x: x + (hash - 0.5) * 0.4,
-            y: h,
-            z: z + ((hash * 3) % 0.4) - 0.2,
-            scale: 0.24,
-            color: isPinkIpe ? '#c95788' : '#357d4a',
-            upperColor: isPinkIpe ? '#f595bd' : '#53a867',
-            style: 'forest',
-          })
-        }
-      }
+      // Vegetação multi-espécie (palmeira, árvore grande, arbusto, mata densa + variantes regionais)
+      collectTileVegetation(tile, x, treeBaseY, z, fog, this.quality, vegetationPlacements)
 
       // Serras com múltiplos picos rochosos em destaque de diorama
       if (tile.relief === 'serra' && !hasGltfMountains) {
@@ -943,84 +877,14 @@ export class MapMesh {
       }
     }
 
-    // 2. Vegetação instanciada em duas camadas (tronco + copa base + copa superior ensolarada)
-    if (treePositions.length > 0) {
-      const trunkGeo = new THREE.CylinderGeometry(0.045, 0.072, 0.28, 5)
-      const trunkMat = new THREE.MeshStandardMaterial({ color: '#6b4728', roughness: 0.94, flatShading: true })
-      const canopyGeo = new THREE.DodecahedronGeometry(0.28, 0)
-      applyVerticalGradientColors(canopyGeo, 0.78, 1.0)
-      const canopyMat = new THREE.MeshStandardMaterial({ roughness: 0.8, flatShading: true, vertexColors: true })
-      const upperGeo = new THREE.IcosahedronGeometry(0.22, 0)
-      applyVerticalGradientColors(upperGeo, 0.78, 1.0)
-      const upperMat = new THREE.MeshStandardMaterial({ roughness: 0.74, flatShading: true, vertexColors: true })
-
-      this.treeTrunkMesh = new THREE.InstancedMesh(trunkGeo, trunkMat, treePositions.length)
-      this.treeCanopyMesh = new THREE.InstancedMesh(canopyGeo, canopyMat, treePositions.length)
-      this.treeUpperCanopyMesh = new THREE.InstancedMesh(upperGeo, upperMat, treePositions.length)
-      this.treeCanopyMesh.castShadow = this.quality !== 'baixa'
-      this.treeCanopyMesh.receiveShadow = this.quality !== 'baixa'
-      this.treeUpperCanopyMesh.castShadow = this.quality !== 'baixa'
-      this.treeTrunkMesh.raycast = () => {}
-      this.treeCanopyMesh.raycast = () => {}
-      this.treeUpperCanopyMesh.raycast = () => {}
-
-      treePositions.forEach((tp, idx) => {
-        const s = tp.scale / 0.28
-        const rot = idx * 0.73
-
-        // Trunk
-        dummy.position.set(tp.x, tp.y + (tp.style === 'araucaria' ? 0.19 : 0.12) * s, tp.z)
-        dummy.scale.set(
-          tp.style === 'cactus' ? s * 0.8 : s,
-          tp.style === 'araucaria' ? s * 1.45 : tp.style === 'cactus' ? s * 1.55 : s,
-          tp.style === 'cactus' ? s * 0.8 : s,
-        )
-        dummy.rotation.set(0, rot, 0)
-        dummy.updateMatrix()
-        this.treeTrunkMesh!.setMatrixAt(idx, dummy.matrix)
-
-        // Lower canopy / cactus body
-        if (tp.style === 'cactus') {
-          dummy.position.set(tp.x, tp.y + 0.24 * s, tp.z)
-          dummy.scale.set(s * 0.42, s * 1.35, s * 0.42)
-        } else if (tp.style === 'araucaria') {
-          dummy.position.set(tp.x, tp.y + 0.42 * s, tp.z)
-          dummy.scale.set(s * 1.35, s * 0.36, s * 1.35)
-        } else {
-          dummy.position.set(tp.x, tp.y + 0.32 * s, tp.z)
-          dummy.scale.set(s * 1.05, s * 0.86, s * 1.05)
-        }
-        dummy.updateMatrix()
-        this.treeCanopyMesh!.setMatrixAt(idx, dummy.matrix)
-        col.set(tp.color)
-        this.treeCanopyMesh!.setColorAt(idx, col)
-
-        // Upper sunlit crown / cactus side arm
-        if (tp.style === 'cactus') {
-          dummy.position.set(tp.x + Math.cos(rot) * 0.11 * s, tp.y + 0.3 * s, tp.z + Math.sin(rot) * 0.11 * s)
-          dummy.scale.set(s * 0.32, s * 0.62, s * 0.32)
-        } else if (tp.style === 'araucaria') {
-          dummy.position.set(tp.x, tp.y + 0.5 * s, tp.z)
-          dummy.scale.set(s * 0.9, s * 0.25, s * 0.9)
-        } else {
-          dummy.position.set(
-            tp.x + Math.cos(rot) * 0.06 * s,
-            tp.y + 0.48 * s,
-            tp.z + Math.sin(rot) * 0.06 * s,
-          )
-          dummy.scale.set(s * 0.88, s * 0.76, s * 0.88)
-        }
-        dummy.updateMatrix()
-        this.treeUpperCanopyMesh!.setMatrixAt(idx, dummy.matrix)
-        col.set(tp.upperColor)
-        this.treeUpperCanopyMesh!.setColorAt(idx, col)
-      })
-      this.treeTrunkMesh.instanceMatrix.needsUpdate = true
-      this.treeCanopyMesh.instanceMatrix.needsUpdate = true
-      this.treeUpperCanopyMesh.instanceMatrix.needsUpdate = true
-      if (this.treeCanopyMesh.instanceColor) this.treeCanopyMesh.instanceColor.needsUpdate = true
-      if (this.treeUpperCanopyMesh.instanceColor) this.treeUpperCanopyMesh.instanceColor.needsUpdate = true
-      this.group.add(this.treeTrunkMesh, this.treeCanopyMesh, this.treeUpperCanopyMesh)
+    // 2. Vegetação instanciada (4 espécies: palmeiras, árvores grandes, arbustos e mata densa)
+    if (vegetationPlacements.length > 0) {
+      const built = buildVegetationMeshes(vegetationPlacements, this.quality)
+      this.vegetationMeshes = built.meshes
+      this.vegetationMaterials = built.materials
+      for (const m of built.meshes) {
+        this.group.add(m)
+      }
     }
 
     // 3. Picos de serra instanciados (múltiplos picos com sombras reais)
@@ -1354,9 +1218,15 @@ export class MapMesh {
       else this.landTileMesh.material.dispose()
       this.landTileMesh = null
     }
-    disposeMesh(this.treeCanopyMesh)
-    disposeMesh(this.treeUpperCanopyMesh)
-    disposeMesh(this.treeTrunkMesh)
+    for (const vm of this.vegetationMeshes) {
+      this.group.remove(vm)
+      // Geometrias são reutilizadas no cache de VegetationBuilder
+    }
+    this.vegetationMeshes = []
+    for (const vmat of this.vegetationMaterials) {
+      vmat.dispose()
+    }
+    this.vegetationMaterials = []
     disposeMesh(this.hillConeMesh)
     disposeMesh(this.waterPlane)
     disposeMesh(this.waterFoamMesh)
@@ -1374,9 +1244,6 @@ export class MapMesh {
     this.raycastKeysMap.clear()
     this.tileMesh = null
     this.tileSkirtMesh = null
-    this.treeCanopyMesh = null
-    this.treeUpperCanopyMesh = null
-    this.treeTrunkMesh = null
     this.hillConeMesh = null
     this.waterPlane = null
     this.waterFoamMesh = null
