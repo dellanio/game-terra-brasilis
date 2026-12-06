@@ -188,12 +188,18 @@ export function EnemyHoverPopup({
     const canAttack = combatPreview.preview.canAttack && isAttackableNow
     const hasNumbers = combatPreview.preview.attackerStrength > 0 || combatPreview.preview.defenderStrength > 0
     const lethal = canAttack && combatPreview.preview.expectedDefenderDamage >= combatPreview.targetHp
+    const alreadySpentAttack = Boolean(selectedUnit.hasAttacked && !selectedUnit.extraAttackAvailable)
+    const combatTagLabel = canAttack
+      ? (lethal ? 'Golpe letal!' : 'Pode atacar')
+      : alreadySpentAttack
+        ? 'Sem ataque'
+        : 'Fora de alcance'
     return (
       <div class={`enemy-popup-combat${canAttack ? '' : ' is-muted'}`}>
         <div class="enemy-popup-combat-head">
           <span>Combate vs {myName}</span>
           <span class={`enemy-popup-combat-tag${canAttack ? (lethal ? ' is-lethal' : ' is-ready') : ''}`}>
-            {!canAttack ? 'Fora de alcance' : lethal ? 'Golpe letal!' : 'Pode atacar'}
+            {combatTagLabel}
           </span>
         </div>
         {canAttack && hasNumbers ? (

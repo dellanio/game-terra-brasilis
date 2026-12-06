@@ -1922,7 +1922,32 @@ html, body {
 
 .unit-state-badge.is-exhausted {
   border-color: var(--tb-border-subtle);
+  background: var(--tb-jacaranda-950);
   color: var(--tb-text-secondary);
+}
+
+.unit-state-badge.is-ready {
+  border-color: var(--tb-mata-400);
+  background: var(--tb-mata-900);
+  color: var(--tb-mata-300);
+}
+
+.unit-state-badge.is-attack_only {
+  border-color: var(--tb-ouro-400);
+  background: var(--tb-jacaranda-800);
+  color: var(--tb-ouro-300);
+}
+
+.unit-state-badge.is-move_only {
+  border-color: var(--tb-azulejo-400);
+  background: var(--tb-azulejo-900);
+  color: var(--tb-azulejo-300);
+}
+
+.unit-state-badge.is-fortified {
+  border-color: var(--tb-ouro-500);
+  background: var(--tb-jacaranda-800);
+  color: var(--tb-ouro-300);
 }
 
 .unit-state-badge.is-enemy {
@@ -1947,6 +1972,140 @@ html, body {
   color: var(--tb-text-primary);
   min-width: 64px;
   text-align: right;
+}
+
+.unit-actions-card {
+  margin-top: var(--tb-space-3);
+  padding: 9px 11px;
+  border-radius: var(--tb-radius-sm);
+  border: 1px solid var(--tb-border-subtle);
+  background: var(--tb-jacaranda-800);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.unit-actions-card.is-ready {
+  border-color: var(--tb-mata-600);
+}
+
+.unit-actions-card.is-attack_only {
+  border-color: var(--tb-ouro-500);
+}
+
+.unit-actions-card.is-exhausted {
+  background: var(--tb-jacaranda-950);
+  border-color: var(--tb-border-subtle);
+}
+
+.unit-actions-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.unit-actions-title {
+  font-family: var(--tb-font-ui);
+  font-size: var(--tb-type-caption-size);
+  font-weight: 700;
+  color: var(--tb-text-primary);
+}
+
+.unit-actions-counter {
+  font-family: var(--tb-font-ui);
+  font-size: var(--tb-type-caption-size);
+  font-weight: 800;
+  color: var(--tb-mata-300);
+}
+
+.unit-actions-card.is-attack_only .unit-actions-counter,
+.unit-actions-card.is-fortified .unit-actions-counter {
+  color: var(--tb-ouro-300);
+}
+
+.unit-actions-card.is-move_only .unit-actions-counter {
+  color: var(--tb-azulejo-300);
+}
+
+.unit-actions-card.is-exhausted .unit-actions-counter {
+  color: var(--tb-lacre-300);
+}
+
+.unit-actions-tracks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+}
+
+.unit-action-track {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-family: var(--tb-font-ui);
+  font-size: var(--tb-type-caption-size);
+  color: var(--tb-text-primary);
+}
+
+.unit-action-track.is-empty {
+  color: var(--tb-text-secondary);
+}
+
+.unit-action-track-label {
+  color: var(--tb-text-secondary);
+  font-weight: 600;
+}
+
+.unit-action-pips {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.unit-action-pip {
+  width: 10px;
+  height: 10px;
+  border-radius: var(--tb-radius-round);
+  border: 1.5px solid var(--tb-border-subtle);
+  background: var(--tb-surface-track);
+  display: inline-block;
+}
+
+.unit-action-pip.is-move.is-filled {
+  background: var(--tb-mata-400);
+  border-color: var(--tb-mata-300);
+}
+
+.unit-action-pip.is-attack {
+  border-radius: var(--tb-radius-xs);
+  transform: rotate(45deg);
+}
+
+.unit-action-pip.is-attack.is-filled {
+  background: var(--tb-ouro-400);
+  border-color: var(--tb-ouro-200);
+}
+
+.unit-action-track-val {
+  font-weight: 800;
+  font-size: var(--tb-type-caption-size);
+}
+
+.unit-actions-note {
+  margin: 0;
+  font-family: var(--tb-font-ui);
+  font-size: var(--tb-type-caption-size);
+  line-height: 1.3;
+  color: var(--tb-text-secondary);
+}
+
+.unit-actions-card.is-exhausted .unit-actions-note {
+  color: var(--tb-text-primary);
+}
+
+.combat-preview-reason {
+  font-size: var(--tb-type-caption-size);
+  color: var(--tb-text-secondary);
 }
 
 .tb-bar {

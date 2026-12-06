@@ -58,6 +58,7 @@ import { CityWorldPlates } from './CityWorldPlates'
 import type { CityTurnProductionUpdate } from './CityWorldPlates'
 import { EnemyHoverPopup } from './EnemyHoverPopup'
 import { EndTurnSeal } from './EndTurnSeal'
+import { getUnitTurnActionsSummary } from './unitActions'
 import { TurnChronicle, classifyChronicleKind } from './TurnChronicle'
 import type { ChronicleNotice } from './TurnChronicle'
 import { ToastStack } from './ToastStack'
@@ -2501,7 +2502,11 @@ export function App({ scene, onExposeDebug }: AppProps) {
               const ownerPlayer = state.players.find(p => p.id === selectedUnit.ownerId)
               const ownerTribe = ownerPlayer ? data.tribes[ownerPlayer.tribeId] : undefined
               const isOwnUnit = selectedUnit.ownerId === humanPlayer.id
-              const isExhausted = isOwnUnit && selectedUnit.movement <= 0 && !selectedUnit.fortified
+              const turnActions = getUnitTurnActionsSummary(
+                selectedUnit,
+                uDef,
+                isOwnUnit ? highlights.attackable.size : 0,
+              )
               const hpPct = selectedUnit.maxHp > 0 ? Math.max(0, Math.min(100, (selectedUnit.hp / selectedUnit.maxHp) * 100)) : 0
               const hpTone = getHpTone(selectedUnit.hp, selectedUnit.maxHp)
               const unitStrength = selectedUnit.isHero
@@ -2511,6 +2516,7 @@ export function App({ scene, onExposeDebug }: AppProps) {
               const strengthLabel = rangedStrength > 0
                 ? (unitStrength > 0 ? `${unitStrength}/${rangedStrength}` : String(rangedStrength))
                 : String(unitStrength)
+              const unitRange = selectedUnit.isHero ? 1 : (uDef?.range ?? 1)
               const maxLevel = selectedUnit.isHero ? 5 : 4
               const xpNeeded = selectedUnit.level * 25
               const xpLabel = selectedUnit.level >= maxLevel ? 'Máx.' : `${selectedUnit.xp}/${xpNeeded}`
@@ -2810,11 +2816,11 @@ export function App({ scene, onExposeDebug }: AppProps) {
                     </div>
                     {!isOwnUnit ? (
                       <span class="unit-state-badge is-enemy">Inimigo</span>
-                    ) : selectedUnit.fortified ? (
-                      <span class="unit-state-badge">Fortificada</span>
-                    ) : isExhausted ? (
-                      <span class="unit-state-badge is-exhausted">Sem movimento</span>
-                    ) : null}
+                    ) : (
+                      <span class={`unit-state-badge is-${turnActions.statusKind}`}>
+                        {turnActions.badgeLabel}
+                      </span>
+                    )}
                   </header>
 
                   <div class="unit-hp-row">
@@ -2838,11 +2844,64 @@ export function App({ scene, onExposeDebug }: AppProps) {
                     <span class="unit-hp-text">{selectedUnit.hp}/{selectedUnit.maxHp}</span>
                   </div>
 
+                  {isOwnUnit && (
+                    <section
+                      class={`unit-actions-card is-${turnActions.statusKind}`}
+                      aria-label="Ações da unidade neste turno"
+                      data-unit-action-status={turnActions.statusKind}
+                    >
+                      <div class="unit-actions-head">
+                        <span class="unit-actions-title">Ações no Turno</span>
+                        <span class="unit-actions-counter num-tabular">{turnActions.counterLabel}</span>
+                      </div>
+                      <div class="unit-actions-tracks">
+                        <div class={`unit-action-track${turnActions.moveLeft <= 0 ? ' is-empty' : ''}`}>
+                          <span class="unit-action-track-label">Movimento</span>
+                          <span class="unit-action-pips" aria-hidden="true">
+                            {Array.from({ length: turnActions.moveTotal }).map((_, idx) => (
+                              <span
+                                key={`m-${idx}`}
+                                class={`unit-action-pip is-move${idx < turnActions.moveLeft ? ' is-filled' : ''}`}
+                              />
+                            ))}
+                          </span>
+                          <strong class="unit-action-track-val num-tabular">
+                            {turnActions.moveLeft}/{turnActions.moveTotal}
+                          </strong>
+                        </div>
+                        {turnActions.isMilitary && (
+                          <div class={`unit-action-track${turnActions.attacksLeft <= 0 ? ' is-empty' : ''}`}>
+                            <span class="unit-action-track-label">Ataque</span>
+                            <span class="unit-action-pips" aria-hidden="true">
+                              {Array.from({ length: turnActions.attacksTotal }).map((_, idx) => (
+                                <span
+                                  key={`a-${idx}`}
+                                  class={`unit-action-pip is-attack${idx < turnActions.attacksLeft ? ' is-filled' : ''}`}
+                                />
+                              ))}
+                            </span>
+                            <strong class="unit-action-track-val num-tabular">
+                              {turnActions.attacksLeft}/{turnActions.attacksTotal}
+                            </strong>
+                          </div>
+                        )}
+                      </div>
+                      <p class="unit-actions-note">{turnActions.detailNote}</p>
+                    </section>
+                  )}
+
                   <dl class="unit-stats-grid">
-                    <div class={`unit-stat-item ${selectedUnit.movement <= 0 ? 'is-muted' : ''}`}>
-                      <dt>Movimento</dt>
-                      <dd>{selectedUnit.movement}/{selectedUnit.maxMovement}</dd>
-                    </div>
+                    {turnActions.isMilitary && isOwnUnit ? (
+                      <div class="unit-stat-item">
+                        <dt>Alcance</dt>
+                        <dd>{unitRange} hex</dd>
+                      </div>
+                    ) : (
+                      <div class={`unit-stat-item ${selectedUnit.movement <= 0 ? 'is-muted' : ''}`}>
+                        <dt>Movimento</dt>
+                        <dd>{selectedUnit.movement}/{selectedUnit.maxMovement}</dd>
+                      </div>
+                    )}
                     <div class="unit-stat-item">
                       <dt>Força</dt>
                       <dd>{strengthLabel}</dd>
@@ -2937,8 +2996,14 @@ export function App({ scene, onExposeDebug }: AppProps) {
                         </div>
                         <span class="combat-preview-hp-label">{combatPreview.targetHp}/{combatPreview.targetMaxHp}</span>
                       </div>
-                      <div class="num-tabular">Força: {combatPreview.preview.attackerStrength} vs {combatPreview.preview.defenderStrength}</div>
-                      <div class="num-tabular">Dano esperado: {combatPreview.preview.expectedDefenderDamage} · Contra-ataque: {combatPreview.preview.expectedAttackerDamage}</div>
+                      {combatPreview.preview.canAttack ? (
+                        <>
+                          <div class="num-tabular">Força: {combatPreview.preview.attackerStrength} vs {combatPreview.preview.defenderStrength}</div>
+                          <div class="num-tabular">Dano esperado: {combatPreview.preview.expectedDefenderDamage} · Contra-ataque: {combatPreview.preview.expectedAttackerDamage}</div>
+                        </>
+                      ) : (
+                        <div class="combat-preview-reason">{combatPreview.preview.reason ?? 'Alvo fora do alcance.'}</div>
+                      )}
                     </div>
                   )}
                 </div>
