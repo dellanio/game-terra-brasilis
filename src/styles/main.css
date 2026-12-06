@@ -868,6 +868,36 @@ html, body {
   background: rgba(236, 196, 104, 0.08);
 }
 
+.hud-res-cell.is-interactive {
+  appearance: none;
+  border: 1px solid rgba(91, 164, 218, 0.34);
+  background: rgba(30, 86, 135, 0.14);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.hud-res-cell.is-interactive:hover {
+  background: rgba(30, 86, 135, 0.34);
+  border-color: rgba(91, 164, 218, 0.58);
+}
+
+.hud-res-cell.is-interactive:active {
+  transform: var(--tb-press);
+}
+
+.hud-res-cell.is-interactive.is-open {
+  background: rgba(30, 86, 135, 0.42);
+  border-color: var(--tb-ouro-400);
+  box-shadow: inset 0 -2px 0 var(--tb-ouro-400);
+}
+
+.hud-res-cell.is-interactive.is-ready {
+  border-color: rgba(236, 196, 104, 0.65);
+  background: rgba(201, 149, 50, 0.16);
+}
+
 .hud-res-cell.is-alert {
   box-shadow: inset 0 -2px 0 var(--tb-lacre-500);
 }
@@ -1157,6 +1187,12 @@ html, body {
   color: var(--tb-text-accent);
   border-color: var(--tb-border-strong);
   box-shadow: inset 0 -2px 0 var(--tb-ouro-400);
+}
+
+.hud-icon-btn.is-attention {
+  border-color: var(--tb-ouro-400);
+  color: var(--tb-ouro-300);
+  box-shadow: var(--tb-glow-ready);
 }
 
 .hud-icon-btn:disabled {
@@ -3008,6 +3044,865 @@ html, body {
   background-size: 8px 8px;
   border-radius: 4px 4px 0 0;
   flex: none;
+}
+
+/* ==========================================================================
+   ÁRVORE TECNOLÓGICA HORIZONTAL — TIMELINE CARTOGRÁFICA (ESTILO CIV VI)
+   ========================================================================== */
+.tech-tree-modal-card {
+  width: min(1440px, 96vw);
+  height: min(90vh, 880px);
+  max-height: 92vh;
+  padding: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  background: var(--tb-jacaranda-900);
+  border: 2px solid var(--tb-ouro-500);
+}
+
+.tech-tree-modal-card .modal-frieze {
+  margin: 0;
+}
+
+.tech-tree-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 9px 18px;
+  background: linear-gradient(180deg, rgba(46, 30, 19, 0.96), rgba(28, 17, 11, 0.98));
+  border-bottom: 1px solid rgba(201, 149, 50, 0.42);
+  flex: none;
+}
+
+.tech-tree-header-left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.tech-tree-title-block {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.tech-tree-title {
+  margin: 0;
+  font-family: var(--tb-font-display);
+  font-size: 1.35rem;
+  font-weight: 700;
+  color: var(--tb-ouro-300);
+  letter-spacing: 0.03em;
+  line-height: 1.15;
+}
+
+.tech-tree-subtitle {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+  font-size: 0.875rem;
+  color: var(--tb-text-secondary);
+}
+
+.tech-sep {
+  color: rgba(201, 149, 50, 0.55);
+}
+
+.tech-rate-pill {
+  color: #7cc4f8;
+  font-weight: 700;
+}
+
+.tech-current-pill strong {
+  color: var(--tb-velino-50);
+}
+
+.tech-tree-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  padding: 6px 18px;
+  background: #21150e;
+  border-bottom: 1px solid rgba(201, 149, 50, 0.34);
+  flex: none;
+}
+
+.tech-era-pills {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.tech-era-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 32px;
+  padding: 3px 9px;
+  border-radius: var(--tb-radius-sm);
+  border: 1px solid rgba(201, 149, 50, 0.38);
+  background: rgba(46, 30, 19, 0.85);
+  color: var(--tb-velino-100);
+  font-family: var(--tb-font-ui);
+  font-size: 0.875rem;
+  cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease, transform 140ms ease;
+}
+
+.tech-era-pill:hover {
+  background: rgba(82, 54, 32, 0.92);
+  border-color: var(--tb-ouro-400);
+}
+
+.tech-era-pill.is-current {
+  background: rgba(30, 86, 135, 0.45);
+  border-color: var(--tb-ouro-400);
+  box-shadow: inset 0 -2px 0 var(--tb-ouro-400);
+}
+
+.tech-era-pill.is-locked {
+  opacity: 0.78;
+}
+
+.tech-era-pill-roman {
+  font-family: var(--tb-font-display);
+  font-weight: 700;
+  color: var(--tb-ouro-300);
+}
+
+.tech-era-pill-name {
+  font-weight: 600;
+}
+
+.tech-era-pill-count {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(14, 8, 4, 0.55);
+  color: var(--tb-text-secondary);
+  font-size: 0.875rem;
+}
+
+.tech-tree-legend {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  font-size: 0.875rem;
+  color: var(--tb-text-secondary);
+}
+
+.tech-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.tech-legend-item i {
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+  display: inline-block;
+  border: 1.5px solid rgba(20, 12, 7, 0.7);
+}
+
+.tech-legend-item.is-completed i {
+  background: #4ea86a;
+}
+
+.tech-legend-item.is-active i {
+  background: #3a8fd6;
+}
+
+.tech-legend-item.is-available i {
+  background: #f0e3c7;
+  border-color: #c99532;
+}
+
+.tech-legend-item.is-locked i {
+  background: #a99b81;
+}
+
+/* Viewport horizontal scrollável + fundo pergaminho cartográfico */
+.tech-timeline-viewport {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 280px;
+  overflow-x: auto;
+  overflow-y: auto;
+  cursor: grab;
+  background-color: #cfc0a2;
+  background-image:
+    radial-gradient(circle at 18% 24%, rgba(255, 246, 224, 0.34), transparent 52%),
+    radial-gradient(circle at 78% 72%, rgba(128, 96, 52, 0.16), transparent 55%),
+    repeating-linear-gradient(
+      0deg,
+      rgba(92, 71, 44, 0.055) 0px,
+      rgba(92, 71, 44, 0.055) 1px,
+      transparent 1px,
+      transparent 56px
+    ),
+    repeating-linear-gradient(
+      90deg,
+      rgba(92, 71, 44, 0.055) 0px,
+      rgba(92, 71, 44, 0.055) 1px,
+      transparent 1px,
+      transparent 56px
+    );
+  scrollbar-color: var(--tb-ouro-500) #23160d;
+  scrollbar-width: thin;
+}
+
+.tech-timeline-viewport.is-dragging {
+  cursor: grabbing;
+  user-select: none;
+}
+
+.tech-timeline-canvas {
+  position: relative;
+  min-height: 100%;
+}
+
+/* Faixas verticais de cada Era na Timeline */
+.tech-era-band {
+  position: absolute;
+  top: 0;
+  border-right: 2px dashed rgba(94, 72, 43, 0.32);
+  background: rgba(246, 237, 214, 0.14);
+  pointer-events: none;
+}
+
+.tech-era-band.is-alt {
+  background: rgba(110, 84, 49, 0.09);
+}
+
+.tech-era-band.is-current {
+  background: rgba(44, 118, 178, 0.075);
+}
+
+.tech-era-band.is-locked {
+  background: rgba(74, 58, 38, 0.13);
+}
+
+.tech-era-band-head {
+  position: sticky;
+  top: 0;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 0 18px;
+  background: linear-gradient(180deg, rgba(42, 28, 18, 0.94), rgba(30, 19, 12, 0.92));
+  border-bottom: 2px solid rgba(201, 149, 50, 0.55);
+  box-shadow: 0 3px 10px rgba(20, 12, 7, 0.25);
+}
+
+.tech-era-band.is-current .tech-era-band-head {
+  background: linear-gradient(180deg, rgba(24, 62, 97, 0.95), rgba(18, 44, 70, 0.95));
+  border-bottom-color: var(--tb-ouro-400);
+}
+
+.tech-era-band-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--tb-velino-50);
+  font-family: var(--tb-font-display);
+  font-size: 1rem;
+  white-space: nowrap;
+}
+
+.tech-era-roman-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 4px;
+  background: rgba(201, 149, 50, 0.24);
+  border: 1px solid rgba(236, 196, 104, 0.5);
+  color: var(--tb-ouro-300);
+  font-size: 0.875rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+}
+
+.tech-era-band-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.875rem;
+  color: var(--tb-velino-100);
+  white-space: nowrap;
+}
+
+.tech-era-gate {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.875rem;
+  font-weight: 700;
+}
+
+.tech-era-gate.is-open {
+  background: rgba(43, 122, 75, 0.34);
+  color: #a4ebc0;
+  border: 1px solid rgba(91, 196, 134, 0.45);
+}
+
+.tech-era-gate.is-closed {
+  background: rgba(138, 88, 34, 0.35);
+  color: #f4d399;
+  border: 1px solid rgba(234, 161, 90, 0.45);
+}
+
+/* Camada SVG de Conexões Ortogonais e Nós Circulares */
+.tech-timeline-edges {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.tech-edge-casing {
+  fill: none;
+  stroke: rgba(246, 238, 218, 0.58);
+  stroke-width: 5.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.tech-edge-line {
+  fill: none;
+  stroke-width: 2.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: stroke 160ms ease, stroke-width 160ms ease, opacity 160ms ease;
+}
+
+.tech-edge-group.is-locked .tech-edge-line {
+  stroke: #5b4b36;
+  stroke-dasharray: 8 5;
+}
+
+.tech-edge-group.is-ready .tech-edge-line {
+  stroke: #1b659e;
+  stroke-width: 3;
+}
+
+.tech-edge-group.is-completed .tech-edge-line {
+  stroke: #236e42;
+  stroke-width: 3.2;
+}
+
+.tech-edge-group.is-highlighted .tech-edge-casing {
+  stroke: rgba(255, 244, 210, 0.92);
+  stroke-width: 7;
+}
+
+.tech-edge-group.is-highlighted .tech-edge-line {
+  stroke: #9c6a12;
+  stroke-width: 3.8;
+  stroke-dasharray: none;
+}
+
+.tech-edge-group.is-highlighted.is-ready .tech-edge-line {
+  stroke: #155c99;
+}
+
+.tech-edge-group.is-highlighted.is-completed .tech-edge-line {
+  stroke: #1c6b3d;
+}
+
+.tech-edge-group.is-dimmed {
+  opacity: 0.28;
+}
+
+.tech-connector-pin {
+  fill: #e8dcc0;
+  stroke: #5b4b36;
+  stroke-width: 2;
+}
+
+.tech-pin-group.is-completed .tech-connector-pin {
+  fill: #5bc486;
+  stroke: #1c5935;
+}
+
+.tech-pin-group.is-active .tech-connector-pin {
+  fill: #5ba4da;
+  stroke: #164872;
+}
+
+.tech-pin-group.is-available .tech-connector-pin {
+  fill: #f6dc92;
+  stroke: #8f641b;
+}
+
+.tech-pin-group.is-highlighted .tech-connector-pin {
+  stroke: #9c6a12;
+  stroke-width: 2.5;
+}
+
+/* Cartão Individual de Tecnologia (moldura dupla pergaminho estilo Civ VI) */
+.tech-node-card {
+  position: absolute;
+  z-index: 3;
+  transition: opacity 150ms ease, transform 150ms ease;
+}
+
+.tech-node-card.is-dimmed {
+  opacity: 0.56;
+}
+
+.tech-node-surface {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border-radius: 10px;
+  border: 1.5px solid #6b593e;
+  background: linear-gradient(180deg, #e5d8bc 0%, #d8c8a7 100%);
+  color: #1e140a;
+  box-shadow:
+    inset 0 0 0 2px rgba(255, 249, 234, 0.42),
+    inset 0 -1px 0 rgba(70, 52, 28, 0.28),
+    0 3px 8px rgba(32, 22, 12, 0.24);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  text-align: left;
+  cursor: pointer;
+  overflow: hidden;
+  transition: transform 150ms ease, border-color 150ms ease, box-shadow 150ms ease, background 150ms ease;
+}
+
+.tech-node-surface:hover {
+  transform: translateY(-2px);
+  box-shadow:
+    inset 0 0 0 2px rgba(255, 248, 226, 0.65),
+    0 6px 14px rgba(28, 18, 9, 0.32);
+}
+
+/* Estados dos cartões */
+.tech-node-card.is-available .tech-node-surface {
+  background: linear-gradient(180deg, #f5ebd4 0%, #e7d8b6 100%);
+  border-color: #8c6422;
+  box-shadow:
+    inset 0 0 0 2px rgba(255, 250, 236, 0.72),
+    0 4px 10px rgba(42, 28, 12, 0.24);
+}
+
+.tech-node-card.is-available .tech-node-surface:hover {
+  border-color: #c99532;
+  box-shadow:
+    inset 0 0 0 2px rgba(255, 244, 206, 0.88),
+    0 0 0 2px rgba(201, 149, 50, 0.35),
+    0 7px 16px rgba(32, 20, 9, 0.34);
+}
+
+.tech-node-card.is-active .tech-node-surface {
+  background: linear-gradient(180deg, #d7e8f6 0%, #bfd8ec 100%);
+  border: 2px solid #1b5c91;
+  box-shadow:
+    inset 0 0 0 2px rgba(240, 249, 255, 0.72),
+    0 0 0 2px rgba(201, 149, 50, 0.45),
+    0 6px 16px rgba(17, 48, 78, 0.3);
+}
+
+.tech-node-card.is-completed .tech-node-surface {
+  background: linear-gradient(180deg, #d8e8cd 0%, #c1d8b4 100%);
+  border-color: #2b6f45;
+  box-shadow:
+    inset 0 0 0 2px rgba(241, 252, 234, 0.62),
+    0 3px 8px rgba(22, 54, 34, 0.22);
+}
+
+.tech-node-card.is-locked .tech-node-surface {
+  background: linear-gradient(180deg, #cbbda3 0%, #bdb094 100%);
+  border-color: #6f5f47;
+  color: #2c2015;
+}
+
+.tech-node-card.is-selected .tech-node-surface {
+  border-color: var(--tb-ouro-400);
+  box-shadow:
+    inset 0 0 0 2px rgba(255, 245, 208, 0.85),
+    0 0 0 2.5px var(--tb-ouro-500),
+    0 6px 16px rgba(32, 20, 9, 0.34);
+}
+
+.tech-node-card.is-related:not(.is-selected) .tech-node-surface {
+  border-color: #9b6c19;
+}
+
+.tech-node-main {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 10px 3px 10px;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+/* Medalhão circular esquerdo + Anel de Progresso */
+.tech-node-medallion {
+  position: relative;
+  width: 50px;
+  height: 50px;
+  flex: none;
+  display: grid;
+  place-items: center;
+}
+
+.tech-ring-svg {
+  position: absolute;
+  inset: 0;
+  transform: rotate(-90deg);
+}
+
+.tech-ring-track {
+  fill: none;
+  stroke: rgba(74, 57, 36, 0.3);
+  stroke-width: 3.6;
+}
+
+.tech-ring-boost {
+  fill: none;
+  stroke: #d49422;
+  stroke-width: 3.6;
+  stroke-linecap: round;
+}
+
+.tech-ring-progress {
+  fill: none;
+  stroke: #1b72b8;
+  stroke-width: 3.8;
+  stroke-linecap: round;
+}
+
+.tech-node-card.is-completed .tech-ring-progress {
+  stroke: #267c47;
+}
+
+.tech-node-medallion-inner {
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 32% 28%, #f8f0dc 0%, #d5c197 100%);
+  border: 1.5px solid #6b5435;
+  box-shadow: inset 0 1px 2px rgba(255, 255, 255, 0.65);
+  display: grid;
+  place-items: center;
+}
+
+.tech-node-card.is-locked .tech-node-medallion-inner {
+  background: radial-gradient(circle at 32% 28%, #ded3ba 0%, #b7a788 100%);
+}
+
+.tech-node-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.tech-node-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.tech-node-name {
+  font-family: var(--tb-font-display);
+  font-size: 0.9375rem;
+  font-weight: 700;
+  line-height: 1.15;
+  color: #1c1209;
+  letter-spacing: 0.015em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tech-node-pill {
+  flex: none;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 0.875rem;
+  font-weight: 700;
+  line-height: 1.1;
+  white-space: nowrap;
+}
+
+.tech-node-pill.is-available {
+  background: #23593a;
+  color: #f6f0df;
+}
+
+.tech-node-pill.is-active {
+  background: #174f7d;
+  color: #f4f9fd;
+}
+
+.tech-node-pill.is-completed {
+  background: #1f5c38;
+  color: #eef9f1;
+}
+
+.tech-node-pill.is-locked {
+  background: rgba(65, 49, 31, 0.18);
+  color: #362719;
+  border: 1px solid rgba(65, 49, 31, 0.3);
+}
+
+/* Mini-ícones de desbloqueios dentro do cartão */
+.tech-node-unlocks {
+  display: flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 5px;
+  min-height: 26px;
+}
+
+.tech-unlock-chip {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  display: inline-grid;
+  place-items: center;
+  color: #fbf6e9;
+  border: 1.5px solid rgba(28, 18, 9, 0.52);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 1px 2px rgba(20, 12, 7, 0.25);
+  flex: none;
+}
+
+.tech-unlock-chip.is-unit {
+  background: linear-gradient(180deg, #32854f, #1f5c38);
+}
+
+.tech-unlock-chip.is-building {
+  background: linear-gradient(180deg, #a67428, #734c14);
+  border-radius: 5px;
+}
+
+.tech-unlock-chip.is-district {
+  background: linear-gradient(180deg, #276da6, #16466d);
+  border-radius: 6px;
+}
+
+.tech-unlock-chip.is-wonder {
+  background: linear-gradient(180deg, #c99227, #8a5e0d);
+  border-color: #4f3305;
+}
+
+.tech-unlock-chip.is-improvement {
+  background: linear-gradient(180deg, #b8622e, #7e3d17);
+  border-radius: 5px;
+}
+
+.tech-unlock-chip.is-bonus {
+  background: linear-gradient(180deg, #6e522b, #4a3519);
+}
+
+.tech-unlock-more {
+  font-size: 0.875rem;
+  font-weight: 700;
+  color: #3a2a19;
+}
+
+.tech-affinity-tag {
+  margin-left: auto;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: rgba(31, 92, 56, 0.16);
+  border: 1px solid rgba(31, 92, 56, 0.38);
+  color: #17492b;
+  font-size: 0.875rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+/* Faixa inferior de Impulso (Eureka), fiel ao estilo Civ VI */
+.tech-node-boost {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 10px 4px;
+  border-top: 1px solid rgba(74, 55, 31, 0.26);
+  background: rgba(68, 50, 28, 0.08);
+  color: #2f2214;
+  font-size: 0.875rem;
+  line-height: 1.2;
+  min-height: 25px;
+}
+
+.tech-node-boost.is-boosted {
+  background: rgba(38, 124, 71, 0.16);
+  color: #144929;
+  font-weight: 700;
+}
+
+.tech-boost-arrow {
+  flex: none;
+  font-weight: 800;
+  color: #6b4b16;
+}
+
+.tech-node-boost.is-boosted .tech-boost-arrow {
+  color: #1c6b3d;
+}
+
+.tech-boost-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Rodapé de inspeção detalhada da tecnologia selecionada */
+.tech-inspector-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 9px 18px;
+  background: linear-gradient(180deg, rgba(35, 22, 14, 0.98), rgba(22, 14, 9, 0.99));
+  border-top: 2px solid rgba(201, 149, 50, 0.5);
+  flex: none;
+}
+
+.tech-inspector-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.tech-inspector-head {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+
+.tech-inspector-title {
+  font-family: var(--tb-font-display);
+  font-size: 1.0625rem;
+  color: var(--tb-ouro-300);
+}
+
+.tech-inspector-meta {
+  font-size: 0.875rem;
+  color: var(--tb-text-secondary);
+}
+
+.tech-inspector-cost {
+  font-size: 0.875rem;
+  font-weight: 700;
+  color: #7cc4f8;
+}
+
+.tech-inspector-desc {
+  margin: 0;
+  font-size: 0.9375rem;
+  color: var(--tb-velino-50);
+  line-height: 1.35;
+}
+
+.tech-inspector-tags {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.tech-inspector-unlock {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--tb-velino-50);
+  background: rgba(60, 42, 26, 0.85);
+  border: 1px solid rgba(201, 149, 50, 0.35);
+}
+
+.tech-inspector-unlock.is-unit {
+  background: rgba(31, 92, 56, 0.65);
+  border-color: rgba(91, 196, 134, 0.5);
+}
+
+.tech-inspector-unlock.is-district {
+  background: rgba(24, 72, 114, 0.72);
+  border-color: rgba(91, 164, 218, 0.5);
+}
+
+.tech-inspector-unlock.is-wonder {
+  background: rgba(138, 94, 13, 0.72);
+  border-color: rgba(236, 196, 104, 0.6);
+}
+
+.tech-inspector-req {
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 0.875rem;
+  font-weight: 600;
+  background: rgba(154, 46, 38, 0.28);
+  border: 1px solid rgba(224, 86, 76, 0.52);
+  color: #ffc5bf;
+}
+
+.tech-inspector-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: none;
+}
+
+.tech-inspector-state {
+  padding: 7px 12px;
+  border-radius: var(--tb-radius-sm);
+  font-size: 0.875rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.tech-inspector-state.is-active {
+  background: rgba(27, 92, 145, 0.36);
+  border: 1px solid rgba(91, 164, 218, 0.55);
+  color: #b7dffa;
+}
+
+.tech-inspector-state.is-completed {
+  background: rgba(31, 92, 56, 0.4);
+  border: 1px solid rgba(91, 196, 134, 0.55);
+  color: #a9ecc2;
+}
+
+.tech-inspector-state.is-locked {
+  background: rgba(88, 66, 44, 0.42);
+  border: 1px solid rgba(180, 148, 106, 0.4);
+  color: var(--tb-text-secondary);
+}
+
+@media (max-width: 860px) {
+  .tech-inspector-bar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .tech-inspector-actions {
+    justify-content: flex-end;
+  }
 }
 
 .title-overlay {
@@ -5412,6 +6307,10 @@ select:focus-visible {
   .btn-continue-autosave:active,
   .map-preset-btn:hover,
   .state-flag-chip:hover {
+    transform: none !important;
+  }
+  .tech-node-surface:hover,
+  .hud-res-cell.is-interactive:active {
     transform: none !important;
   }
 }

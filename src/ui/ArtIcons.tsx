@@ -163,6 +163,17 @@ export function DiplomacyIcon() {
   )
 }
 
+export function TechTreeNavIcon() {
+  return (
+    <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
+      <circle cx="12" cy="12" r="7.2" fill="none" stroke="currentColor" stroke-width="1.6" />
+      <ellipse cx="12" cy="12" rx="7.2" ry="2.9" transform="rotate(-28 12 12)" fill="none" stroke="currentColor" stroke-width="1.35" />
+      <ellipse cx="12" cy="12" rx="2.9" ry="7.2" transform="rotate(-28 12 12)" fill="none" stroke="#ECC468" stroke-width="1.25" />
+      <circle cx="12" cy="12" r="1.7" fill="#5BA4DA" />
+    </svg>
+  )
+}
+
 export function CultureNavIcon() {
   return (
     <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">

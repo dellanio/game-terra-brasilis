@@ -58,6 +58,7 @@ import { CityWorldPlates } from './CityWorldPlates'
 import type { CityTurnProductionUpdate } from './CityWorldPlates'
 import { EnemyHoverPopup } from './EnemyHoverPopup'
 import { EndTurnSeal } from './EndTurnSeal'
+import { TechTreeModal } from './TechTreeModal'
 import { getUnitTurnActionsSummary } from './unitActions'
 import { TurnChronicle, classifyChronicleKind } from './TurnChronicle'
 import type { ChronicleNotice } from './TurnChronicle'
@@ -88,6 +89,7 @@ import {
   ScienceArtIcon,
   SettingsIcon,
   SoundIcon,
+  TechTreeNavIcon,
   TradeRouteCmdIcon,
   UnitClassIcon,
   UpgradeCmdIcon,
@@ -1338,10 +1340,17 @@ export function App({ scene, onExposeDebug }: AppProps) {
         return
       }
 
+      if (e.code === 'KeyT' && screen === 'hud' && state && humanPlayer && showTechModal) {
+        e.preventDefault()
+        setShowTechModal(false)
+        return
+      }
+
       if (screen !== 'hud' || !state || !humanPlayer || anyModalOpen()) return
 
       if (e.code === 'KeyT') {
         e.preventDefault()
+        audio.playSfx('page')
         setShowTechModal(true)
       } else if (e.code === 'KeyD') {
         e.preventDefault()
@@ -2033,6 +2042,14 @@ export function App({ scene, onExposeDebug }: AppProps) {
     setter(true)
   }
 
+  const toggleTechModal = () => {
+    if (showTechModal) {
+      setShowTechModal(false)
+    } else {
+      openDrawer(setShowTechModal)
+    }
+  }
+
   const currentTechPct = currentTech && currentTechCost > 0
     ? Math.min(100, Math.round((humanPlayer.scienceStored / currentTechCost) * 100))
     : 0
@@ -2235,13 +2252,17 @@ export function App({ scene, onExposeDebug }: AppProps) {
                 </span>
               </div>
 
-              <div
-                class="hud-res-cell hud-res-science"
-                tabIndex={0}
-                aria-label={`${t(data, 'hud.science')}: ${humanPlayer.scienceStored}, mais ${totalYields.science} por turno`}
-                data-hint={`Ciência (${humanPlayer.scienceStored} acumulada · +${totalYields.science} por turno)|Avança a pesquisa na Árvore de Tecnologias e desbloqueia novas Eras e unidades modernas.`}
+              <button
+                type="button"
+                class={`hud-res-cell hud-res-science is-interactive${showTechModal ? ' is-open' : ''}${!currentTech && availableTechs.length > 0 ? ' is-ready' : ''}`}
+                data-action="open-tech-res"
+                aria-expanded={showTechModal}
+                aria-controls="modal-tech"
+                aria-label={`Abrir Árvore Tecnológica — ${t(data, 'hud.science')}: ${humanPlayer.scienceStored}, mais ${totalYields.science} por turno. Atalho T`}
+                data-hint={`Árvore Tecnológica (${humanPlayer.scienceStored} Ciência · +${totalYields.science}/turno)|Clique aqui ou pressione T para abrir a linha do tempo tecnológica, acompanhar impulsos (-40%) e escolher sua pesquisa.`}
                 data-hint-details={`Produção científica:+${totalYields.science}/t;Pesquisa atual:${currentTech ? `${currentTech.name} (${humanPlayer.scienceStored}/${currentTechCost})` : 'Nenhuma'}`}
                 data-hint-key="T"
+                onClick={toggleTechModal}
               >
                 <ScienceArtIcon size={26} />
                 <span class="hud-res-copy">
@@ -2251,7 +2272,7 @@ export function App({ scene, onExposeDebug }: AppProps) {
                     <span class="hud-res-delta num-tabular">+{totalYields.science}/t</span>
                   </span>
                 </span>
-              </div>
+              </button>
 
               <div
                 class="hud-res-cell hud-res-culture"
@@ -2327,7 +2348,7 @@ export function App({ scene, onExposeDebug }: AppProps) {
                 ? `Pesquisa: ${currentTech.name} (${humanPlayer.scienceStored}/${currentTechCost})|Clique ou pressione T para abrir a Árvore de Tecnologias (+${totalYields.science} Ciência/turno).`
                 : 'Escolher pesquisa (T)|Escolha qual tecnologia pesquisar com sua Ciência para liberar unidades, edifícios, distritos e novas Eras.'
             }
-            onClick={() => openDrawer(setShowTechModal)}
+            onClick={toggleTechModal}
           >
             <ScienceArtIcon size={22} />
             <span class="hud-research-copy">
@@ -2359,6 +2380,22 @@ export function App({ scene, onExposeDebug }: AppProps) {
 
         {/* Direita: Menu Secundário Discreto em Ícones 44×44 + Utilidades no Canto */}
         <nav class="hud-nav-cluster" aria-label="Menu de Estado e Sistema">
+          <button
+            type="button"
+            class={`hud-icon-btn${showTechModal ? ' is-open' : ''}${!currentTech && availableTechs.length > 0 ? ' is-attention' : ''}`}
+            data-action="nav-tech"
+            aria-label="Árvore Tecnológica"
+            aria-expanded={showTechModal}
+            aria-controls="modal-tech"
+            data-hint="Árvore Tecnológica (T)|Abra a linha do tempo horizontal das Eras, veja pré-requisitos, desbloqueios, impulsos (-40%) e escolha sua pesquisa."
+            data-hint-key="T"
+            onClick={toggleTechModal}
+          >
+            <TechTreeNavIcon />
+            {!currentTech && availableTechs.length > 0 && (
+              <span class="hud-icon-pip" aria-hidden="true">!</span>
+            )}
+          </button>
           <button
             type="button"
             class={`hud-icon-btn${showDiplomacyModal ? ' is-open' : ''}`}
@@ -3317,52 +3354,17 @@ export function App({ scene, onExposeDebug }: AppProps) {
 
       {/* Modal de Tecnologias */}
       {showTechModal && (
-        <DialogModal
-          id="modal-tech"
-          labelledBy="modal-tech-title"
-          cardStyle={{ width: 'min(960px, 96vw)' }}
+        <TechTreeModal
+          state={state}
+          player={humanPlayer}
+          data={data}
+          availableTechs={availableTechs}
+          sciencePerTurn={totalYields.science}
+          onSelectTech={techId => {
+            dispatchCommand({ type: 'SELECT_TECH', playerId: humanPlayer.id, techId })
+          }}
           onClose={() => setShowTechModal(false)}
-        >
-            <div class="context-header">
-              <h2 id="modal-tech-title" class="context-title">Árvore de Tecnologias (Era {humanPlayer.era}/{state.maxEra})</h2>
-              <button type="button" class="btn btn-close-x" aria-label="Fechar" onClick={() => setShowTechModal(false)}>✕</button>
-            </div>
-            <div class="prod-list">
-              {data.techList
-                .filter(tech => tech.era <= state.maxEra)
-                .map(tech => {
-                  const done = humanPlayer.completedTechs.includes(tech.id)
-                  const active = humanPlayer.currentTechId === tech.id
-                  const avail = availableTechs.includes(tech.id)
-                  const cost = getTechCostForPlayer(state, humanPlayer, tech.id, data)
-                  const boosted = humanPlayer.techImpulses.includes(tech.id)
-                  return (
-                    <div key={tech.id} class="prod-item">
-                      <div>
-                        <strong>{tech.name}</strong> (Era {tech.era} · Custo {cost}{boosted ? ' · Impulso -40%' : ''})
-                        <div class="modal-sub-muted">{tech.effectDescription}</div>
-                      </div>
-                      {done ? (
-                        <span class="badge-status badge-peace">Concluída</span>
-                      ) : active ? (
-                        <span class="badge-status badge-neutral">Pesquisando</span>
-                      ) : (
-                        <button
-                          class="btn btn-positive"
-                          disabled={!avail}
-                          onClick={() => {
-                            dispatchCommand({ type: 'SELECT_TECH', playerId: humanPlayer.id, techId: tech.id })
-                            setShowTechModal(false)
-                          }}
-                        >
-                          Pesquisar
-                        </button>
-                      )}
-                    </div>
-                  )
-                })}
-            </div>
-        </DialogModal>
+        />
       )}
 
       {/* Modal de Diplomacia */}
