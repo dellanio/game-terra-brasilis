@@ -8,7 +8,7 @@ import type { AssetManifest } from './EntityRenderer'
 import { HEX_RADIUS, MapMesh } from './MapMesh'
 import type { HighlightSet } from './MapMesh'
 import { VfxSystem } from './VfxSystem'
-import { SUN_DIR, SUN_OFFSET } from './lighting'
+import { SUN_COLOR, SUN_DIR, SUN_OFFSET } from './lighting'
 import { GltfLibrary } from './assets/GltfLibrary'
 
 export { SUN_DIR, SUN_OFFSET } from './lighting'
@@ -45,10 +45,10 @@ const SKY_FRAGMENT_SHADER = /* glsl */ `
   void main() {
     vec3 dir = normalize(vDir);
     float h = clamp(dir.y, -0.2, 1.0);
-    // Cores autoradas em espaço linear para NeutralToneMapping + colorspace_fragment
-    vec3 horizon = vec3(0.76, 0.64, 0.45);
-    vec3 midSky = vec3(0.24, 0.52, 0.68);
-    vec3 zenith = vec3(0.06, 0.22, 0.46);
+    // Cores autoradas em espaço linear para ACESFilmicToneMapping + sRGB
+    vec3 horizon = vec3(0.84, 0.69, 0.48);
+    vec3 midSky = vec3(0.30, 0.58, 0.78);
+    vec3 zenith = vec3(0.09, 0.28, 0.54);
 
     vec3 col = mix(horizon, midSky, smoothstep(-0.04, 0.36, h));
     col = mix(col, zenith, smoothstep(0.28, 0.92, h));
@@ -102,6 +102,7 @@ export class SceneManager {
   private lowFpsDuration = 0
   private qualityWarmupSec = 1.5
   private lastShadowD = 0
+  private shadowCenterTmp = new THREE.Vector3()
   private lastEmittedBounds: CameraViewBounds | null = null
   private groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0)
   private rayTmp = new THREE.Vector3()
@@ -127,10 +128,11 @@ export class SceneManager {
     this.currentPixelRatio = Math.min(window.devicePixelRatio || 1, 2)
     this.renderer.setPixelRatio(this.currentPixelRatio)
     this.renderer.setSize(window.innerWidth, window.innerHeight)
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace
     this.renderer.shadowMap.enabled = true
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap
-    this.renderer.toneMapping = THREE.NeutralToneMapping
-    this.renderer.toneMappingExposure = 1.15
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping
+    this.renderer.toneMappingExposure = 1.0
 
     // Atmosfera tropical quente harmonizada com a cartografia em pergaminho
     this.scene.background = new THREE.Color('#e6d4b1')
@@ -139,7 +141,7 @@ export class SceneManager {
     // IBL tropical procedural (PMREM) para iluminar suavemente faces sombreadas de montanhas e unidades
     this.envRenderTarget = this.createTropicalEnvironment()
     this.scene.environment = this.envRenderTarget.texture
-    this.scene.environmentIntensity = 0.65
+    this.scene.environmentIntensity = 0.24
 
     this.camera = new THREE.PerspectiveCamera(48, window.innerWidth / window.innerHeight, 0.5, 260)
 
@@ -157,28 +159,29 @@ export class SceneManager {
     this.skyDome.raycast = () => {}
     this.scene.add(this.skyDome)
 
-    // Iluminação 3-pontos tropical: hemisfério quente + sol ~42° + contraluz sutil
-    const hemi = new THREE.HemisphereLight('#fff8eb', '#8c765a', 1.12)
+    // Iluminação realista-estilizada: céu azul-claro / chão verde-terra + sol baixo quente (~29°)
+    const hemi = new THREE.HemisphereLight('#9ecdf4', '#3f4f2c', 0.62)
     this.scene.add(hemi)
 
-    this.sunLight = new THREE.DirectionalLight('#fff2d6', 2.55)
+    this.sunLight = new THREE.DirectionalLight(SUN_COLOR, 3.65)
     this.sunLight.position.copy(SUN_OFFSET)
     this.sunLight.castShadow = true
     this.sunLight.shadow.mapSize.set(2048, 2048)
     this.sunLight.shadow.camera.near = 2
-    this.sunLight.shadow.camera.far = 120
-    this.sunLight.shadow.bias = -0.0005
-    this.sunLight.shadow.normalBias = 0.035
+    this.sunLight.shadow.camera.far = 96
+    this.sunLight.shadow.bias = -0.00035
+    this.sunLight.shadow.normalBias = 0.022
+    this.sunLight.shadow.radius = 2.6
     this.updateShadowFrustum(true)
     this.scene.add(this.sunLight)
     this.scene.add(this.sunLight.target)
 
-    this.fillLight = new THREE.DirectionalLight('#b4e2fc', 0.92)
-    this.fillLight.position.set(-SUN_OFFSET.x * 0.85, 18, -SUN_OFFSET.z * 0.85)
+    this.fillLight = new THREE.DirectionalLight('#7eb8eb', 0.22)
+    this.fillLight.position.set(-SUN_OFFSET.x * 0.85, 16, -SUN_OFFSET.z * 0.85)
     this.scene.add(this.fillLight)
 
-    this.rimLight = new THREE.DirectionalLight('#ffe1ad', 0.42)
-    this.rimLight.position.set(SUN_OFFSET.z * 0.8, 14, -SUN_OFFSET.x * 0.8)
+    this.rimLight = new THREE.DirectionalLight('#ffd79a', 0.18)
+    this.rimLight.position.set(SUN_OFFSET.z * 0.8, 12, -SUN_OFFSET.x * 0.8)
     this.scene.add(this.rimLight)
 
     this.scene.add(
@@ -373,6 +376,7 @@ export class SceneManager {
       if (z > maxZ) maxZ = z
     }
     this.mapBounds = { minX, maxX, minZ, maxZ }
+    this.updateShadowFrustum(true)
 
     this.mapMesh.rebuild(state, viewerPlayerId, data)
     this.mapMesh.updateHighlights(state, highlights)
@@ -488,27 +492,27 @@ export class SceneManager {
 
     const skyDome = new THREE.Mesh(
       new THREE.SphereGeometry(20, 16, 12),
-      new THREE.MeshBasicMaterial({ color: '#cce6f5', side: THREE.BackSide }),
+      new THREE.MeshBasicMaterial({ color: '#b4dcf7', side: THREE.BackSide }),
     )
     const groundBounce = new THREE.Mesh(
       new THREE.PlaneGeometry(40, 40),
-      new THREE.MeshBasicMaterial({ color: '#bfa57f', side: THREE.DoubleSide }),
+      new THREE.MeshBasicMaterial({ color: '#586942', side: THREE.DoubleSide }),
     )
     groundBounce.rotation.x = -Math.PI / 2
     groundBounce.position.y = -4
 
     const sunCard = new THREE.Mesh(
       new THREE.PlaneGeometry(14, 14),
-      new THREE.MeshBasicMaterial({ color: '#fff3d4', side: THREE.DoubleSide }),
+      new THREE.MeshBasicMaterial({ color: '#ffd9a0', side: THREE.DoubleSide }),
     )
-    sunCard.position.set(10, 11, 9)
+    sunCard.position.set(-12, 8.5, 8)
     sunCard.lookAt(0, 0, 0)
 
     const skyFillCard = new THREE.Mesh(
       new THREE.PlaneGeometry(16, 12),
-      new THREE.MeshBasicMaterial({ color: '#c4e6fa', side: THREE.DoubleSide }),
+      new THREE.MeshBasicMaterial({ color: '#9cd0f5', side: THREE.DoubleSide }),
     )
-    skyFillCard.position.set(-10, 8, -9)
+    skyFillCard.position.set(12, 8, -8)
     skyFillCard.lookAt(0, 0, 0)
 
     envScene.add(skyDome, groundBounce, sunCard, skyFillCard)
@@ -593,20 +597,14 @@ export class SceneManager {
     )
     this.camera.lookAt(this.target)
     this.skyDome.position.copy(this.camera.position)
-    this.sunLight.position.set(
-      this.target.x + SUN_OFFSET.x,
-      SUN_OFFSET.y,
-      this.target.z + SUN_OFFSET.z,
-    )
-    this.sunLight.target.position.copy(this.target)
     this.fillLight.position.set(
       this.target.x - SUN_OFFSET.x * 0.85,
-      18,
+      16,
       this.target.z - SUN_OFFSET.z * 0.85,
     )
     this.rimLight.position.set(
       this.target.x + SUN_OFFSET.z * 0.8,
-      14,
+      12,
       this.target.z - SUN_OFFSET.x * 0.8,
     )
     this.updateShadowFrustum(false)
@@ -614,8 +612,28 @@ export class SceneManager {
   }
 
   private updateShadowFrustum(force: boolean): void {
-    const d = Math.max(12, Math.min(34, this.distance * 0.9))
-    if (!force && Math.abs(d - this.lastShadowD) <= 1) return
+    // Ajusta frustum da sombra apenas ao trecho visível do mapa (+ pequena margem para sombras longas)
+    const view = this.getCameraViewBounds()
+    const pad = 3.2
+    const visMinX = Math.max(this.mapBounds.minX - 2, view.minX - pad)
+    const visMaxX = Math.min(this.mapBounds.maxX + 2, view.maxX + pad)
+    const visMinZ = Math.max(this.mapBounds.minZ - 2, view.minZ - pad)
+    const visMaxZ = Math.min(this.mapBounds.maxZ + 2, view.maxZ + pad)
+
+    const validX = visMaxX > visMinX
+    const validZ = visMaxZ > visMinZ
+    const cx = validX ? (visMinX + visMaxX) * 0.5 : this.target.x
+    const cz = validZ ? (visMinZ + visMaxZ) * 0.5 : this.target.z
+    const halfSpanX = validX ? (visMaxX - visMinX) * 0.5 : this.distance * 0.65
+    const halfSpanZ = validZ ? (visMaxZ - visMinZ) * 0.5 : this.distance * 0.65
+    const d = Math.max(9.5, Math.min(24, Math.max(halfSpanX, halfSpanZ) * 1.05))
+
+    this.shadowCenterTmp.set(cx, 0, cz)
+    this.sunLight.target.position.copy(this.shadowCenterTmp)
+    this.sunLight.target.updateMatrixWorld()
+    this.sunLight.position.set(cx + SUN_OFFSET.x, SUN_OFFSET.y, cz + SUN_OFFSET.z)
+
+    if (!force && Math.abs(d - this.lastShadowD) <= 0.6) return
     this.lastShadowD = d
     this.sunLight.shadow.camera.left = -d
     this.sunLight.shadow.camera.right = d

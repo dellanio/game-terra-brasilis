@@ -110,6 +110,7 @@ export interface DebugBridge {
   getScreen: () => string
   getFps: () => number
   getQuality?: () => string
+  setQuality?: (q: 'baixa' | 'media' | 'alta') => void
   getPixelRatio?: () => number
   getRenderInfo?: () => { drawCalls: number; triangles: number; geometries: number; textures: number }
   saveNow: (slotId?: string, label?: string) => Promise<void>
@@ -1193,6 +1194,9 @@ export function App({ scene, onExposeDebug }: AppProps) {
       getScreen: () => screen,
       getFps: () => scene.getFps(),
       getQuality: () => scene.getQuality(),
+      setQuality: (q: 'baixa' | 'media' | 'alta') => {
+        handleSettingsChange({ ...settings, graphicsQuality: q })
+      },
       getPixelRatio: () => scene.getPixelRatio(),
       getRenderInfo: () => scene.getRenderInfo(),
       saveNow: async (slotId = 'slot_manual_1', label = 'Salvamento Manual') => {
@@ -2342,6 +2346,33 @@ export function App({ scene, onExposeDebug }: AppProps) {
               {monopolies.length > 0 && ` · Monop. ${monopolies.length}`}
               {humanPlayer.hegemonyTurns > 0 && ` · Hegem. ${humanPlayer.hegemonyTurns}/${hegemonyNeeded}`}
             </span>
+            <div
+              class="hud-quality-toggle"
+              role="group"
+              aria-label="Qualidade gráfica 3D"
+              data-control="quality-toggle"
+              data-hint="Qualidade Gráfica 3D|Alterne entre Baixo (máximo desempenho), Médio (equilibrado) e Alto (sombras suaves e pós-processamento completo)."
+            >
+              <span class="hud-quality-label" aria-hidden="true">3D</span>
+              {(
+                [
+                  ['baixa', 'Baixo'],
+                  ['media', 'Médio'],
+                  ['alta', 'Alto'],
+                ] as const
+              ).map(([qVal, qLabel]) => (
+                <button
+                  key={qVal}
+                  type="button"
+                  class={`hud-quality-btn${settings.graphicsQuality === qVal ? ' is-active' : ''}`}
+                  data-quality={qVal}
+                  aria-pressed={settings.graphicsQuality === qVal}
+                  onClick={() => handleSettingsChange({ ...settings, graphicsQuality: qVal })}
+                >
+                  {qLabel}
+                </button>
+              ))}
+            </div>
           </div>
         </div>
 

@@ -985,6 +985,59 @@ html, body {
   font-weight: 700;
 }
 
+.hud-quality-toggle {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  min-height: 32px;
+  padding: 2px 4px 2px 8px;
+  border-radius: var(--tb-radius-md);
+  background: var(--tb-surface-hud);
+  border: 1px solid var(--tb-border-subtle);
+  box-shadow: var(--shadow-soft);
+}
+
+.hud-quality-label {
+  font-size: var(--tb-type-caption-size);
+  font-weight: 700;
+  color: var(--tb-ouro-300);
+  margin-right: 4px;
+  letter-spacing: 0.03em;
+}
+
+.hud-quality-btn {
+  appearance: none;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--tb-text-secondary);
+  font-family: inherit;
+  font-size: var(--tb-type-caption-size);
+  font-weight: 600;
+  line-height: 1.1;
+  padding: 4px 8px;
+  border-radius: 4px;
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+
+.hud-quality-btn:hover {
+  color: var(--tb-text-primary);
+  background: rgba(236, 196, 104, 0.14);
+}
+
+.hud-quality-btn.is-active {
+  background: linear-gradient(180deg, rgba(201, 149, 50, 0.34), rgba(154, 106, 28, 0.28));
+  border-color: rgba(236, 196, 104, 0.68);
+  color: var(--tb-text-primary);
+  font-weight: 700;
+}
+
+.hud-quality-btn:focus-visible {
+  outline: 2px solid var(--tb-tinta-900);
+  box-shadow: 0 0 0 4px var(--tb-ouro-300);
+}
+
 .hud-supply-warn {
   color: var(--tb-text-danger);
   font-weight: 800;
