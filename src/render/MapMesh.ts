@@ -5,9 +5,15 @@ import type { GameData, GameState, HexTile } from '../core/types'
 import { SUN_DIR } from './lighting'
 import { GltfLibrary, KAYKIT_HEX_SCALE } from './assets/GltfLibrary'
 import type { GltfPreloadSpec } from './assets/GltfLibrary'
+import {
+  BIOME_ORGANIC_COLORS,
+  createBeveledHexTileGeometry,
+  createMountainRockMaterial,
+  createTerrainTileMaterial,
+} from './TileGeometry'
 
 export const HEX_RADIUS = 1.0
-export const TILE_HEIGHT_BASE = 0.24
+export const TILE_HEIGHT_BASE = 0.40
 
 export type MapMeshQuality = 'baixa' | 'media' | 'alta'
 
@@ -146,6 +152,8 @@ export class MapMesh {
   private tileKeys: HexKey[] = []
   private tileMesh: THREE.InstancedMesh | null = null
   private tileSkirtMesh: THREE.InstancedMesh | null = null
+  private landTileMesh: THREE.InstancedMesh | null = null
+  private beveledHexGeo: THREE.BufferGeometry = createBeveledHexTileGeometry(HEX_RADIUS)
   private gltfLibrary: GltfLibrary
   private gltfInstancedMeshes: THREE.InstancedMesh[] = []
   private gltfOwnedMaterials: THREE.Material[] = []
@@ -232,10 +240,10 @@ export class MapMesh {
 
   getTileHeight(tile: HexTile): number {
     if (tile.biome === 'agua') return 0.08
-    if (tile.relief === 'serra') return TILE_HEIGHT_BASE + 0.56
-    if (tile.relief === 'colina') return TILE_HEIGHT_BASE + 0.28
-    const jitter = (this.hashTile(tile.q, tile.r, 1) * 2 - 1) * 0.018
-    return TILE_HEIGHT_BASE + (tile.seasonalState === 'alagado' ? -0.07 : 0) + jitter
+    if (tile.relief === 'serra') return TILE_HEIGHT_BASE + 0.14
+    if (tile.relief === 'colina') return TILE_HEIGHT_BASE + 0.20
+    const jitter = (this.hashTile(tile.q, tile.r, 1) * 2 - 1) * 0.022
+    return TILE_HEIGHT_BASE + (tile.seasonalState === 'alagado' ? -0.09 : 0) + jitter
   }
 
   getTileSurfaceY(tile: HexTile): number {
@@ -321,6 +329,14 @@ export class MapMesh {
       AtlasBiomeId,
       Array<{ key: HexKey; x: number; y: number; z: number; scaleY: number; scaleXZ: number; tint: THREE.Color }>
     >()
+    const landTileEntries: Array<{
+      key: HexKey
+      x: number
+      y: number
+      z: number
+      scaleY: number
+      col: THREE.Color
+    }> = []
     const waterSeabedEntries: Array<{ key: HexKey; x: number; z: number; col: THREE.Color }> = []
     const gltfHillBuckets = new Map<
       string,
@@ -449,76 +465,70 @@ export class MapMesh {
         waterSeabedEntries.push({ key: tileKey, x, z, col: waterCol })
         if (coastDist === 0) foamPositions.push({ x, z })
       } else {
-        // Tile terrestre KayKit hex_grass com atlas recolorido do bioma + lateral em estratos
+        // Fase 3: Tile terrestre chanfrado em InstancedMesh único com grama procedural + lateral de terra em camadas
         const atlasId = resolveAtlasBiomeId(tile.biome)
-        const tint = this.computeAtlasInstanceTint(tile, fog)
+        const landCol = new THREE.Color()
+        this.computeTileColor(tile, fog, data, landCol, coastDist)
         const tileTopY =
-          tile.relief === 'serra' && hasGltfMountains
+          tile.relief === 'serra'
             ? TILE_HEIGHT_BASE + 0.14
-            : tile.relief === 'colina' && hasGltfHills && !tile.cityId
-              ? TILE_HEIGHT_BASE + 0.14
+            : tile.relief === 'colina'
+              ? TILE_HEIGHT_BASE + 0.20
               : h
-        const depthBelow = 0.34
-        const scaleY = Math.max(0.55, (tileTopY + depthBelow) / KAYKIT_HEX_SCALE)
-        const bucket = biomeTileBuckets.get(atlasId) ?? []
-        bucket.push({
+        const depthBelow = 0.42
+        const scaleY = Math.max(0.55, tileTopY + depthBelow)
+        landTileEntries.push({
           key: tileKey,
           x,
           y: tileTopY,
           z,
           scaleY,
-          scaleXZ: 1.002,
-          tint,
+          col: landCol,
         })
-        biomeTileBuckets.set(atlasId, bucket)
+        treeBaseY = tileTopY
 
         if (tile.relief === 'colina' && hasGltfHills && !tile.cityId) {
-          treeBaseY = tileTopY + 0.07
+          // Colina suave integrada ao topo chanfrado (sem cubos pesados que escondem a grama)
+          treeBaseY = tileTopY + 0.05
           const hv = this.hashTile(tile.q, tile.r, 11)
-          const hillPool =
-            this.quality === 'baixa'
-              ? ['hill_single_A']
-              : this.quality === 'media'
-                ? ['hill_single_A', 'hill_single_B', 'hills_A']
-                : ['hill_single_A', 'hill_single_B', 'hill_single_C', 'hills_A', 'hills_B', 'hills_C']
+          const hillPool = this.quality === 'baixa' ? ['hill_single_A'] : ['hill_single_A', 'hill_single_B', 'hill_single_C']
           const modelId = hillPool[Math.floor(hv * 100) % hillPool.length]!
-          const isMulti = modelId.startsWith('hills_')
           const bKey = `${atlasId}|${modelId}`
           const hb = gltfHillBuckets.get(bKey) ?? []
           const rotStep = (Math.floor(this.hashTile(tile.q, tile.r, 13) * 6) * Math.PI) / 3
           hb.push({
             x,
-            y: tileTopY - 0.015,
+            y: tileTopY - 0.02,
             z,
             rotY: rotStep,
-            scaleXZ: isMulti ? 0.84 : 1.06,
-            scaleY: isMulti ? 0.30 : 0.62,
-            tint: tint.clone(),
+            scaleXZ: 0.92,
+            scaleY: 0.34,
+            tint: landCol.clone(),
           })
           gltfHillBuckets.set(bKey, hb)
         }
 
         if (tile.relief === 'serra' && hasGltfMountains) {
           const mv = this.hashTile(tile.q, tile.r, 15)
-          const useGrassMountain = atlasId !== 'caatinga' && atlasId !== 'cerrado'
-          const suffix = useGrassMountain ? '_grass' : ''
           const mountainPool =
             this.quality === 'baixa'
-              ? [`mountain_A${suffix}`]
+              ? ['mountain_A']
               : this.quality === 'media'
-                ? [`mountain_A${suffix}`, `mountain_B${suffix}`]
-                : [`mountain_A${suffix}`, `mountain_B${suffix}`, `mountain_C${suffix}`]
+                ? ['mountain_A', 'mountain_B']
+                : ['mountain_A', 'mountain_B', 'mountain_C']
           const modelId = mountainPool[Math.floor(mv * 100) % mountainPool.length]!
           const bKey = `${atlasId}|${modelId}`
           const mb = gltfMountainBuckets.get(bKey) ?? []
           const rotStep = (Math.floor(this.hashTile(tile.q, tile.r, 16) * 6) * Math.PI) / 3
+          const mtnTint = new THREE.Color('#ffffff').multiplyScalar(0.92 + (mv - 0.5) * 0.16)
+          if (fog === 1) mtnTint.multiply(EXPLORED_ATLAS_TINT)
           mb.push({
             x,
-            y: tileTopY - 0.02,
+            y: tileTopY - 0.015,
             z,
             rotY: rotStep,
-            scale: 0.88 + (mv - 0.5) * 0.14,
-            tint: tint.clone(),
+            scale: 0.84 + (mv - 0.5) * 0.14,
+            tint: mtnTint,
           })
           gltfMountainBuckets.set(bKey, mb)
         }
@@ -762,7 +772,31 @@ export class MapMesh {
       if (this.tileSkirtMesh.instanceColor) this.tileSkirtMesh.instanceColor.needsUpdate = true
       this.group.add(this.tileMesh, this.tileSkirtMesh)
     } else if (useGltfTiles && hexGrassTpl) {
-      // 1a. InstancedMesh de hex_grass por bioma (1 material/atlas 128x128 por bioma)
+      // 1a-terreno. InstancedMesh único de tiles terrestres chanfrados com grama procedural + estratos de terra
+      if (landTileEntries.length > 0) {
+        const terrainMat = createTerrainTileMaterial(this.quality)
+        this.landTileMesh = new THREE.InstancedMesh(this.beveledHexGeo, terrainMat, landTileEntries.length)
+        this.landTileMesh.receiveShadow = this.quality !== 'baixa'
+        this.landTileMesh.castShadow = this.quality !== 'baixa'
+        this.landTileMesh.userData.isHexGrid = true
+        const lKeys: HexKey[] = []
+        landTileEntries.forEach((e, idx) => {
+          dummy.position.set(e.x, e.y, e.z)
+          dummy.rotation.set(0, 0, 0)
+          dummy.scale.set(1, e.scaleY, 1)
+          dummy.updateMatrix()
+          this.landTileMesh!.setMatrixAt(idx, dummy.matrix)
+          this.landTileMesh!.setColorAt(idx, e.col)
+          lKeys.push(e.key)
+        })
+        this.landTileMesh.instanceMatrix.needsUpdate = true
+        if (this.landTileMesh.instanceColor) this.landTileMesh.instanceColor.needsUpdate = true
+        this.group.add(this.landTileMesh)
+        this.raycastTargets.push(this.landTileMesh)
+        this.raycastKeysMap.set(this.landTileMesh, lKeys)
+      }
+
+      // 1a-pergaminho. InstancedMesh de hex_grass para tiles ainda em pergaminho (fog=0)
       const biomeMaterials = new Map<AtlasBiomeId, THREE.Material>()
       const getBiomeMaterial = (atlasId: AtlasBiomeId): THREE.Material => {
         const existing = biomeMaterials.get(atlasId)
@@ -829,13 +863,18 @@ export class MapMesh {
         this.raycastKeysMap.set(this.tileMesh, wKeys)
       }
 
-      // 1c. Colinas KayKit instanciadas por bioma + variante
+      // 1c. Colinas suaves instanciadas (usando material de grama orgânica coerente com os tiles)
+      let hillMat: THREE.MeshStandardMaterial | null = null
       for (const [bKey, entries] of gltfHillBuckets.entries()) {
         if (entries.length === 0) continue
-        const [atlasId, modelId] = bKey.split('|') as [AtlasBiomeId, string]
+        const [, modelId] = bKey.split('|') as [AtlasBiomeId, string]
         const tpl = this.gltfLibrary.getTemplate(modelId)
         if (!tpl) continue
-        const inst = new THREE.InstancedMesh(tpl.geometry, getBiomeMaterial(atlasId), entries.length)
+        if (!hillMat) {
+          hillMat = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.90, metalness: 0.02, flatShading: true })
+          this.gltfOwnedMaterials.push(hillMat)
+        }
+        const inst = new THREE.InstancedMesh(tpl.geometry, hillMat, entries.length)
         inst.castShadow = this.quality !== 'baixa'
         inst.receiveShadow = this.quality !== 'baixa'
         inst.raycast = () => {}
@@ -853,13 +892,18 @@ export class MapMesh {
         this.gltfInstancedMeshes.push(inst)
       }
 
-      // 1d. Serras KayKit instanciadas por bioma + variante
+      // 1d. Serras KayKit instanciadas com material rochoso-terroso quente em estratos
+      let mountainRockMat: THREE.MeshStandardMaterial | null = null
       for (const [bKey, entries] of gltfMountainBuckets.entries()) {
         if (entries.length === 0) continue
-        const [atlasId, modelId] = bKey.split('|') as [AtlasBiomeId, string]
+        const [, modelId] = bKey.split('|') as [AtlasBiomeId, string]
         const tpl = this.gltfLibrary.getTemplate(modelId)
         if (!tpl) continue
-        const inst = new THREE.InstancedMesh(tpl.geometry, getBiomeMaterial(atlasId), entries.length)
+        if (!mountainRockMat) {
+          mountainRockMat = createMountainRockMaterial(this.quality)
+          this.gltfOwnedMaterials.push(mountainRockMat)
+        }
+        const inst = new THREE.InstancedMesh(tpl.geometry, mountainRockMat, entries.length)
         inst.castShadow = this.quality !== 'baixa'
         inst.receiveShadow = this.quality !== 'baixa'
         inst.raycast = () => {}
@@ -1252,29 +1296,32 @@ export class MapMesh {
       target.copy(SHALLOW_WATER_COLOR).lerp(DEEP_WATER_COLOR, depthT)
     } else {
       const biome = data.biomes[tile.biome]
-      let hexCol = biome?.palette.primary ?? '#7ea04d'
-      if (tile.seasonalState === 'chuva' && biome?.palette.seasonalAlt) {
-        hexCol = biome.palette.seasonalAlt
-      } else if (tile.seasonalState === 'alagado' && biome?.palette.seasonalAlt) {
-        hexCol = biome.palette.seasonalAlt
+      const organic = BIOME_ORGANIC_COLORS[tile.biome]
+      let hexCol = organic?.base ?? biome?.palette.primary ?? '#7ea04d'
+      if (tile.seasonalState === 'chuva' && (organic?.seasonalAlt ?? biome?.palette.seasonalAlt)) {
+        hexCol = organic?.seasonalAlt ?? biome!.palette.seasonalAlt!
+      } else if (tile.seasonalState === 'alagado' && (organic?.seasonalAlt ?? biome?.palette.seasonalAlt)) {
+        hexCol = organic?.seasonalAlt ?? biome!.palette.seasonalAlt!
       } else if (tile.seasonalState === 'geada') {
         hexCol = '#c8dde4'
       } else if (tile.deforested) {
-        hexCol = '#9c8652'
+        hexCol = '#9b844e'
       }
 
       target.set(hexCol)
 
-      // Variação orgânica por hexágono: luminosidade ±0.04 e matiz ±0.012
-      const hJitter = (this.hashTile(tile.q, tile.r, 2) * 2 - 1) * 0.012
-      const lJitter = (this.hashTile(tile.q, tile.r, 3) * 2 - 1) * 0.04
+      // Variação orgânica procedural por hexágono: matiz ±0.018, saturação ±0.045, luminosidade ±0.055
+      const hJitter = (this.hashTile(tile.q, tile.r, 2) * 2 - 1) * 0.018
+      const lJitter = (this.hashTile(tile.q, tile.r, 3) * 2 - 1) * 0.055
+      const sJitter = (this.hashTile(tile.q, tile.r, 7) * 2 - 1) * 0.045
       target.getHSL(hsl)
       hsl.h = (hsl.h + hJitter + 1) % 1
+      hsl.s = Math.max(0.08, Math.min(0.72, hsl.s + sJitter))
       hsl.l = Math.max(0.08, Math.min(0.92, hsl.l + lJitter))
       target.setHSL(hsl.h, hsl.s, hsl.l)
 
-      if (tile.relief === 'colina') target.multiplyScalar(0.94)
-      if (tile.relief === 'serra') target.multiplyScalar(0.86)
+      if (tile.relief === 'colina') target.multiplyScalar(0.96)
+      if (tile.relief === 'serra') target.multiplyScalar(0.90)
     }
 
     if (fog === 1) {
@@ -1300,6 +1347,13 @@ export class MapMesh {
     }
     disposeMesh(this.tileMesh)
     disposeMesh(this.tileSkirtMesh)
+    if (this.landTileMesh) {
+      this.group.remove(this.landTileMesh)
+      // beveledHexGeo é reutilizada entre rebuilds; descartar só o material
+      if (Array.isArray(this.landTileMesh.material)) this.landTileMesh.material.forEach(mat => mat.dispose())
+      else this.landTileMesh.material.dispose()
+      this.landTileMesh = null
+    }
     disposeMesh(this.treeCanopyMesh)
     disposeMesh(this.treeUpperCanopyMesh)
     disposeMesh(this.treeTrunkMesh)
@@ -1339,34 +1393,5 @@ export class MapMesh {
         }
       }
     }
-  }
-
-  private computeAtlasInstanceTint(tile: HexTile, fog: number): THREE.Color {
-    const tint = new THREE.Color('#ffffff')
-    if (tile.seasonalState === 'geada') {
-      tint.set('#dcebf2')
-    } else if (tile.seasonalState === 'alagado') {
-      tint.set('#8db8ad')
-    } else if (tile.deforested) {
-      tint.set('#cbb482')
-    } else {
-      // Microvariação orgânica por hexágono (±0.045 luminosidade) preservando o atlas do bioma
-      const delta = (this.hashTile(tile.q, tile.r, 3) * 2 - 1) * 0.045
-      const v = Math.max(0.88, Math.min(1.06, 1.0 + delta))
-      tint.setRGB(v, v, v)
-    }
-    if (fog === 1) {
-      // Explorado fora da visão: dessaturação ~40% + escurecimento sépia quente
-      tint.multiply(EXPLORED_ATLAS_TINT)
-    }
-    if (this.colorblindMode !== 'nenhum') {
-      const hsl = { h: 0, s: 0, l: 0 }
-      tint.getHSL(hsl)
-      if (this.colorblindMode === 'deuteranopia') hsl.h = (hsl.h + 0.06) % 1
-      if (this.colorblindMode === 'protanopia') hsl.s = Math.min(1, hsl.s * 1.1)
-      if (this.colorblindMode === 'tritanopia') hsl.h = (hsl.h + 0.1) % 1
-      tint.setHSL(hsl.h, hsl.s, hsl.l)
-    }
-    return tint
   }
 }

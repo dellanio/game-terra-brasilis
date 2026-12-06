@@ -213,6 +213,12 @@ export class PostProcessingPipeline {
     this.applyTier(this.maxTierForQuality)
   }
 
+  resetWarmup(seconds = 2.2): void {
+    this.lowFpsAccum = 0
+    this.highFpsAccum = 0
+    this.warmupSec = Math.max(this.warmupSec, seconds)
+  }
+
   setSize(width: number, height: number, pixelRatio: number): void {
     this.width = Math.max(1, width)
     this.height = Math.max(1, height)

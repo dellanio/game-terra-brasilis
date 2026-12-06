@@ -384,6 +384,10 @@ export class SceneManager {
 
   syncState(state: GameState, viewerPlayerId: string, data: GameData, highlights: HighlightSet): void {
     this.lastSyncArgs = { state, viewerPlayerId, data, highlights }
+    this.qualityWarmupSec = Math.max(this.qualityWarmupSec, 2.2)
+    this.lowFpsDuration = 0
+    this.fpsSamples = []
+    this.postPipeline.resetWarmup(2.2)
     let minX = Infinity
     let maxX = -Infinity
     let minZ = Infinity
@@ -448,19 +452,15 @@ export class SceneManager {
         this.qualityWarmupSec = Math.max(0, this.qualityWarmupSec - dt)
       } else if (this.fpsSamples.length >= 20) {
         this.postPipeline.stepAdaptivePerformance(this.currentFps, dt)
-        if (this.currentFps < 40) {
+        if (this.currentFps < 38 && this.currentPixelRatio > 1.001) {
           this.lowFpsDuration += dt
           if (this.lowFpsDuration >= 2.0) {
             this.lowFpsDuration = 0
             this.fpsSamples = []
-            if (this.currentPixelRatio > 1.001) {
-              this.currentPixelRatio = Math.max(1.0, Math.round((this.currentPixelRatio - 0.25) * 100) / 100)
-              this.renderer.setPixelRatio(this.currentPixelRatio)
-              this.postPipeline.setSize(window.innerWidth, window.innerHeight, this.currentPixelRatio)
-              this.qualityWarmupSec = 1.0
-            } else if (this.quality !== 'baixa') {
-              this.setQuality('baixa')
-            }
+            this.currentPixelRatio = Math.max(1.0, Math.round((this.currentPixelRatio - 0.25) * 100) / 100)
+            this.renderer.setPixelRatio(this.currentPixelRatio)
+            this.postPipeline.setSize(window.innerWidth, window.innerHeight, this.currentPixelRatio)
+            this.qualityWarmupSec = 1.2
           }
         } else if (this.currentFps >= 42) {
           this.lowFpsDuration = Math.max(0, this.lowFpsDuration - dt * 0.5)
