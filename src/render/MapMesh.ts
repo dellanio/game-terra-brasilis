@@ -16,6 +16,11 @@ import {
   collectTileVegetation,
   type VegetationPlacement,
 } from './VegetationBuilder'
+import {
+  buildCoastDistanceTexture,
+  WATER_FRAGMENT_SHADER,
+  WATER_VERTEX_SHADER,
+} from './WaterShader'
 
 export const HEX_RADIUS = 1.0
 export const TILE_HEIGHT_BASE = 0.40
@@ -84,68 +89,6 @@ function applyVerticalGradientColors(geo: THREE.BufferGeometry, bottomFactor = 0
   geo.setAttribute('color', new THREE.BufferAttribute(colors, 3))
 }
 
-const WATER_VERTEX_SHADER = /* glsl */ `
-  varying vec2 vUv;
-  varying vec3 vWorldPos;
-  varying float vWaveH;
-  uniform float uTime;
-  void main() {
-    vUv = uv;
-    vec4 wp = modelMatrix * vec4(position, 1.0);
-    float w1 = sin(wp.x * 0.68 + uTime * 1.35) * 0.026;
-    float w2 = cos(wp.z * 0.62 - uTime * 1.05 + wp.x * 0.24) * 0.022;
-    float w3 = sin((wp.x - wp.z) * 1.25 + uTime * 1.9) * 0.01;
-    vWaveH = w1 + w2 + w3;
-    wp.y += vWaveH;
-    vWorldPos = wp.xyz;
-    gl_Position = projectionMatrix * viewMatrix * wp;
-  }
-`
-
-const WATER_FRAGMENT_SHADER = /* glsl */ `
-  varying vec2 vUv;
-  varying vec3 vWorldPos;
-  varying float vWaveH;
-  uniform float uTime;
-  uniform vec3 uSunDir;
-  void main() {
-    // Procedural surface normal from dual wave octaves
-    float dx = cos(vWorldPos.x * 0.68 + uTime * 1.35) * 0.14 + cos((vWorldPos.x - vWorldPos.z) * 1.25 + uTime * 1.9) * 0.09;
-    float dz = -sin(vWorldPos.z * 0.62 - uTime * 1.05 + vWorldPos.x * 0.24) * 0.14 - cos((vWorldPos.x - vWorldPos.z) * 1.25 + uTime * 1.9) * 0.09;
-    vec3 N = normalize(vec3(-dx, 1.0, -dz));
-    vec3 V = normalize(cameraPosition - vWorldPos);
-    vec3 L = normalize(uSunDir);
-    vec3 H = normalize(L + V);
-
-    float northFactor = clamp((-vWorldPos.z + 18.0) / 36.0, 0.0, 1.0);
-    float waveBand = sin(vWorldPos.x * 0.55 + vWorldPos.z * 0.35 + uTime * 0.9) * 0.5 + 0.5;
-    float ripple = cos(vWorldPos.z * 1.4 - vWorldPos.x * 0.9 + uTime * 1.6) * 0.5 + 0.5;
-
-    // Cores em espaço linear para NeutralToneMapping + colorspace_fragment
-    vec3 deepAtlantic = vec3(0.012, 0.088, 0.145);
-    vec3 tropicalTurq = vec3(0.032, 0.275, 0.345);
-    vec3 amazonTea = vec3(0.035, 0.115, 0.118);
-    vec3 skyReflect = vec3(0.46, 0.62, 0.68);
-
-    vec3 col = mix(deepAtlantic, tropicalTurq, 0.35 + 0.32 * waveBand);
-    col = mix(col, amazonTea, northFactor * 0.2);
-
-    // Fresnel sky reflection
-    float fresnel = pow(1.0 - max(dot(N, V), 0.0), 3.0);
-    col = mix(col, skyReflect, fresnel * 0.38);
-
-    // Crisp sun specular sparkle + gentle foam crests
-    float spec = pow(max(dot(N, H), 0.0), 64.0) * 0.68;
-    float glint = smoothstep(0.88, 0.99, waveBand * ripple) * 0.14;
-    float foam = smoothstep(0.036, 0.056, vWaveH) * 0.20;
-
-    col += vec3(1.0, 0.88, 0.64) * (spec + glint) + vec3(0.84, 0.78, 0.64) * foam;
-    gl_FragColor = vec4(col, 0.78);
-    #include <tonemapping_fragment>
-    #include <colorspace_fragment>
-  }
-`
-
 export interface HighlightSet {
   selected?: AxialCoord | null
   reachable: Set<HexKey>
@@ -171,7 +114,7 @@ export class MapMesh {
   private vegetationMeshes: THREE.InstancedMesh[] = []
   private vegetationMaterials: THREE.Material[] = []
   private hillConeMesh: THREE.InstancedMesh | null = null
-  private waterFoamMesh: THREE.InstancedMesh | null = null
+  private coastDistTex: THREE.DataTexture | null = null
   private parchmentOutlineMesh: THREE.InstancedMesh | null = null
   private borderGroup = new THREE.Group()
   private riverGroup = new THREE.Group()
@@ -183,6 +126,9 @@ export class MapMesh {
   private waterUniforms = {
     uTime: { value: 0 },
     uSunDir: { value: SUN_DIR.clone() },
+    uCoastMap: { value: null as THREE.DataTexture | null },
+    uWaterBounds: { value: new THREE.Vector4(-20, -20, 1 / 40, 1 / 40) },
+    uHexRadius: { value: HEX_RADIUS },
   }
   private animTime = 0
   private colorblindMode: 'nenhum' | 'deuteranopia' | 'protanopia' | 'tritanopia' = 'nenhum'
@@ -357,7 +303,6 @@ export class MapMesh {
 
     const vegetationPlacements: VegetationPlacement[] = []
     const mountainPositions: Array<{ x: number; y: number; z: number; scale: number; hScale: number; color: string }> = []
-    const foamPositions: Array<{ x: number; z: number }> = []
     const parchmentPositions: Array<{ x: number; y: number; z: number }> = []
 
     let minX = Infinity
@@ -406,7 +351,6 @@ export class MapMesh {
           skirtCol.set('#73593e')
         } else if (tile.biome === 'agua') {
           skirtCol.set('#135869')
-          if (coastDist === 0) foamPositions.push({ x, z })
         } else {
           skirtCol.copy(col).multiplyScalar(0.68)
         }
@@ -455,11 +399,10 @@ export class MapMesh {
           }
         }
       } else if (tile.biome === 'agua') {
-        // Água mantém fundo raso->fundo + shader animado + anéis de espuma costeira
+        // Água mantém leito marinho raso->fundo (picking + transparência rasa) sob o shader de oceano
         const waterCol = new THREE.Color()
         this.computeTileColor(tile, fog, data, waterCol, coastDist)
         waterSeabedEntries.push({ key: tileKey, x, z, col: waterCol })
-        if (coastDist === 0) foamPositions.push({ x, z })
       } else {
         // Fase 3: Tile terrestre chanfrado em InstancedMesh único com grama procedural + lateral de terra em camadas
         const atlasId = resolveAtlasBiomeId(tile.biome)
@@ -911,10 +854,26 @@ export class MapMesh {
       this.group.add(this.hillConeMesh)
     }
 
-    // 4. Plano de oceano tropical com shader especular e ondas animadas
-    const wSpan = Math.max(28, maxX - minX + 24)
-    const zSpan = Math.max(28, maxZ - minZ + 24)
-    const waterGeo = new THREE.PlaneGeometry(wSpan, zSpan, 48, 48)
+    // 4. Plano de oceano tropical com distance-field à costa (gradiente raso->fundo, espuma costeira e brilho solar)
+    const coastField = buildCoastDistanceTexture(
+      tiles,
+      viewer?.fog,
+      HEX_RADIUS,
+      minX,
+      maxX,
+      minZ,
+      maxZ,
+      this.quality === 'baixa' ? 96 : 160,
+    )
+    this.coastDistTex = coastField.texture
+    this.waterUniforms.uCoastMap.value = coastField.texture
+    this.waterUniforms.uWaterBounds.value.copy(coastField.bounds)
+    this.waterUniforms.uHexRadius.value = HEX_RADIUS
+
+    const wSpan = Math.max(36, maxX - minX + 36)
+    const zSpan = Math.max(36, maxZ - minZ + 36)
+    const waterSegs = this.quality === 'baixa' ? 32 : 64
+    const waterGeo = new THREE.PlaneGeometry(wSpan, zSpan, waterSegs, waterSegs)
     const waterMat = new THREE.ShaderMaterial({
       vertexShader: WATER_VERTEX_SHADER,
       fragmentShader: WATER_FRAGMENT_SHADER,
@@ -924,34 +883,9 @@ export class MapMesh {
     })
     this.waterPlane = new THREE.Mesh(waterGeo, waterMat)
     this.waterPlane.rotation.x = -Math.PI / 2
-    this.waterPlane.position.set((minX + maxX) / 2, 0.13, (minZ + maxZ) / 2)
+    this.waterPlane.position.set((minX + maxX) / 2, 0.165, (minZ + maxZ) / 2)
     this.waterPlane.raycast = () => {}
     this.group.add(this.waterPlane)
-
-    // 5. Espuma costeira instanciada nos hexágonos de água vizinhos de terra
-    if (foamPositions.length > 0) {
-      const foamGeo = new THREE.RingGeometry(HEX_RADIUS * 0.80, HEX_RADIUS * 0.94, 6)
-      foamGeo.rotateZ(Math.PI / 6)
-      foamGeo.rotateX(-Math.PI / 2)
-      const foamMat = new THREE.MeshBasicMaterial({
-        color: '#f4e9d2',
-        side: THREE.DoubleSide,
-        transparent: true,
-        opacity: 0.35,
-        depthWrite: false,
-      })
-      this.waterFoamMesh = new THREE.InstancedMesh(foamGeo, foamMat, foamPositions.length)
-      this.waterFoamMesh.raycast = () => {}
-      foamPositions.forEach((fp, idx) => {
-        dummy.position.set(fp.x, 0.162, fp.z)
-        dummy.scale.set(1, 1, 1)
-        dummy.rotation.set(0, 0, 0)
-        dummy.updateMatrix()
-        this.waterFoamMesh!.setMatrixAt(idx, dummy.matrix)
-      })
-      this.waterFoamMesh.instanceMatrix.needsUpdate = true
-      this.group.add(this.waterFoamMesh)
-    }
 
     // 6. Contorno dourado cartográfico nos hexágonos não explorados (modo pergaminho)
     if (parchmentPositions.length > 0) {
@@ -1229,7 +1163,10 @@ export class MapMesh {
     this.vegetationMaterials = []
     disposeMesh(this.hillConeMesh)
     disposeMesh(this.waterPlane)
-    disposeMesh(this.waterFoamMesh)
+    if (this.coastDistTex) {
+      this.coastDistTex.dispose()
+      this.coastDistTex = null
+    }
     disposeMesh(this.parchmentOutlineMesh)
     for (const inst of this.gltfInstancedMeshes) {
       this.group.remove(inst)
@@ -1246,7 +1183,6 @@ export class MapMesh {
     this.tileSkirtMesh = null
     this.hillConeMesh = null
     this.waterPlane = null
-    this.waterFoamMesh = null
     this.parchmentOutlineMesh = null
     this.animatedResources = []
 
