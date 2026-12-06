@@ -112,6 +112,8 @@ export class SceneManager {
   private animationSpeed = 1
   private shakeIntensity = 0
   private lastSyncArgs: { state: GameState; viewerPlayerId: string; data: GameData; highlights: HighlightSet } | null = null
+  private frameListeners = new Set<() => void>()
+  private projectTmp = new THREE.Vector3()
 
   constructor(private canvas: HTMLCanvasElement, callbacks: SceneCallbacks) {
     this.callbacks = callbacks
@@ -314,6 +316,37 @@ export class SceneManager {
     return new THREE.Vector3(x, y, z)
   }
 
+  projectCoordToScreen(
+    state: GameState,
+    coord: AxialCoord,
+    yOffset = 1.08,
+  ): { x: number; y: number; visible: boolean } {
+    const { x, z } = axialToWorld(coord, HEX_RADIUS)
+    const tile = state.tiles[`${coord.q},${coord.r}`]
+    const baseY = tile ? this.mapMesh.getTileSurfaceY(tile) : 0.24
+    this.projectTmp.set(x, baseY + yOffset, z)
+    this.projectTmp.project(this.camera)
+    const w = this.canvas.clientWidth || window.innerWidth
+    const h = this.canvas.clientHeight || window.innerHeight
+    const sx = (this.projectTmp.x * 0.5 + 0.5) * w
+    const sy = (-this.projectTmp.y * 0.5 + 0.5) * h
+    const visible =
+      this.projectTmp.z >= -1 &&
+      this.projectTmp.z <= 1 &&
+      sx >= -140 &&
+      sx <= w + 140 &&
+      sy >= -80 &&
+      sy <= h + 80
+    return { x: sx, y: sy, visible }
+  }
+
+  subscribeFrame(listener: () => void): () => void {
+    this.frameListeners.add(listener)
+    return () => {
+      this.frameListeners.delete(listener)
+    }
+  }
+
   syncState(state: GameState, viewerPlayerId: string, data: GameData, highlights: HighlightSet): void {
     this.lastSyncArgs = { state, viewerPlayerId, data, highlights }
     let minX = Infinity
@@ -416,6 +449,9 @@ export class SceneManager {
       this.vfxSystem.update(animDt)
       this.entityRenderer.update(animDt, this.elapsed * (this.animationSpeed || 0), this.camera)
       this.renderer.render(this.scene, this.camera)
+      for (const listener of this.frameListeners) {
+        listener()
+      }
     }
     this.rafId = requestAnimationFrame(loop)
   }

@@ -17,6 +17,7 @@ import {
   getAvailableTechsForPlayer,
   getCityAt,
   getCityGarrisonMilitaryUnit,
+  getProductionName,
   getTechCostForPlayer,
   getUnitReachableMap,
   hexDistance,
@@ -53,6 +54,8 @@ import { EncyclopediaModal } from './EncyclopediaModal'
 import { HeroPortrait3D } from './HeroPortrait3D'
 import { StateFlag } from './StateFlag'
 import { CityLedgerPanel } from './CityLedgerPanel'
+import { CityWorldPlates } from './CityWorldPlates'
+import type { CityTurnProductionUpdate } from './CityWorldPlates'
 import { EndTurnSeal } from './EndTurnSeal'
 import { TurnChronicle, classifyChronicleKind } from './TurnChronicle'
 import type { ChronicleNotice } from './TurnChronicle'
@@ -234,6 +237,7 @@ export function App({ scene, onExposeDebug }: AppProps) {
   const noticeSeq = useRef(0)
   const [systemToasts, setSystemToasts] = useState<SystemToast[]>([])
   const systemToastSeq = useRef(0)
+  const [cityTurnUpdates, setCityTurnUpdates] = useState<Record<string, CityTurnProductionUpdate>>({})
   const [subtitle, setSubtitle] = useState<string | null>(null)
 
   const [showTechModal, setShowTechModal] = useState(false)
@@ -524,6 +528,7 @@ export function App({ scene, onExposeDebug }: AppProps) {
     setLastGuerraNotice(null)
     setSelectedCoord(null)
     setSelectedUnitId(null)
+    setCityTurnUpdates({})
     setShowTechModal(false)
     setShowDiplomacyModal(false)
     setShowSaveModal(false)
@@ -563,6 +568,7 @@ export function App({ scene, onExposeDebug }: AppProps) {
     setLastGuerraNotice(null)
     setSelectedCoord(null)
     setSelectedUnitId(null)
+    setCityTurnUpdates({})
     setShowCampaignModal(false)
     setShowOnlineModal(false)
     setShowTechModal(false)
@@ -604,6 +610,7 @@ export function App({ scene, onExposeDebug }: AppProps) {
     setLastGuerraNotice(null)
     setSelectedCoord(null)
     setSelectedUnitId(null)
+    setCityTurnUpdates({})
     setShowOnlineModal(false)
     if (fresh.log.length > 0) {
       setChronicleNotices([])
@@ -627,6 +634,7 @@ export function App({ scene, onExposeDebug }: AppProps) {
     setLastGuerraNotice(null)
     setSelectedCoord(null)
     setSelectedUnitId(null)
+    setCityTurnUpdates({})
     setShowOnlineModal(false)
     const activeP = snapshot.state.players[snapshot.state.activePlayerIndex] ?? snapshot.state.players[0]!
     resetNotices(
@@ -648,6 +656,7 @@ export function App({ scene, onExposeDebug }: AppProps) {
       setScreen('hud')
       setSelectedCoord(null)
       setSelectedUnitId(null)
+      setCityTurnUpdates({})
       setShowSaveModal(false)
       pushSystemToast('Partida carregada', `Turno ${loaded.turn} restaurado com sucesso.`, 'success')
       const p = loaded.players.find(pl => pl.isHuman) ?? loaded.players[0]
@@ -843,6 +852,84 @@ export function App({ scene, onExposeDebug }: AppProps) {
     setState(next)
     if (selectedUnitId && !next.units[selectedUnitId]) {
       setSelectedUnitId(null)
+    }
+
+    // Atualização por turno da produção em cima de cada cidade do jogador
+    if (cmd.type === 'END_TURN' || next.turn > state.turn) {
+      const hp = next.players.find(p => p.isHuman) ?? next.players[0]
+      if (hp) {
+        const nextUpdates: Record<string, CityTurnProductionUpdate> = {}
+        const completedCities = new Set<string>()
+        for (const evt of collectedEvents) {
+          if (evt.type === 'PRODUCTION_COMPLETED' && evt.coord) {
+            const matched = Object.values(next.cities).find(
+              c => c.ownerId === hp.id && c.coord.q === evt.coord!.q && c.coord.r === evt.coord!.r,
+            )
+            if (matched) completedCities.add(matched.id)
+          }
+        }
+        for (const city of Object.values(next.cities)) {
+          if (city.ownerId !== hp.id) continue
+          const prevCity = state.cities[city.id]
+          const prevCur = prevCity?.currentProduction
+          const nextCur = city.currentProduction
+          const pos = scene.getCoordWorldPos(next, city.coord)
+          pos.y += city.isCapital ? 1.05 : 0.88
+          if (
+            prevCur &&
+            (completedCities.has(city.id) ||
+              !nextCur ||
+              nextCur.id !== prevCur.id ||
+              nextCur.kind !== prevCur.kind)
+          ) {
+            const doneName = getProductionName(prevCur.kind, prevCur.id, data)
+            nextUpdates[city.id] = {
+              turn: next.turn,
+              kind: 'completed',
+              itemName: doneName,
+            }
+            scene.vfxSystem.spawnFloatingText(pos, `✓ ${doneName} pronto!`, '#82e0a6')
+          } else if (nextCur) {
+            const itemName = getProductionName(nextCur.kind, nextCur.id, data)
+            const yields = computeCityYields(city, next, hp, data)
+            const prodPerTurn = Math.max(1, yields.production)
+            const remaining = Math.max(0, nextCur.totalCost - nextCur.progress)
+            const turnsLeft = Math.max(1, Math.ceil(remaining / prodPerTurn))
+            const prevProg =
+              prevCur && prevCur.id === nextCur.id && prevCur.kind === nextCur.kind ? prevCur.progress : 0
+            const delta = Math.max(0, nextCur.progress - prevProg)
+            if (city.festivalTurnsRemaining > 0 && nextCur.kind === 'unit') {
+              nextUpdates[city.id] = {
+                turn: next.turn,
+                kind: 'paused',
+                itemName,
+                progress: nextCur.progress,
+                totalCost: nextCur.totalCost,
+                turnsLeft,
+              }
+            } else if (delta > 0) {
+              nextUpdates[city.id] = {
+                turn: next.turn,
+                kind: 'progress',
+                itemName,
+                delta,
+                progress: nextCur.progress,
+                totalCost: nextCur.totalCost,
+                turnsLeft,
+              }
+              scene.vfxSystem.spawnFloatingText(pos, `+${delta} ${itemName} · ${turnsLeft}t`, '#eaa15a')
+            }
+          }
+        }
+        setCityTurnUpdates(nextUpdates)
+      }
+    } else if (cmd.type === 'SET_PRODUCTION') {
+      setCityTurnUpdates(prev => {
+        if (!prev[cmd.cityId]) return prev
+        const copy = { ...prev }
+        delete copy[cmd.cityId]
+        return copy
+      })
     }
 
     if (cmd.type === 'END_TURN' || next.phase === 'ended') {
@@ -1973,6 +2060,20 @@ export function App({ scene, onExposeDebug }: AppProps) {
   return (
     <div data-screen="hud" data-active="true">
       <div class="canvas-vignette" aria-hidden="true" />
+      <CityWorldPlates
+        scene={scene}
+        state={state}
+        humanPlayer={humanPlayer}
+        data={data}
+        selectedCityId={selectedCity?.id ?? null}
+        turnUpdates={cityTurnUpdates}
+        onSelectCity={city => {
+          setSelectedCoord(city.coord)
+          setSelectedUnitId(null)
+          setFolioTab('city')
+          audio.playSfx('page')
+        }}
+      />
       {/* Barra Superior — Hierarquia de Estúdio (Recursos · Era/Turno · Menu Silencioso) */}
       <div class="hud-top">
         {/* Esquerda: Brasão + 5 Recursos com números grandes tabulares e sub-faixa de economia */}
