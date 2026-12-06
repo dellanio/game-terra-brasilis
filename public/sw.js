@@ -1,4 +1,4 @@
-const CACHE_NAME = 'terra-brasilis-pwa-v2'
+const CACHE_NAME = 'terra-brasilis-pwa-v3'
 const CORE_ASSETS = [
   './',
   './index.html',
@@ -26,6 +26,26 @@ self.addEventListener('fetch', event => {
   if (event.request.method !== 'GET') return
   const url = new URL(event.request.url)
   if (url.origin !== self.location.origin) return
+
+  const isHtmlNavigation =
+    event.request.mode === 'navigate' ||
+    url.pathname.endsWith('/') ||
+    url.pathname.endsWith('.html')
+
+  if (isHtmlNavigation) {
+    event.respondWith(
+      fetch(event.request)
+        .then(res => {
+          if (res && res.ok) {
+            const copy = res.clone()
+            caches.open(CACHE_NAME).then(cache => cache.put(event.request, copy)).catch(() => {})
+          }
+          return res
+        })
+        .catch(() => caches.match(event.request).then(cached => cached ?? caches.match('./index.html'))),
+    )
+    return
+  }
 
   event.respondWith(
     caches.match(event.request).then(cached => {

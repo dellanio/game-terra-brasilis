@@ -13,7 +13,44 @@ declare global {
   }
 }
 
+const APP_DOCUMENT_TITLE = 'Terra Brasilis — Guerra dos Estados'
+
+function isLocalDevOrigin(): boolean {
+  return (
+    import.meta.env.DEV ||
+    location.hostname === '127.0.0.1' ||
+    location.hostname === 'localhost'
+  )
+}
+
+function syncServiceWorker(): void {
+  if (!('serviceWorker' in navigator) || !location.protocol.startsWith('http')) return
+  if (isLocalDevOrigin()) {
+    navigator.serviceWorker
+      .getRegistrations()
+      .then(regs => Promise.all(regs.map(r => r.unregister())))
+      .catch(() => {})
+    if ('caches' in window) {
+      caches
+        .keys()
+        .then(keys =>
+          Promise.all(
+            keys
+              .filter(key => /pindorama|terra-brasilis/i.test(key))
+              .map(key => caches.delete(key)),
+          ),
+        )
+        .catch(() => {})
+    }
+    return
+  }
+  navigator.serviceWorker.register('./sw.js').catch(() => {})
+}
+
+document.title = APP_DOCUMENT_TITLE
+
 async function boot(): Promise<void> {
+  document.title = APP_DOCUMENT_TITLE
   const canvas = document.getElementById('game') as HTMLCanvasElement | null
   const uiRoot = document.getElementById('ui')
   if (!canvas || !uiRoot) {
@@ -48,9 +85,7 @@ async function boot(): Promise<void> {
 
   scene.start()
 
-  if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
-    navigator.serviceWorker.register('./sw.js').catch(() => {})
-  }
+  syncServiceWorker()
 
   render(
     h(
