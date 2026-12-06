@@ -52,6 +52,7 @@ export function buildCoastDistanceTexture(
   minZ: number,
   maxZ: number,
   resolution = 160,
+  extraSolidCenters?: ReadonlyArray<{ x: number; z: number }>,
 ): WaterDistanceFieldResult {
   const pad = 6.0
   const bMinX = minX - pad
@@ -77,6 +78,11 @@ export function buildCoastDistanceTexture(
       solidCenters.push({ x, z, isLand: false })
     } else {
       exploredWaterCenters.push({ x, z })
+    }
+  }
+  if (extraSolidCenters) {
+    for (const ec of extraSolidCenters) {
+      solidCenters.push({ x: ec.x, z: ec.z, isLand: false })
     }
   }
 

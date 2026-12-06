@@ -8,6 +8,7 @@ import type { GltfPreloadSpec } from './assets/GltfLibrary'
 import {
   BIOME_ORGANIC_COLORS,
   createBeveledHexTileGeometry,
+  createLimestoneTileMaterial,
   createMountainRockMaterial,
   createTerrainTileMaterial,
 } from './TileGeometry'
@@ -101,6 +102,8 @@ export class MapMesh {
   private tileMesh: THREE.InstancedMesh | null = null
   private tileSkirtMesh: THREE.InstancedMesh | null = null
   private landTileMesh: THREE.InstancedMesh | null = null
+  private fogStoneTileMesh: THREE.InstancedMesh | null = null
+  private rimStoneDecoMesh: THREE.InstancedMesh | null = null
   private beveledHexGeo: THREE.BufferGeometry = createBeveledHexTileGeometry(HEX_RADIUS)
   private gltfLibrary: GltfLibrary
   private gltfInstancedMeshes: THREE.InstancedMesh[] = []
@@ -115,7 +118,6 @@ export class MapMesh {
   private vegetationMaterials: THREE.Material[] = []
   private hillConeMesh: THREE.InstancedMesh | null = null
   private coastDistTex: THREE.DataTexture | null = null
-  private parchmentOutlineMesh: THREE.InstancedMesh | null = null
   private borderGroup = new THREE.Group()
   private riverGroup = new THREE.Group()
   private resourceGroup = new THREE.Group()
@@ -287,6 +289,23 @@ export class MapMesh {
       scaleY: number
       col: THREE.Color
     }> = []
+    const fogStoneEntries: Array<{
+      key: HexKey
+      x: number
+      y: number
+      z: number
+      scaleY: number
+      col: THREE.Color
+    }> = []
+    const rimDecoStones: Array<{
+      x: number
+      y: number
+      z: number
+      scaleXZ: number
+      scaleY: number
+      col: THREE.Color
+    }> = []
+    const rimVisited = new Set<string>()
     const waterSeabedEntries: Array<{ key: HexKey; x: number; z: number; col: THREE.Color }> = []
     const gltfHillBuckets = new Map<
       string,
@@ -303,7 +322,6 @@ export class MapMesh {
 
     const vegetationPlacements: VegetationPlacement[] = []
     const mountainPositions: Array<{ x: number; y: number; z: number; scale: number; hScale: number; color: string }> = []
-    const parchmentPositions: Array<{ x: number; y: number; z: number }> = []
 
     let minX = Infinity
     let maxX = -Infinity
@@ -344,7 +362,6 @@ export class MapMesh {
 
         if (fog === 0) {
           skirtCol.set('#d2bc95')
-          parchmentPositions.push({ x, y: h, z })
         } else if (tile.relief === 'serra') {
           skirtCol.set('#635445')
         } else if (tile.relief === 'colina') {
@@ -357,45 +374,64 @@ export class MapMesh {
         if (fog === 1) skirtCol.lerp(EXPLORED_FOG_TINT, 0.35)
         this.tileSkirtMesh!.setColorAt(index, skirtCol)
       } else if (fog === 0) {
-        // Tile não explorado em modo pergaminho (KayKit hex_grass + atlas_pergaminho)
-        const bucket = biomeTileBuckets.get('pergaminho') ?? []
-        const microL = 0.985 + (this.hashTile(tile.q, tile.r, 5) - 0.5) * 0.03
-        bucket.push({
+        // Fase 6: Tile de pedra clara chanfrada com variação de altura nas margens (substitui hexágonos lisos)
+        const neighbors = hexNeighbors(tile)
+        const isMapEdge = neighbors.some(nb => !state.tiles[hexKey(nb.q, nb.r)])
+        const isNearWater = neighbors.some(nb => {
+          const nt = state.tiles[hexKey(nb.q, nb.r)]
+          return nt && nt.biome === 'agua' && (viewer ? (viewer.fog[hexKey(nb.q, nb.r)] ?? 0) : 2) > 0
+        })
+        const isFrontier = neighbors.some(nb => {
+          const nk = hexKey(nb.q, nb.r)
+          return Boolean(state.tiles[nk]) && (viewer ? (viewer.fog[nk] ?? 0) : 2) > 0
+        })
+
+        const hSeed = this.hashTile(tile.q, tile.r, 5)
+        const hSeed2 = this.hashTile(tile.q, tile.r, 17)
+        // Margens externas e encontros com água ganham blocos mais altos e esculturais como moldura de pedra
+        const stoneTopY = isMapEdge
+          ? 0.36 + hSeed * 0.24
+          : isNearWater
+            ? 0.30 + hSeed * 0.16
+            : isFrontier
+              ? 0.27 + hSeed * 0.12
+              : 0.24 + hSeed * 0.11
+
+        const stoneCol = new THREE.Color('#dcc8a4')
+        const lum = isMapEdge ? 0.96 + (hSeed2 - 0.5) * 0.12 : 0.91 + (hSeed2 - 0.5) * 0.10
+        stoneCol.multiplyScalar(lum)
+        if (isMapEdge) stoneCol.lerp(new THREE.Color('#e8d9bc'), 0.24)
+
+        fogStoneEntries.push({
           key: tileKey,
           x,
-          y: h,
+          y: stoneTopY,
           z,
-          scaleY: 0.58,
-          scaleXZ: 1.004,
-          tint: new THREE.Color(microL, microL, microL),
+          scaleY: Math.max(0.55, stoneTopY + 0.44),
+          col: stoneCol,
         })
-        biomeTileBuckets.set('pergaminho', bucket)
-        parchmentPositions.push({ x, y: h, z })
 
-        // Bordas com rock_single_* recolorido de pergaminho nos tiles de fronteira (alta/media)
-        if (this.quality !== 'baixa') {
-          const isFrontier = hexNeighbors(tile).some(nb => {
+        // Blocos de pedra clara extras na moldura externa do mapa (fora da grade lógica -> moldura rochosa na água)
+        if (isMapEdge && this.quality !== 'baixa') {
+          for (const nb of neighbors) {
             const nk = hexKey(nb.q, nb.r)
-            return Boolean(state.tiles[nk]) && (viewer ? (viewer.fog[nk] ?? 0) : 2) > 0
-          })
-          const rockHash = this.hashTile(tile.q, tile.r, 17)
-          if (isFrontier && rockHash > 0.35) {
-            const rockVariants =
-              this.quality === 'alta'
-                ? ['rock_single_A', 'rock_single_B', 'rock_single_C']
-                : ['rock_single_A', 'rock_single_B']
-            const rk = rockVariants[Math.floor(rockHash * 97) % rockVariants.length]!
-            const ang = rockHash * Math.PI * 2
-            const rad = 0.42 + this.hashTile(tile.q, tile.r, 19) * 0.24
-            const rb = parchmentRockBuckets.get(rk) ?? []
-            rb.push({
-              x: x + Math.cos(ang) * rad,
-              y: h - 0.005,
-              z: z + Math.sin(ang) * rad,
-              rotY: ang,
-              scale: 1.15 + this.hashTile(tile.q, tile.r, 23) * 0.55,
-            })
-            parchmentRockBuckets.set(rk, rb)
+            if (state.tiles[nk] || rimVisited.has(nk)) continue
+            rimVisited.add(nk)
+            const rHash = this.hashTile(nb.q, nb.r, 29)
+            // Cria agrupamentos orgânicos de rochedos claros na margem (56% dos slots externos)
+            if (rHash > 0.44) {
+              const pos = axialToWorld(nb, HEX_RADIUS)
+              const rimY = 0.28 + this.hashTile(nb.q, nb.r, 31) * 0.36
+              const rimCol = new THREE.Color('#e2d0ae').multiplyScalar(0.92 + rHash * 0.14)
+              rimDecoStones.push({
+                x: pos.x,
+                y: rimY,
+                z: pos.z,
+                scaleXZ: 0.94 + (rHash - 0.44) * 0.16,
+                scaleY: Math.max(0.55, rimY + 0.45),
+                col: rimCol,
+              })
+            }
           }
         }
       } else if (tile.biome === 'agua') {
@@ -673,6 +709,48 @@ export class MapMesh {
         this.raycastKeysMap.set(this.landTileMesh, lKeys)
       }
 
+      // 1a-pedra-clara. Tiles de pedra calcária clara chanfrados para fim do mapa / áreas inexploradas
+      if (fogStoneEntries.length > 0) {
+        const limestoneMat = createLimestoneTileMaterial(this.quality)
+        this.fogStoneTileMesh = new THREE.InstancedMesh(this.beveledHexGeo, limestoneMat, fogStoneEntries.length)
+        this.fogStoneTileMesh.receiveShadow = this.quality !== 'baixa'
+        this.fogStoneTileMesh.castShadow = this.quality !== 'baixa'
+        this.fogStoneTileMesh.userData.isHexGrid = true
+        const fKeys: HexKey[] = []
+        fogStoneEntries.forEach((e, idx) => {
+          dummy.position.set(e.x, e.y, e.z)
+          dummy.rotation.set(0, 0, 0)
+          dummy.scale.set(1.0, e.scaleY, 1.0)
+          dummy.updateMatrix()
+          this.fogStoneTileMesh!.setMatrixAt(idx, dummy.matrix)
+          this.fogStoneTileMesh!.setColorAt(idx, e.col)
+          fKeys.push(e.key)
+        })
+        this.fogStoneTileMesh.instanceMatrix.needsUpdate = true
+        if (this.fogStoneTileMesh.instanceColor) this.fogStoneTileMesh.instanceColor.needsUpdate = true
+        this.group.add(this.fogStoneTileMesh)
+        this.raycastTargets.push(this.fogStoneTileMesh)
+        this.raycastKeysMap.set(this.fogStoneTileMesh, fKeys)
+
+        if (rimDecoStones.length > 0) {
+          this.rimStoneDecoMesh = new THREE.InstancedMesh(this.beveledHexGeo, limestoneMat, rimDecoStones.length)
+          this.rimStoneDecoMesh.receiveShadow = this.quality !== 'baixa'
+          this.rimStoneDecoMesh.castShadow = this.quality !== 'baixa'
+          this.rimStoneDecoMesh.raycast = () => {}
+          rimDecoStones.forEach((e, idx) => {
+            dummy.position.set(e.x, e.y, e.z)
+            dummy.rotation.set(0, 0, 0)
+            dummy.scale.set(e.scaleXZ, e.scaleY, e.scaleXZ)
+            dummy.updateMatrix()
+            this.rimStoneDecoMesh!.setMatrixAt(idx, dummy.matrix)
+            this.rimStoneDecoMesh!.setColorAt(idx, e.col)
+          })
+          this.rimStoneDecoMesh.instanceMatrix.needsUpdate = true
+          if (this.rimStoneDecoMesh.instanceColor) this.rimStoneDecoMesh.instanceColor.needsUpdate = true
+          this.group.add(this.rimStoneDecoMesh)
+        }
+      }
+
       // 1a-pergaminho. InstancedMesh de hex_grass para tiles ainda em pergaminho (fog=0)
       const biomeMaterials = new Map<AtlasBiomeId, THREE.Material>()
       const getBiomeMaterial = (atlasId: AtlasBiomeId): THREE.Material => {
@@ -864,6 +942,7 @@ export class MapMesh {
       minZ,
       maxZ,
       this.quality === 'baixa' ? 96 : 160,
+      rimDecoStones,
     )
     this.coastDistTex = coastField.texture
     this.waterUniforms.uCoastMap.value = coastField.texture
@@ -886,34 +965,6 @@ export class MapMesh {
     this.waterPlane.position.set((minX + maxX) / 2, 0.165, (minZ + maxZ) / 2)
     this.waterPlane.raycast = () => {}
     this.group.add(this.waterPlane)
-
-    // 6. Contorno dourado cartográfico nos hexágonos não explorados (modo pergaminho)
-    if (parchmentPositions.length > 0) {
-      const outGeo = new THREE.RingGeometry(HEX_RADIUS * 0.94, HEX_RADIUS * 0.985, 6)
-      outGeo.rotateZ(Math.PI / 6)
-      outGeo.rotateX(-Math.PI / 2)
-      const outMat = new THREE.MeshBasicMaterial({
-        color: '#c99532',
-        side: THREE.DoubleSide,
-        transparent: true,
-        opacity: 0.35,
-        depthWrite: false,
-        polygonOffset: true,
-        polygonOffsetFactor: -1,
-        polygonOffsetUnits: -1,
-      })
-      this.parchmentOutlineMesh = new THREE.InstancedMesh(outGeo, outMat, parchmentPositions.length)
-      this.parchmentOutlineMesh.raycast = () => {}
-      parchmentPositions.forEach((pp, idx) => {
-        dummy.position.set(pp.x, pp.y + 0.014, pp.z)
-        dummy.scale.set(1, 1, 1)
-        dummy.rotation.set(0, 0, 0)
-        dummy.updateMatrix()
-        this.parchmentOutlineMesh!.setMatrixAt(idx, dummy.matrix)
-      })
-      this.parchmentOutlineMesh.instanceMatrix.needsUpdate = true
-      this.group.add(this.parchmentOutlineMesh)
-    }
   }
 
   updateHighlights(state: GameState, highlights: HighlightSet): void {
@@ -1152,6 +1203,17 @@ export class MapMesh {
       else this.landTileMesh.material.dispose()
       this.landTileMesh = null
     }
+    if (this.rimStoneDecoMesh) {
+      this.group.remove(this.rimStoneDecoMesh)
+      // Compartilha beveledHexGeo e limestoneMat com fogStoneTileMesh
+      this.rimStoneDecoMesh = null
+    }
+    if (this.fogStoneTileMesh) {
+      this.group.remove(this.fogStoneTileMesh)
+      if (Array.isArray(this.fogStoneTileMesh.material)) this.fogStoneTileMesh.material.forEach(mat => mat.dispose())
+      else this.fogStoneTileMesh.material.dispose()
+      this.fogStoneTileMesh = null
+    }
     for (const vm of this.vegetationMeshes) {
       this.group.remove(vm)
       // Geometrias são reutilizadas no cache de VegetationBuilder
@@ -1167,7 +1229,6 @@ export class MapMesh {
       this.coastDistTex.dispose()
       this.coastDistTex = null
     }
-    disposeMesh(this.parchmentOutlineMesh)
     for (const inst of this.gltfInstancedMeshes) {
       this.group.remove(inst)
       // Geometrias e texturas pertencem ao cache de GltfLibrary e não são descartadas aqui
@@ -1183,7 +1244,6 @@ export class MapMesh {
     this.tileSkirtMesh = null
     this.hillConeMesh = null
     this.waterPlane = null
-    this.parchmentOutlineMesh = null
     this.animatedResources = []
 
     for (const grp of [this.borderGroup, this.riverGroup, this.resourceGroup, this.highlightGroup, this.hoverPathGroup]) {

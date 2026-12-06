@@ -402,3 +402,112 @@ export function createMountainRockMaterial(quality: TileMaterialQuality): THREE.
   mat.customProgramCacheKey = () => `tb-mountain-rock-${quality}-v1`
   return mat
 }
+
+/**
+ * Material PBR procedural para os tiles de pedra clara (calcário/arenito quente)
+ * usados como moldura do fim do mapa e base sob a névoa de áreas inexploradas.
+ * Possui variação orgânica por bloco, bordas chanfradas destacadas sob sol baixo,
+ * fissuras minerais sutis e estratos claros na lateral que escurecem junto à água.
+ */
+export function createLimestoneTileMaterial(quality: TileMaterialQuality): THREE.MeshStandardMaterial {
+  const mat = new THREE.MeshStandardMaterial({
+    color: '#ffffff',
+    roughness: 0.86,
+    metalness: 0.02,
+  })
+
+  if (quality === 'baixa') {
+    mat.color.set('#d8c4a0')
+    return mat
+  }
+
+  mat.onBeforeCompile = shader => {
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        varying vec3 vStoneWorld;
+        varying vec2 vStoneUv;
+        varying float vStoneNy;
+        varying vec3 vStoneCenter;`,
+      )
+      .replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+        vStoneUv = uv;
+        vStoneNy = normal.y;
+        #ifdef USE_INSTANCING
+          vec4 wpS = modelMatrix * instanceMatrix * vec4(transformed, 1.0);
+          vStoneCenter = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+        #else
+          vec4 wpS = modelMatrix * vec4(transformed, 1.0);
+          vStoneCenter = (modelMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+        #endif
+        vStoneWorld = wpS.xyz;`,
+      )
+
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        varying vec3 vStoneWorld;
+        varying vec2 vStoneUv;
+        varying float vStoneNy;
+        varying vec3 vStoneCenter;
+
+        float stHash(vec2 p) {
+          p = fract(p * vec2(127.1, 311.7));
+          p += dot(p, p + 41.2);
+          return fract(p.x * p.y);
+        }
+        float stNoise(vec2 p) {
+          vec2 i = floor(p);
+          vec2 f = fract(p);
+          f = f * f * (3.0 - 2.0 * f);
+          return mix(
+            mix(stHash(i), stHash(i + vec2(1.0, 0.0)), f.x),
+            mix(stHash(i + vec2(0.0, 1.0)), stHash(i + vec2(1.0, 1.0)), f.x),
+            f.y
+          );
+        }`,
+      )
+      .replace(
+        '#include <color_fragment>',
+        `#include <color_fragment>
+        float seed = stHash(floor(vStoneCenter.xz * 1.3 + 0.5));
+        float macro = stNoise(vStoneWorld.xz * 0.85 + vec2(seed * 4.3, seed * 2.1));
+        float grain = stNoise(vStoneWorld.xz * 5.8 + vec2(1.7, 3.9));
+
+        // Calcário/arenito claro quente (linear para ACESFilmic)
+        vec3 paleLimestone = diffuseColor.rgb * vec3(1.08, 1.04, 0.96);
+        vec3 warmSandstone = diffuseColor.rgb * vec3(0.84, 0.76, 0.62);
+        vec3 topCol = mix(warmSandstone, paleLimestone, smoothstep(0.22, 0.80, macro));
+        topCol *= 0.92 + 0.16 * grain;
+
+        // Destaque no chanfro + fenda sombreada entre blocos de pedra
+        float bevel = smoothstep(0.84, 0.94, vStoneUv.x) * (1.0 - smoothstep(0.96, 1.0, vStoneUv.x));
+        float seam = smoothstep(0.955, 0.996, vStoneUv.x);
+        topCol = mix(topCol, topCol * vec3(1.14, 1.11, 1.04), bevel * 0.52);
+        topCol *= 1.0 - seam * 0.28;
+
+        float sideMask = 1.0 - smoothstep(0.34, 0.70, vStoneNy);
+        if (sideMask > 0.01 || vStoneUv.y > 0.07) {
+          float strata = sin(vStoneUv.y * 34.0 + macro * 3.5) * 0.5 + 0.5;
+          vec3 cutStone = diffuseColor.rgb * vec3(0.76, 0.68, 0.55);
+          vec3 baseStone = diffuseColor.rgb * vec3(0.46, 0.39, 0.31);
+          vec3 sideCol = mix(cutStone, baseStone, smoothstep(0.18, 0.86, vStoneUv.y));
+          sideCol *= 0.88 + 0.22 * strata;
+          sideCol *= 0.90 + 0.18 * grain;
+          // Umidade na base em contato com a água
+          float wet = 1.0 - smoothstep(0.13, 0.26, vStoneWorld.y);
+          sideCol *= mix(1.0, 0.62, wet * 0.75);
+          float fMask = max(sideMask * smoothstep(0.04, 0.14, vStoneUv.y), smoothstep(0.16, 0.26, vStoneUv.y));
+          diffuseColor.rgb = mix(topCol, sideCol, fMask);
+        } else {
+          diffuseColor.rgb = topCol;
+        }`,
+      )
+  }
+  mat.customProgramCacheKey = () => `tb-limestone-tile-${quality}-v1`
+  return mat
+}
