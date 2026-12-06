@@ -67,6 +67,40 @@ interface SmokeSource {
   isGift?: boolean
 }
 
+interface ForestLeafSource {
+  x: number
+  y: number
+  z: number
+}
+
+interface FallingLeaf {
+  mesh: THREE.Mesh
+  mat: THREE.MeshBasicMaterial
+  age: number
+  maxAge: number
+  swayAmp: number
+  swayFreq: number
+  phase: number
+  fallSpeed: number
+  driftX: number
+  driftZ: number
+}
+
+interface AmbientBird {
+  group: THREE.Group
+  leftWing: THREE.Mesh
+  rightWing: THREE.Mesh
+  centerX: number
+  centerZ: number
+  radiusX: number
+  radiusZ: number
+  altitude: number
+  speed: number
+  angle: number
+  flapPhase: number
+  flapRate: number
+}
+
 /**
  * Sistema unificado de efeitos visuais 3D (VFX) do Terra Brasilis:
  * - Ondas de confirmação de ordem (clique direito para mover/atacar)
@@ -80,9 +114,17 @@ export class VfxSystem {
   readonly group = new THREE.Group()
 
   private dynamicGroup = new THREE.Group()
+  private atmosphereGroup = new THREE.Group()
   private ambientPoints: THREE.Points | null = null
+  private ambientBaseX: Float32Array | null = null
   private ambientBaseY: Float32Array | null = null
+  private ambientBaseZ: Float32Array | null = null
   private ambientPhase: Float32Array | null = null
+  private softDustTex: THREE.CanvasTexture | null = null
+  private ambientBirds: AmbientBird[] = []
+  private leafSources: ForestLeafSource[] = []
+  private fallingLeaves: FallingLeaf[] = []
+  private leafTimer = 0
   private ambientTime = 0
 
   private rings: ExpandingRing[] = []
@@ -100,10 +142,14 @@ export class VfxSystem {
   private sharedDustGeo = new THREE.IcosahedronGeometry(0.11, 1)
   private sharedBeamGeo = new THREE.CylinderGeometry(0.22, 0.48, 3.6, 12, 1, true)
   private sharedProjectileGeo = new THREE.ConeGeometry(0.065, 0.34, 6)
+  private sharedLeafGeo = new THREE.PlaneGeometry(0.095, 0.055)
+  private sharedWingGeo = new THREE.PlaneGeometry(0.14, 0.055)
+  private sharedBirdBodyGeo = new THREE.ConeGeometry(0.022, 0.12, 4)
 
   constructor() {
     this.sharedProjectileGeo.rotateX(Math.PI / 2)
-    this.group.add(this.dynamicGroup)
+    this.sharedBirdBodyGeo.rotateX(Math.PI / 2)
+    this.group.add(this.atmosphereGroup, this.dynamicGroup)
   }
 
   setQuality(quality: VfxQuality): void {
@@ -299,11 +345,21 @@ export class VfxSystem {
   /** Sincroniza partículas ambientais por bioma e emissores de fumaça/auras das cidades e encantados */
   syncAmbient(state: GameState, viewerPlayerId: string, _data: GameData, mapMesh: MapMesh): void {
     if (this.ambientPoints) {
-      this.group.remove(this.ambientPoints)
+      this.atmosphereGroup.remove(this.ambientPoints)
       this.ambientPoints.geometry.dispose()
       ;(this.ambientPoints.material as THREE.Material).dispose()
       this.ambientPoints = null
     }
+    for (const bird of this.ambientBirds) {
+      this.atmosphereGroup.remove(bird.group)
+    }
+    this.ambientBirds = []
+    for (const lf of this.fallingLeaves) {
+      this.atmosphereGroup.remove(lf.mesh)
+      lf.mat.dispose()
+    }
+    this.fallingLeaves = []
+    this.leafSources = []
     this.smokeSources = []
 
     const viewer = state.players.find(p => p.id === viewerPlayerId) ?? state.players[0]
@@ -360,15 +416,31 @@ export class VfxSystem {
 
     if (this.quality === 'baixa') return
 
-    // Single GPU Points draw call for biome sunlit motes / fireflies / mist sparkles
+    // 1) Poeira dourada rara flutuando nos raios do sol baixo (sprite radial macio, 1 draw call)
     const positions: number[] = []
     const colors: number[] = []
+    const baseX: number[] = []
     const baseY: number[] = []
+    const baseZ: number[] = []
     const phases: number[] = []
     const col = new THREE.Color()
-    const maxMotes = this.quality === 'media' ? 90 : 180
+    const maxMotes = this.quality === 'media' ? 24 : 46
 
     const visibleTiles = Object.values(state.tiles).filter(tile => (fog[coordKey(tile)] ?? 0) === 2)
+    let sumX = 0
+    let sumZ = 0
+    for (const tile of visibleTiles) {
+      const p = axialToWorld(tile, HEX_RADIUS)
+      sumX += p.x
+      sumZ += p.z
+      if (tile.nativeForest && tile.biome !== 'agua' && !tile.cityId && this.leafSources.length < 36) {
+        this.leafSources.push({
+          x: p.x,
+          y: mapMesh.getTileSurfaceY(tile) + 0.85,
+          z: p.z,
+        })
+      }
+    }
     const stride = Math.max(1, Math.floor(visibleTiles.length / maxMotes))
 
     for (let i = 0; i < visibleTiles.length && baseY.length < maxMotes; i += stride) {
@@ -376,58 +448,210 @@ export class VfxSystem {
       const { x, z } = axialToWorld(tile, HEX_RADIUS)
       const surf = mapMesh.getTileSurfaceY(tile)
       const seed = Math.abs(Math.sin(tile.q * 19.3 + tile.r * 57.1) * 43758.5) % 1
-      const px = x + (seed - 0.5) * 1.15
-      const pz = z + (((seed * 7.3) % 1) - 0.5) * 1.15
-      const py = surf + 0.35 + seed * 0.85
+      const px = x + (seed - 0.5) * 1.35
+      const pz = z + (((seed * 7.3) % 1) - 0.5) * 1.35
+      const py = surf + 0.45 + seed * 1.35
 
       if (tile.biome === 'amazonia' || tile.biome === 'mata_atlantica') {
-        col.set('#fff3a1') // Golden sunlit pollen / fireflies
+        col.set('#ffeab0') // Poeira solar dourada na floresta
       } else if (tile.biome === 'pantanal' || tile.biome === 'agua') {
-        col.set('#b8f4ff') // Mist / water glint
+        col.set('#f4ead4') // Brisa quente costeira
       } else if (tile.biome === 'caatinga') {
-        col.set('#f5d69b') // Warm sertão dust mote
+        col.set('#f3cf92') // Poeira seca do sertão
       } else if (tile.biome === 'cerrado') {
-        col.set('#ffe27a') // Golden ipê blossom mote
+        col.set('#ffe094') // Pólen dourado de ipê
       } else {
-        col.set('#e8f7d4') // Pampa breeze sparkle
+        col.set('#f6edd4') // Poeira suave dos campos
       }
 
       positions.push(px, py, pz)
       colors.push(col.r, col.g, col.b)
+      baseX.push(px)
       baseY.push(py)
+      baseZ.push(pz)
       phases.push(seed * Math.PI * 2)
     }
 
-    if (positions.length === 0) return
-    const geo = new THREE.BufferGeometry()
-    geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
-    geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3))
-    const mat = new THREE.PointsMaterial({
-      size: 0.14,
-      vertexColors: true,
-      transparent: true,
-      opacity: 0.72,
-      depthWrite: false,
-      blending: THREE.AdditiveBlending,
-    })
-    this.ambientPoints = new THREE.Points(geo, mat)
-    this.ambientPoints.raycast = () => {}
-    this.ambientBaseY = new Float32Array(baseY)
-    this.ambientPhase = new Float32Array(phases)
-    this.group.add(this.ambientPoints)
+    if (positions.length > 0) {
+      const geo = new THREE.BufferGeometry()
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
+      geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3))
+      const mat = new THREE.PointsMaterial({
+        size: 0.22,
+        map: this.getSoftDustTexture(),
+        vertexColors: true,
+        transparent: true,
+        opacity: 0.56,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+      })
+      this.ambientPoints = new THREE.Points(geo, mat)
+      this.ambientPoints.raycast = () => {}
+      this.ambientBaseX = new Float32Array(baseX)
+      this.ambientBaseY = new Float32Array(baseY)
+      this.ambientBaseZ = new Float32Array(baseZ)
+      this.ambientPhase = new Float32Array(phases)
+      this.atmosphereGroup.add(this.ambientPoints)
+    }
+
+    // 2) Bandos raros de pássaros (garças/gaviões) sobrevoando calmamente a área explorada
+    if (visibleTiles.length > 0) {
+      const cx = sumX / visibleTiles.length
+      const cz = sumZ / visibleTiles.length
+      const birdCount = this.quality === 'alta' ? 4 : 2
+      const wingMat = new THREE.MeshStandardMaterial({
+        color: '#f5efe2',
+        roughness: 0.75,
+        side: THREE.DoubleSide,
+      })
+      const bodyMat = new THREE.MeshStandardMaterial({ color: '#ddd2be', roughness: 0.8 })
+      for (let b = 0; b < birdCount; b += 1) {
+        const flockIdx = Math.floor(b / 2)
+        const memberIdx = b % 2
+        const g = new THREE.Group()
+        const body = new THREE.Mesh(this.sharedBirdBodyGeo, bodyMat)
+        const leftWing = new THREE.Mesh(this.sharedWingGeo, wingMat)
+        leftWing.rotation.x = -Math.PI / 2
+        leftWing.position.set(-0.075, 0, 0)
+        const rightWing = new THREE.Mesh(this.sharedWingGeo, wingMat)
+        rightWing.rotation.x = -Math.PI / 2
+        rightWing.position.set(0.075, 0, 0)
+        g.add(body, leftWing, rightWing)
+        g.traverse(o => {
+          if (o instanceof THREE.Mesh) {
+            o.castShadow = true
+            o.raycast = () => {}
+          }
+        })
+        this.atmosphereGroup.add(g)
+        this.ambientBirds.push({
+          group: g,
+          leftWing,
+          rightWing,
+          centerX: cx + (flockIdx === 0 ? -0.8 : 1.4),
+          centerZ: cz + (flockIdx === 0 ? -0.5 : 1.1),
+          radiusX: (flockIdx === 0 ? 3.8 : 4.9) + memberIdx * 0.45,
+          radiusZ: (flockIdx === 0 ? 3.1 : 3.9) + memberIdx * 0.35,
+          altitude: 2.35 + flockIdx * 0.65 + memberIdx * 0.14,
+          speed: (flockIdx === 0 ? 0.24 : -0.19),
+          angle: flockIdx * 2.6 + memberIdx * 0.22,
+          flapPhase: b * 1.4,
+          flapRate: 5.6 + memberIdx * 0.4,
+        })
+      }
+    }
+  }
+
+  private getSoftDustTexture(): THREE.CanvasTexture {
+    if (this.softDustTex) return this.softDustTex
+    const size = 32
+    const canvas = document.createElement('canvas')
+    canvas.width = size
+    canvas.height = size
+    const ctx = canvas.getContext('2d')
+    if (ctx) {
+      const grad = ctx.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2)
+      grad.addColorStop(0, 'rgba(255, 248, 224, 1.0)')
+      grad.addColorStop(0.42, 'rgba(255, 232, 178, 0.55)')
+      grad.addColorStop(1, 'rgba(255, 224, 160, 0.0)')
+      ctx.fillStyle = grad
+      ctx.fillRect(0, 0, size, size)
+    }
+    this.softDustTex = new THREE.CanvasTexture(canvas)
+    this.softDustTex.needsUpdate = true
+    return this.softDustTex
   }
 
   update(dt: number): void {
     this.ambientTime += dt
 
-    // Animate ambient biome motes gently floating
-    if (this.ambientPoints && this.ambientBaseY && this.ambientPhase) {
+    // Animate ambient warm sunlit dust motes gently drifting in the breeze
+    if (this.ambientPoints && this.ambientBaseX && this.ambientBaseY && this.ambientBaseZ && this.ambientPhase) {
       const posAttr = this.ambientPoints.geometry.getAttribute('position') as THREE.BufferAttribute
       for (let i = 0; i < this.ambientBaseY.length; i += 1) {
         const ph = this.ambientPhase[i]!
-        posAttr.setY(i, this.ambientBaseY[i]! + Math.sin(this.ambientTime * 1.35 + ph) * 0.22)
+        posAttr.setXYZ(
+          i,
+          this.ambientBaseX[i]! + Math.sin(this.ambientTime * 0.52 + ph) * 0.34,
+          this.ambientBaseY[i]! + Math.sin(this.ambientTime * 0.95 + ph * 1.3) * 0.22,
+          this.ambientBaseZ[i]! + Math.cos(this.ambientTime * 0.44 + ph) * 0.28,
+        )
       }
       posAttr.needsUpdate = true
+    }
+
+    // Animate soaring birds with periodic wing-flap and gliding segments
+    for (const b of this.ambientBirds) {
+      b.angle += b.speed * dt
+      const x = b.centerX + Math.cos(b.angle) * b.radiusX
+      const z = b.centerZ + Math.sin(b.angle) * b.radiusZ
+      const y = b.altitude + Math.sin(this.ambientTime * 0.7 + b.flapPhase) * 0.16
+      b.group.position.set(x, y, z)
+      const tx = -Math.sin(b.angle) * b.radiusX * Math.sign(b.speed)
+      const tz = Math.cos(b.angle) * b.radiusZ * Math.sign(b.speed)
+      b.group.rotation.y = Math.atan2(tx, tz)
+      // Alterna batidas suaves com momentos planando
+      const glideEnvelope = Math.max(0.15, Math.sin(this.ambientTime * 0.85 + b.flapPhase) * 0.55 + 0.55)
+      const flap = Math.sin(this.ambientTime * b.flapRate + b.flapPhase) * 0.52 * glideEnvelope
+      b.leftWing.rotation.z = flap
+      b.rightWing.rotation.z = -flap
+    }
+
+    // Sparse falling leaves drifting down from forest canopies
+    if (this.leafSources.length > 0 && this.quality !== 'baixa') {
+      this.leafTimer += dt
+      const leafInterval = this.quality === 'alta' ? 0.95 : 1.75
+      const maxLeaves = this.quality === 'alta' ? 10 : 5
+      if (this.leafTimer >= leafInterval && this.fallingLeaves.length < maxLeaves) {
+        this.leafTimer = 0
+        const src = this.leafSources[Math.floor(Math.random() * this.leafSources.length)]!
+        const palette = ['#6fa842', '#8db64a', '#c9a64b', '#5d8e36']
+        const color = palette[Math.floor(Math.random() * palette.length)]!
+        const mat = new THREE.MeshBasicMaterial({
+          color,
+          side: THREE.DoubleSide,
+          transparent: true,
+          opacity: 0.85,
+        })
+        const mesh = new THREE.Mesh(this.sharedLeafGeo, mat)
+        mesh.position.set(
+          src.x + (Math.random() - 0.5) * 0.75,
+          src.y + Math.random() * 0.35,
+          src.z + (Math.random() - 0.5) * 0.75,
+        )
+        mesh.raycast = () => {}
+        this.atmosphereGroup.add(mesh)
+        this.fallingLeaves.push({
+          mesh,
+          mat,
+          age: 0,
+          maxAge: 3.4 + Math.random() * 1.8,
+          swayAmp: 0.22 + Math.random() * 0.16,
+          swayFreq: 2.1 + Math.random() * 1.1,
+          phase: Math.random() * Math.PI * 2,
+          fallSpeed: 0.22 + Math.random() * 0.12,
+          driftX: 0.14 + Math.random() * 0.10,
+          driftZ: -0.08 + Math.random() * 0.16,
+        })
+      }
+    }
+    for (let i = this.fallingLeaves.length - 1; i >= 0; i -= 1) {
+      const lf = this.fallingLeaves[i]!
+      lf.age += dt
+      const t = lf.age / lf.maxAge
+      if (t >= 1) {
+        this.atmosphereGroup.remove(lf.mesh)
+        lf.mat.dispose()
+        this.fallingLeaves.splice(i, 1)
+        continue
+      }
+      lf.mesh.position.x += (lf.driftX + Math.cos(lf.age * lf.swayFreq + lf.phase) * lf.swayAmp) * dt
+      lf.mesh.position.y -= lf.fallSpeed * dt
+      lf.mesh.position.z += (lf.driftZ + Math.sin(lf.age * lf.swayFreq * 0.8 + lf.phase) * lf.swayAmp * 0.7) * dt
+      lf.mesh.rotation.x += dt * 1.8
+      lf.mesh.rotation.y += dt * 2.4
+      lf.mesh.rotation.z = Math.sin(lf.age * lf.swayFreq + lf.phase) * 0.65
+      lf.mat.opacity = t < 0.15 ? (t / 0.15) * 0.82 : (1 - t) * 0.82
     }
 
     // Subtle rising city hearth smoke & enchanted aura sparkles
@@ -594,17 +818,27 @@ export class VfxSystem {
 
   dispose(): void {
     if (this.ambientPoints) {
-      this.group.remove(this.ambientPoints)
+      this.atmosphereGroup.remove(this.ambientPoints)
       this.ambientPoints.geometry.dispose()
       ;(this.ambientPoints.material as THREE.Material).dispose()
       this.ambientPoints = null
     }
+    for (const lf of this.fallingLeaves) {
+      this.atmosphereGroup.remove(lf.mesh)
+      lf.mat.dispose()
+    }
+    this.fallingLeaves = []
+    this.softDustTex?.dispose()
+    this.softDustTex = null
     this.sharedRingGeo.dispose()
     this.sharedHexRingGeo.dispose()
     this.sharedParticleGeo.dispose()
     this.sharedDustGeo.dispose()
     this.sharedBeamGeo.dispose()
     this.sharedProjectileGeo.dispose()
+    this.sharedLeafGeo.dispose()
+    this.sharedWingGeo.dispose()
+    this.sharedBirdBodyGeo.dispose()
   }
 
   private addRing(

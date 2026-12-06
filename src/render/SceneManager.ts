@@ -48,7 +48,7 @@ const SKY_FRAGMENT_SHADER = /* glsl */ `
     vec3 dir = normalize(vDir);
     float h = clamp(dir.y, -0.2, 1.0);
     // Cores autoradas em espaço linear para ACESFilmicToneMapping + sRGB
-    vec3 horizon = vec3(0.84, 0.69, 0.48);
+    vec3 horizon = vec3(0.90, 0.75, 0.52);
     vec3 midSky = vec3(0.30, 0.58, 0.78);
     vec3 zenith = vec3(0.09, 0.28, 0.54);
 
@@ -137,9 +137,9 @@ export class SceneManager {
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping
     this.renderer.toneMappingExposure = 1.0
 
-    // Atmosfera tropical quente harmonizada com a cartografia em pergaminho
-    this.scene.background = new THREE.Color('#e6d4b1')
-    this.scene.fog = new THREE.FogExp2('#eadbc0', 0.0056)
+    // Atmosfera quente de distância: centro da maquete nítido, horizonte distante envolvido em bruma dourada suave
+    this.scene.background = new THREE.Color('#eed7af')
+    this.scene.fog = new THREE.Fog('#eed7af', 18, 56)
 
     // IBL tropical procedural (PMREM) para iluminar suavemente faces sombreadas de montanhas e unidades
     this.envRenderTarget = this.createTropicalEnvironment()
@@ -237,10 +237,12 @@ export class SceneManager {
       this.currentPixelRatio = 1
       this.renderer.setPixelRatio(1)
       this.renderer.shadowMap.enabled = false
+      this.scene.fog = new THREE.Fog('#eed7af', 22, 66)
     } else if (quality === 'media') {
       this.currentPixelRatio = Math.min(window.devicePixelRatio || 1, 1.5)
       this.renderer.setPixelRatio(this.currentPixelRatio)
       this.renderer.shadowMap.enabled = true
+      this.scene.fog = new THREE.Fog('#eed7af', 19, 58)
       if (this.sunLight.shadow.mapSize.width !== 1024) {
         this.sunLight.shadow.mapSize.set(1024, 1024)
         this.sunLight.shadow.map?.dispose()
@@ -250,6 +252,7 @@ export class SceneManager {
       this.currentPixelRatio = Math.min(window.devicePixelRatio || 1, 2)
       this.renderer.setPixelRatio(this.currentPixelRatio)
       this.renderer.shadowMap.enabled = true
+      this.scene.fog = new THREE.Fog('#eed7af', 18, 56)
       if (this.sunLight.shadow.mapSize.width !== 2048) {
         this.sunLight.shadow.mapSize.set(2048, 2048)
         this.sunLight.shadow.map?.dispose()
@@ -261,6 +264,7 @@ export class SceneManager {
       const { state, viewerPlayerId, data, highlights } = this.lastSyncArgs
       this.mapMesh.rebuild(state, viewerPlayerId, data)
       this.mapMesh.updateHighlights(state, highlights)
+      this.vfxSystem.syncAmbient(state, viewerPlayerId, data, this.mapMesh)
     }
   }
 
