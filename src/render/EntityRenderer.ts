@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { axialToWorld, coordKey } from '../core/hex'
+import { axialToWorld, coordKey, hexKey, hexNeighbors } from '../core/hex'
 import type { AxialCoord } from '../core/hex'
 import type { CityState, GameData, GameState, MapGiftKind, UnitState } from '../core/types'
 import { HEX_RADIUS, MapMesh } from './MapMesh'
@@ -58,6 +58,10 @@ export class EntityRenderer {
   private unitGroup = new THREE.Group()
   private extrasGroup = new THREE.Group()
   private enchantedMeshes: Array<{ group: THREE.Group; baseY: number; phase: number }> = []
+  private animatedFlags: Array<{ mesh: THREE.Object3D; baseRotY: number; phase: number }> = []
+  private animatedBoats: Array<{ group: THREE.Group; baseY: number; phase: number }> = []
+  private contactShadowTex: THREE.CanvasTexture | null = null
+  private contactShadowGeo = new THREE.PlaneGeometry(1, 1)
   private giftMeshes: Array<{
     group: THREE.Group
     orb: THREE.Mesh
@@ -227,6 +231,57 @@ export class EntityRenderer {
       const haloScale = 1 + Math.sin(elapsed * 3.1 + gift.phase) * 0.08
       gift.halo.scale.set(haloScale, haloScale, 1)
     }
+
+    // Tremular suave nas bandeiras de cidades e acampamentos
+    for (const fl of this.animatedFlags) {
+      fl.mesh.rotation.y = fl.baseRotY + Math.sin(elapsed * 4.2 + fl.phase) * 0.18
+    }
+
+    // Balanço orgânico de barcos/canoas costeiros sobre as ondas
+    for (const boat of this.animatedBoats) {
+      boat.group.position.y = boat.baseY + Math.sin(elapsed * 1.85 + boat.phase) * 0.018
+      boat.group.rotation.z = Math.sin(elapsed * 1.5 + boat.phase) * 0.055
+      boat.group.rotation.x = Math.cos(elapsed * 1.2 + boat.phase * 1.3) * 0.035
+    }
+  }
+
+  private getContactShadowTexture(): THREE.CanvasTexture {
+    if (this.contactShadowTex) return this.contactShadowTex
+    const size = 64
+    const canvas = document.createElement('canvas')
+    canvas.width = size
+    canvas.height = size
+    const ctx = canvas.getContext('2d')
+    if (ctx) {
+      const grad = ctx.createRadialGradient(size / 2, size / 2, size * 0.05, size / 2, size / 2, size * 0.48)
+      grad.addColorStop(0, 'rgba(20, 12, 6, 0.58)')
+      grad.addColorStop(0.55, 'rgba(22, 14, 7, 0.28)')
+      grad.addColorStop(1, 'rgba(22, 14, 7, 0.0)')
+      ctx.fillStyle = grad
+      ctx.fillRect(0, 0, size, size)
+    }
+    this.contactShadowTex = new THREE.CanvasTexture(canvas)
+    this.contactShadowTex.needsUpdate = true
+    return this.contactShadowTex
+  }
+
+  private createContactShadow(diameter: number, opacity = 0.72, y = 0.014): THREE.Mesh {
+    const mat = new THREE.MeshBasicMaterial({
+      map: this.getContactShadowTexture(),
+      transparent: true,
+      opacity,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+      polygonOffsetUnits: -1,
+    })
+    const m = new THREE.Mesh(this.contactShadowGeo, mat)
+    m.rotation.x = -Math.PI / 2
+    m.scale.set(diameter, diameter, 1)
+    m.position.y = y
+    m.raycast = () => {}
+    m.userData.isContactShadow = true
+    return m
   }
 
   private syncCities(
@@ -239,6 +294,7 @@ export class EntityRenderer {
     while (this.cityGroup.children.length > 0) {
       this.cityGroup.remove(this.cityGroup.children[0]!)
     }
+    this.animatedFlags = []
 
     for (const city of Object.values(state.cities)) {
       const k = coordKey(city.coord)
@@ -263,8 +319,10 @@ export class EntityRenderer {
       })
       mesh.traverse(obj => {
         if (obj instanceof THREE.Mesh) {
-          obj.castShadow = true
-          obj.receiveShadow = true
+          if (!obj.userData.isContactShadow) {
+            obj.castShadow = true
+            obj.receiveShadow = true
+          }
           obj.raycast = () => {}
         }
       })
@@ -389,6 +447,7 @@ export class EntityRenderer {
     }
     this.enchantedMeshes = []
     this.giftMeshes = []
+    this.animatedBoats = []
 
     // Povos livres, Encantados e Acampamentos de Saqueadores
     for (const fp of Object.values(state.freePeoples)) {
@@ -399,17 +458,29 @@ export class EntityRenderer {
       if (!tile) continue
       const { x, z } = axialToWorld(fp.coord, HEX_RADIUS)
       const hut = new THREE.Group()
+      hut.add(this.createContactShadow(0.95, 0.68, 0.014))
+      const plinth = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.38, 0.43, 0.06, 7),
+        new THREE.MeshStandardMaterial({ color: '#9c907e', roughness: 0.9, flatShading: true }),
+      )
+      plinth.position.y = 0.03
       const base = new THREE.Mesh(
         new THREE.CylinderGeometry(0.28, 0.34, 0.22, 6),
         new THREE.MeshStandardMaterial({ color: '#b57b42', flatShading: true }),
       )
-      base.position.y = 0.11
+      base.position.y = 0.16
       const roof = new THREE.Mesh(
-        new THREE.ConeGeometry(0.38, 0.28, 6),
+        new THREE.ConeGeometry(0.41, 0.29, 6),
         new THREE.MeshStandardMaterial({ color: fp.type === 'quilombo' ? '#9e2b25' : fp.type === 'missao' ? '#d9d3c7' : '#d6a44e', flatShading: true }),
       )
-      roof.position.y = 0.34
-      hut.add(base, roof)
+      roof.position.y = 0.39
+      const crate = new THREE.Mesh(
+        new THREE.BoxGeometry(0.11, 0.09, 0.11),
+        new THREE.MeshStandardMaterial({ color: '#7c512c', roughness: 0.88, flatShading: true }),
+      )
+      crate.position.set(0.34, 0.065, 0.18)
+      crate.rotation.y = 0.4
+      hut.add(plinth, base, roof, crate)
       if (fp.allyId) {
         const allyPlayer = state.players.find(p => p.id === fp.allyId)
         const allyTribe = allyPlayer ? _data.tribes[allyPlayer.tribeId] : undefined
@@ -426,7 +497,7 @@ export class EntityRenderer {
       hut.position.set(x, mapMesh.getTileSurfaceY(tile), z)
       hut.traverse(o => {
         if (o instanceof THREE.Mesh) {
-          o.castShadow = true
+          if (!o.userData.isContactShadow) o.castShadow = true
           o.raycast = () => {}
         }
       })
@@ -471,6 +542,7 @@ export class EntityRenderer {
       if (!tile) continue
       const { x, z } = axialToWorld(rc.coord, HEX_RADIUS)
       const camp = new THREE.Group()
+      camp.add(this.createContactShadow(0.95, 0.70, 0.014))
       const tent = new THREE.Mesh(
         new THREE.ConeGeometry(0.32, 0.36, 4),
         new THREE.MeshStandardMaterial({ color: '#7a1c1c', flatShading: true }),
@@ -486,11 +558,17 @@ export class EntityRenderer {
         new THREE.MeshBasicMaterial({ color: '#1b1b1e' }),
       )
       flag.position.set(0.28, 0.48, 0)
-      camp.add(tent, pole, flag)
+      const barrel = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.065, 0.07, 0.12, 7),
+        new THREE.MeshStandardMaterial({ color: '#6b4222', roughness: 0.88, flatShading: true }),
+      )
+      barrel.position.set(-0.26, 0.06, 0.22)
+      camp.add(tent, pole, flag, barrel)
+      this.animatedFlags.push({ mesh: flag, baseRotY: 0, phase: x * 0.7 + z * 0.5 })
       camp.position.set(x, mapMesh.getTileSurfaceY(tile), z)
       camp.traverse(o => {
         if (o instanceof THREE.Mesh) {
-          o.castShadow = true
+          if (!o.userData.isContactShadow) o.castShadow = true
           o.raycast = () => {}
         }
       })
@@ -515,7 +593,7 @@ export class EntityRenderer {
       giftGroup.scale.setScalar(1.16)
       giftGroup.traverse(o => {
         if (o instanceof THREE.Mesh) {
-          if (o !== halo && o !== orb) o.castShadow = true
+          if (o !== halo && o !== orb && !o.userData.isContactShadow) o.castShadow = true
           o.raycast = () => {}
         }
       })
@@ -533,37 +611,166 @@ export class EntityRenderer {
         phase: x * 0.65 + z * 0.45,
       })
     }
+
+    // Props pequenos costeiros: barcos/canoas de pesca em águas costeiras exploradas perto de cidades/litoral
+    const placedBoatHexes = new Set<string>()
+    const occupiedWater = new Set<string>(Object.values(state.units).map(u => coordKey(u.coord)))
+    for (const tile of Object.values(state.tiles)) {
+      const k = hexKey(tile.q, tile.r)
+      if (tile.biome !== 'agua' || (fog[k] ?? 0) === 0 || occupiedWater.has(k) || placedBoatHexes.has(k)) continue
+      const neighbors = hexNeighbors(tile)
+      let landDirX = 0
+      let landDirZ = 0
+      let nearCity = false
+      let nearLand = false
+      const { x, z } = axialToWorld(tile, HEX_RADIUS)
+      for (const nb of neighbors) {
+        const nk = hexKey(nb.q, nb.r)
+        const nt = state.tiles[nk]
+        if (nt && nt.biome !== 'agua' && (fog[nk] ?? 0) > 0) {
+          nearLand = true
+          if (nt.cityId) nearCity = true
+          const np = axialToWorld(nb, HEX_RADIUS)
+          landDirX += np.x - x
+          landDirZ += np.z - z
+        }
+      }
+      if (!nearLand) continue
+      const hBoat = Math.abs(Math.sin(tile.q * 41.3 + tile.r * 97.1) * 43758.5453) % 1
+      if (!nearCity && hBoat < 0.62) continue
+      if (placedBoatHexes.size >= 8) break
+      placedBoatHexes.add(k)
+
+      const boat = this.createCoastalBoatProp(hBoat > 0.5 ? '#c49656' : '#d8cab0', '#6d4423')
+      const len = Math.max(0.01, Math.hypot(landDirX, landDirZ))
+      const nx = landDirX / len
+      const nz = landDirZ / len
+      // Encosta o barquinho próximo à margem de terra (dá vida à linha d'água e espuma costeira)
+      const bx = x + nx * 0.34
+      const bz = z + nz * 0.34
+      const baseY = 0.175
+      boat.position.set(bx, baseY, bz)
+      boat.rotation.y = Math.atan2(nx, nz) + Math.PI * 0.42
+      boat.traverse(o => {
+        if (o instanceof THREE.Mesh) {
+          if (!o.userData.isContactShadow) {
+            o.castShadow = true
+            o.receiveShadow = true
+          }
+          o.raycast = () => {}
+        }
+      })
+      this.extrasGroup.add(boat)
+      this.animatedBoats.push({ group: boat, baseY, phase: bx * 0.9 + bz * 0.7 })
+    }
+  }
+
+  private createCoastalBoatProp(sailColor: string, woodColor: string): THREE.Group {
+    const g = new THREE.Group()
+    g.add(this.createContactShadow(0.54, 0.42, -0.005))
+    const woodMat = new THREE.MeshStandardMaterial({ color: woodColor, roughness: 0.86, flatShading: true })
+    const trimMat = new THREE.MeshStandardMaterial({ color: '#9c6c3b', roughness: 0.82, flatShading: true })
+    const sailMat = new THREE.MeshStandardMaterial({ color: sailColor, roughness: 0.74, flatShading: true })
+
+    // Casco estilizado com proa/popa afiladas
+    const hull = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.065, 0.36), woodMat)
+    hull.position.y = 0.032
+    const prow = new THREE.Mesh(new THREE.ConeGeometry(0.095, 0.13, 4), woodMat)
+    prow.rotation.x = Math.PI / 2
+    prow.rotation.y = Math.PI / 4
+    prow.position.set(0, 0.035, 0.23)
+    const bench = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.018, 0.06), trimMat)
+    bench.position.set(0, 0.068, 0)
+    // Caixote de carga pequeno dentro do barco
+    const cargo = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.06, 0.08), trimMat)
+    cargo.position.set(0, 0.09, -0.09)
+    // Mastro e vela latina pequena
+    const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.009, 0.012, 0.30, 5), woodMat)
+    mast.position.set(0, 0.18, 0.04)
+    const sail = new THREE.Mesh(new THREE.ConeGeometry(0.12, 0.24, 3), sailMat)
+    sail.position.set(0, 0.22, 0.02)
+    sail.scale.set(0.16, 1, 1.05)
+    g.add(hull, prow, bench, cargo, mast, sail)
+    return g
   }
 
   private createCityMesh(city: CityState, primary: string, secondary: string): THREE.Group {
     const g = new THREE.Group()
-    const wallMat = new THREE.MeshStandardMaterial({ color: '#efe1c6', roughness: 0.82, flatShading: true })
-    const roofMat = new THREE.MeshStandardMaterial({ color: primary, roughness: 0.68, flatShading: true })
-    const accentMat = new THREE.MeshStandardMaterial({ color: secondary, roughness: 0.58, flatShading: true })
+    const stoneMat = new THREE.MeshStandardMaterial({ color: '#9c9180', roughness: 0.90, flatShading: true })
+    const darkStoneMat = new THREE.MeshStandardMaterial({ color: '#786e60', roughness: 0.92, flatShading: true })
+    const wallMat = new THREE.MeshStandardMaterial({ color: '#efe2c8', roughness: 0.82, flatShading: true })
+    const roofMat = new THREE.MeshStandardMaterial({ color: primary, roughness: 0.66, flatShading: true })
+    const accentMat = new THREE.MeshStandardMaterial({ color: secondary, roughness: 0.56, flatShading: true })
+    const woodMat = new THREE.MeshStandardMaterial({ color: '#6b4524', roughness: 0.88, flatShading: true })
+    const windowMat = new THREE.MeshStandardMaterial({ color: '#2b2018', roughness: 0.55 })
 
-    // Casario / Maloca / Estância central
-    const mainH = city.isCapital ? 0.58 : 0.42
-    const mainHouse = new THREE.Mesh(new THREE.BoxGeometry(0.46, mainH, 0.42), wallMat)
-    mainHouse.position.y = mainH / 2
-    const mainRoof = new THREE.Mesh(new THREE.ConeGeometry(0.4, 0.28, 4), roofMat)
-    mainRoof.position.y = mainH + 0.14
+    // Sombra de contato larga + pátio/base de pedra chanfrada (ancora visualmente a cidade no hex)
+    g.add(this.createContactShadow(1.38, 0.66, 0.010))
+    const stonePlinth = new THREE.Mesh(new THREE.CylinderGeometry(0.64, 0.70, 0.06, 8), stoneMat)
+    stonePlinth.position.y = 0.03
+    const courtyardRing = new THREE.Mesh(
+      new THREE.RingGeometry(0.46, 0.62, 16),
+      new THREE.MeshStandardMaterial({ color: '#d8cbb0', roughness: 0.92, side: THREE.DoubleSide }),
+    )
+    courtyardRing.rotation.x = -Math.PI / 2
+    courtyardRing.position.y = 0.062
+    g.add(stonePlinth, courtyardRing)
+
+    // Casario / Maloca / Estância central com base de pedra, telhado com beiral, porta e janelas
+    const baseY = 0.06
+    const mainH = city.isCapital ? 0.52 : 0.39
+    const foundation = new THREE.Mesh(new THREE.BoxGeometry(0.50, 0.09, 0.46), darkStoneMat)
+    foundation.position.y = baseY + 0.045
+    const mainHouse = new THREE.Mesh(new THREE.BoxGeometry(0.44, mainH, 0.40), wallMat)
+    mainHouse.position.y = baseY + 0.08 + mainH / 2
+    // Beiral sobressalente + telhado piramidal + cumeeira + chaminé
+    const eaves = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.035, 0.48), woodMat)
+    eaves.position.y = baseY + 0.08 + mainH
+    const mainRoof = new THREE.Mesh(new THREE.ConeGeometry(0.41, 0.29, 4), roofMat)
+    mainRoof.position.y = baseY + 0.09 + mainH + 0.14
     mainRoof.rotation.y = Math.PI / 4
-    g.add(mainHouse, mainRoof)
+    const finial = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.03, 0.08, 5), accentMat)
+    finial.position.y = baseY + 0.09 + mainH + 0.30
+    const chimney = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.18, 0.08), darkStoneMat)
+    chimney.position.set(-0.14, baseY + 0.08 + mainH + 0.11, -0.10)
+    // Porta frontal e janelas
+    const door = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.17, 0.03), woodMat)
+    door.position.set(0, baseY + 0.165, 0.20)
+    const winL = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.08, 0.025), windowMat)
+    winL.position.set(-0.13, baseY + 0.31, 0.20)
+    const winR = winL.clone()
+    winR.position.x = 0.13
+    g.add(foundation, mainHouse, eaves, mainRoof, finial, chimney, door, winL, winR)
 
-    // Casas satélite proporcional à população
+    // Casas satélite com telhado com beiral + base de pedra
     const extraCount = Math.min(4, Math.max(1, city.population))
     for (let i = 0; i < extraCount; i += 1) {
       const ang = (i / extraCount) * Math.PI * 2 + 0.4
-      const bx = Math.cos(ang) * 0.44
-      const bz = Math.sin(ang) * 0.44
-      const h = 0.22 + (i % 2) * 0.08
-      const house = new THREE.Mesh(new THREE.BoxGeometry(0.22, h, 0.22), wallMat)
-      house.position.set(bx, h / 2, bz)
-      const roof = new THREE.Mesh(new THREE.ConeGeometry(0.18, 0.14, 4), i % 2 === 0 ? accentMat : roofMat)
-      roof.position.set(bx, h + 0.07, bz)
+      const bx = Math.cos(ang) * 0.43
+      const bz = Math.sin(ang) * 0.43
+      const h = 0.20 + (i % 2) * 0.07
+      const subBase = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.04, 0.24), darkStoneMat)
+      subBase.position.set(bx, baseY + 0.02, bz)
+      const house = new THREE.Mesh(new THREE.BoxGeometry(0.21, h, 0.21), wallMat)
+      house.position.set(bx, baseY + 0.04 + h / 2, bz)
+      const subEaves = new THREE.Mesh(new THREE.BoxGeometry(0.25, 0.024, 0.25), woodMat)
+      subEaves.position.set(bx, baseY + 0.04 + h, bz)
+      const roof = new THREE.Mesh(new THREE.ConeGeometry(0.20, 0.15, 4), i % 2 === 0 ? accentMat : roofMat)
+      roof.position.set(bx, baseY + 0.05 + h + 0.07, bz)
       roof.rotation.y = Math.PI / 4
-      g.add(house, roof)
+      g.add(subBase, house, subEaves, roof)
     }
+
+    // Pequenos props urbanos (caixas de mercadorias e barris ao lado da praça)
+    const crateA = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.085, 0.10), woodMat)
+    crateA.position.set(-0.34, baseY + 0.042, 0.28)
+    crateA.rotation.y = 0.35
+    const crateB = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.07, 0.075), accentMat)
+    crateB.position.set(-0.33, baseY + 0.115, 0.27)
+    crateB.rotation.y = -0.25
+    const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.046, 0.052, 0.095, 7), woodMat)
+    barrel.position.set(-0.22, baseY + 0.048, 0.35)
+    g.add(crateA, crateB, barrel)
 
     // Fortificação visível (Paliçada / Muralha / Forte / Fortaleza)
     if (city.fortificationLevel > 0) {
@@ -597,17 +804,21 @@ export class EntityRenderer {
       g.add(spire)
     }
 
-    // Estandarte da capital ou festa
-    if (city.isCapital || city.festivalTurnsRemaining > 0) {
-      const pole = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.025, 0.025, 0.98, 5),
-        new THREE.MeshStandardMaterial({ color: '#5c4024' }),
-      )
-      pole.position.set(0.28, 0.49, 0.28)
-      const flag = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.17, 0.03), accentMat)
-      flag.position.set(0.43, 0.86, 0.28)
-      g.add(pole, flag)
-    }
+    // Mastro e bandeira animada em toda cidade (mais alto na capital)
+    const poleH = city.isCapital ? 1.02 : 0.78
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.024, poleH, 6), woodMat)
+    pole.position.set(0.30, baseY + poleH / 2, 0.28)
+    const poleTip = new THREE.Mesh(new THREE.SphereGeometry(0.03, 6, 5), accentMat)
+    poleTip.position.set(0.30, baseY + poleH + 0.015, 0.28)
+    const flagPivot = new THREE.Group()
+    flagPivot.position.set(0.30, baseY + poleH - 0.10, 0.28)
+    const flagCloth = new THREE.Mesh(new THREE.BoxGeometry(0.29, 0.16, 0.022), city.isCapital ? accentMat : roofMat)
+    flagCloth.position.set(0.145, 0, 0)
+    const flagStripe = new THREE.Mesh(new THREE.BoxGeometry(0.29, 0.045, 0.026), city.isCapital ? roofMat : accentMat)
+    flagStripe.position.set(0.145, 0, 0)
+    flagPivot.add(flagCloth, flagStripe)
+    g.add(pole, poleTip, flagPivot)
+    this.animatedFlags.push({ mesh: flagPivot, baseRotY: 0.15, phase: city.coord.q * 0.8 + city.coord.r * 1.1 })
 
     // Festa Regional ativa: anel luminoso + bandeirinhas coloridas
     if (city.festivalTurnsRemaining > 0) {
@@ -653,6 +864,7 @@ export class EntityRenderer {
       roughness: 0.55,
       flatShading: true,
     })
+    g.add(this.createContactShadow(0.76, 0.62, 0.012))
 
     // Anel luminoso no chão para leitura imediata em qualquer bioma
     const halo = new THREE.Mesh(
@@ -881,14 +1093,19 @@ export class EntityRenderer {
     const secondaryMat = new THREE.MeshStandardMaterial({ color: secondary, roughness: 0.5, metalness: 0.14, flatShading: true })
     const skinMat = new THREE.MeshStandardMaterial({ color: '#c68c5e', roughness: 0.78, flatShading: true })
     const woodMat = new THREE.MeshStandardMaterial({ color: '#694324', roughness: 0.88, flatShading: true })
+    const stoneBaseMat = new THREE.MeshStandardMaterial({ color: '#8f8678', roughness: 0.90, flatShading: true })
+    const metalMat = new THREE.MeshStandardMaterial({ color: '#b4bcc4', roughness: 0.38, metalness: 0.58, flatShading: true })
 
-    // Base estilo peça de tabuleiro com aro contrastante
+    // Sombra de contato radial colada no solo + base de pedra chanfrada com aro da facção
+    g.add(this.createContactShadow(0.82, 0.68, 0.012))
+    const stoneRim = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.36, 0.048, 10), stoneBaseMat)
+    stoneRim.position.y = 0.024
     const pedestal = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.29, 0.34, 0.075, 10),
-      new THREE.MeshStandardMaterial({ color: primary, roughness: 0.65, flatShading: true }),
+      new THREE.CylinderGeometry(0.27, 0.30, 0.052, 10),
+      new THREE.MeshStandardMaterial({ color: primary, roughness: 0.62, flatShading: true }),
     )
-    pedestal.position.y = 0.038
-    bodyGroup.add(pedestal)
+    pedestal.position.y = 0.066
+    bodyGroup.add(stoneRim, pedestal)
 
     const cls = unit.isHero ? 'heroi' : (def?.unitClass ?? 'infantaria')
 
@@ -1029,14 +1246,25 @@ export class EntityRenderer {
     } else if (cls === 'cavalaria') {
       const horse = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.22, 0.48), woodMat)
       horse.position.y = 0.22
+      const neck = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.22, 0.14), woodMat)
+      neck.position.set(0, 0.36, 0.19)
+      neck.rotation.x = 0.35
+      const muzzle = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.10, 0.18), woodMat)
+      muzzle.position.set(0, 0.44, 0.27)
+      const saddle = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.06, 0.20), secondaryMat)
+      saddle.position.set(0, 0.34, -0.02)
       const rider = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.12, 0.28, 6), primaryMat)
-      rider.position.set(0, 0.44, -0.02)
+      rider.position.set(0, 0.48, -0.02)
       const head = new THREE.Mesh(new THREE.SphereGeometry(0.1, 6, 6), skinMat)
-      head.position.set(0, 0.65, -0.02)
-      const lance = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.72, 5), secondaryMat)
-      lance.position.set(0.14, 0.54, 0.12)
+      head.position.set(0, 0.69, -0.02)
+      const hat = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.14, 0.07, 6), secondaryMat)
+      hat.position.set(0, 0.77, -0.02)
+      const lance = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.78, 5), woodMat)
+      lance.position.set(0.15, 0.58, 0.12)
       lance.rotation.x = 0.35
-      bodyGroup.add(horse, rider, head, lance)
+      const pennant = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.10, 0.16), secondaryMat)
+      pennant.position.set(0.15, 0.86, 0.18)
+      bodyGroup.add(horse, neck, muzzle, saddle, rider, head, hat, lance, pennant)
     } else if (cls === 'cerco') {
       const carriage = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.16, 0.44), woodMat)
       carriage.position.y = 0.18
@@ -1048,41 +1276,74 @@ export class EntityRenderer {
       barrel.position.set(0, 0.32, 0.08)
       bodyGroup.add(carriage, barrel)
     } else {
-      const body = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.16, 0.35, 6), primaryMat)
-      body.position.y = 0.25
-      const head = new THREE.Mesh(new THREE.DodecahedronGeometry(0.13, 0), skinMat)
-      head.position.y = 0.53
-      bodyGroup.add(body, head)
+      // Corpo com túnica, cinto, ombreiras e cabeça detalhada
+      const body = new THREE.Mesh(new THREE.CylinderGeometry(0.125, 0.165, 0.34, 7), primaryMat)
+      body.position.y = 0.26
+      const belt = new THREE.Mesh(new THREE.CylinderGeometry(0.152, 0.156, 0.055, 7), woodMat)
+      belt.position.y = 0.22
+      const shoulders = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.09, 0.16), primaryMat)
+      shoulders.position.y = 0.40
+      const head = new THREE.Mesh(new THREE.DodecahedronGeometry(0.125, 0), skinMat)
+      head.position.y = 0.54
+      bodyGroup.add(body, belt, shoulders, head)
 
       if (cls === 'heroi') {
         const crown = new THREE.Mesh(new THREE.ConeGeometry(0.15, 0.2, 5), secondaryMat)
         crown.position.y = 0.7
         const cape = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.34, 0.05), secondaryMat)
         cape.position.set(0, 0.31, -0.14)
-        bodyGroup.add(crown, cape)
+        const staff = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.022, 0.72, 5), woodMat)
+        staff.position.set(0.20, 0.46, 0.04)
+        const banner = new THREE.Mesh(new THREE.BoxGeometry(0.20, 0.14, 0.022), secondaryMat)
+        banner.position.set(0.30, 0.73, 0.04)
+        bodyGroup.add(crown, cape, staff, banner)
       } else if (cls === 'distancia') {
         const bow = new THREE.Mesh(new THREE.TorusGeometry(0.16, 0.025, 5, 8, Math.PI), woodMat)
         bow.position.set(0.16, 0.34, 0.1)
         bow.rotation.z = -Math.PI / 2
-        bodyGroup.add(bow)
+        const quiver = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.04, 0.24, 6), woodMat)
+        quiver.position.set(-0.08, 0.37, -0.12)
+        quiver.rotation.z = 0.28
+        const headband = new THREE.Mesh(new THREE.CylinderGeometry(0.132, 0.132, 0.045, 7), secondaryMat)
+        headband.position.y = 0.59
+        bodyGroup.add(bow, quiver, headband)
       } else if (def?.canFoundCity) {
         const pack = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.22, 0.16), secondaryMat)
         pack.position.set(0, 0.32, -0.14)
-        bodyGroup.add(pack)
+        const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.20, 0.20, 0.022, 8), woodMat)
+        brim.position.y = 0.63
+        const crownHat = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.13, 0.09, 7), woodMat)
+        crownHat.position.y = 0.68
+        const walkingStaff = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.018, 0.58, 5), woodMat)
+        walkingStaff.position.set(0.18, 0.36, 0.06)
+        bodyGroup.add(pack, brim, crownHat, walkingStaff)
       } else if ((def?.buildCharges ?? 0) > 0) {
         const hat = new THREE.Mesh(new THREE.ConeGeometry(0.19, 0.11, 6), secondaryMat)
         hat.position.y = 0.64
-        bodyGroup.add(hat)
+        const toolHandle = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.46, 5), woodMat)
+        toolHandle.position.set(0.18, 0.34, 0.08)
+        toolHandle.rotation.x = 0.25
+        const toolHead = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.04, 0.04), metalMat)
+        toolHead.position.set(0.18, 0.55, 0.14)
+        bodyGroup.add(hat, toolHandle, toolHead)
       } else if (def?.tradeType) {
         const cargo = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.2, 0.28), secondaryMat)
         cargo.position.set(0, 0.32, -0.16)
         bodyGroup.add(cargo)
       } else {
-        const shield = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.25, 0.21), secondaryMat)
-        shield.position.set(-0.18, 0.3, 0.06)
-        const weapon = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.03, 0.5, 5), woodMat)
-        weapon.position.set(0.18, 0.38, 0.06)
-        bodyGroup.add(shield, weapon)
+        // Guerreiro com escudo + bossa, arma/borduna com ponta e cocar/elmo da facção
+        const shield = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.26, 0.22), secondaryMat)
+        shield.position.set(-0.19, 0.31, 0.07)
+        const boss = new THREE.Mesh(new THREE.SphereGeometry(0.045, 6, 5), metalMat)
+        boss.position.set(-0.22, 0.31, 0.07)
+        const weapon = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.030, 0.54, 5), woodMat)
+        weapon.position.set(0.19, 0.39, 0.07)
+        const weaponTip = new THREE.Mesh(new THREE.ConeGeometry(0.042, 0.12, 5), metalMat)
+        weaponTip.position.set(0.19, 0.68, 0.07)
+        const crest = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.14, 5), secondaryMat)
+        crest.position.set(0, 0.68, -0.02)
+        crest.rotation.x = -0.25
+        bodyGroup.add(shield, boss, weapon, weaponTip, crest)
       }
     }
 
@@ -1090,8 +1351,10 @@ export class EntityRenderer {
     if (manifestEntry?.rotationY) bodyGroup.rotation.y = manifestEntry.rotationY
     bodyGroup.traverse(obj => {
       if (obj instanceof THREE.Mesh) {
-        obj.castShadow = true
-        obj.receiveShadow = true
+        if (!obj.userData.isContactShadow) {
+          obj.castShadow = true
+          obj.receiveShadow = true
+        }
         obj.raycast = () => {}
       }
     })
