@@ -103,9 +103,17 @@ export function TurnChronicle({
   // Mescla notificações recentes com entradas do log de estado, deduplicando por turno+texto
   const merged: ChronicleNotice[] = []
   const seen = new Set<string>()
+  let hasTurnOneStartEntry = false
   const pushUnique = (item: ChronicleNotice) => {
     const key = `${item.turn}|${item.text}`
     if (seen.has(key)) return
+    if (
+      item.turn === 1 &&
+      /^(Início da partida|Partida iniciada|Capítulo iniciado|Desafio do Dia iniciado)\s*:/i.test(item.text.trim())
+    ) {
+      if (hasTurnOneStartEntry) return
+      hasTurnOneStartEntry = true
+    }
     seen.add(key)
     merged.push(item)
   }

@@ -527,7 +527,11 @@ export function App({ scene, onExposeDebug }: AppProps) {
     setShowTechModal(false)
     setShowDiplomacyModal(false)
     setShowSaveModal(false)
-    resetNotices(`Partida iniciada: ${scenario.name}`, fresh.turn, 'city')
+    if (fresh.log.length > 0) {
+      setChronicleNotices([])
+    } else {
+      resetNotices(`Partida iniciada: ${scenario.name}`, fresh.turn, 'city')
+    }
 
     const tribe = data.tribes[playerTribeId]
     audio.playSfx('city')
@@ -567,7 +571,11 @@ export function App({ scene, onExposeDebug }: AppProps) {
     setShowCultureModal(false)
     setShowReplayModal(false)
     setOpeningScenario(sc.openingCordel && sc.openingCordel.length > 0 ? sc : null)
-    resetNotices(`Capítulo iniciado: ${sc.name}`, fresh.turn, 'city')
+    if (fresh.log.length > 0) {
+      setChronicleNotices([])
+    } else {
+      resetNotices(`Capítulo iniciado: ${sc.name}`, fresh.turn, 'city')
+    }
     const tribe = data.tribes[playerTribeId]
     audio.playSfx('city')
     if (tribe) {
@@ -597,7 +605,11 @@ export function App({ scene, onExposeDebug }: AppProps) {
     setSelectedCoord(null)
     setSelectedUnitId(null)
     setShowOnlineModal(false)
-    resetNotices(`Desafio do Dia iniciado: ${dailySc.name} (30 turnos)`, fresh.turn, 'city')
+    if (fresh.log.length > 0) {
+      setChronicleNotices([])
+    } else {
+      resetNotices(`Desafio do Dia iniciado: ${dailySc.name} (30 turnos)`, fresh.turn, 'city')
+    }
     const tribe = data.tribes[dailySc.playerTribeId ?? '']
     audio.playSfx('city')
     if (tribe) {
@@ -1438,7 +1450,7 @@ export function App({ scene, onExposeDebug }: AppProps) {
                 </button>
                 <button
                   type="button"
-                  class="btn btn-primary"
+                  class="btn btn-positive"
                   data-action="campaign"
                   data-hint="Campanha|10 capítulos históricos narrados em cordel (1500 a 1960), objetivos de 3 estrelas e cenários 'E Se?' desbloqueáveis."
                   onClick={() => setShowCampaignModal(true)}
@@ -1530,10 +1542,10 @@ export function App({ scene, onExposeDebug }: AppProps) {
             cardStyle={{ maxWidth: 640 }}
             onClose={() => setShowModsModal(false)}
           >
-              <div class="context-header" style={{ marginBottom: 12 }}>
+              <div class="context-header modal-header-spaced">
                 <div>
-                  <h2 id="modal-mods-title" style={{ margin: 0, fontSize: '1.5rem' }}>Modos de Jogo</h2>
-                  <div style={{ fontSize: '0.875rem', color: 'var(--ink-muted)' }}>
+                  <h2 id="modal-mods-title" class="modal-title-lg">Modos de Jogo</h2>
+                  <div class="modal-sub-muted">
                     Selecione um modo oficial ou especial de Terra Brasilis
                   </div>
                 </div>
@@ -1551,7 +1563,7 @@ export function App({ scene, onExposeDebug }: AppProps) {
                     Mod geográfico em escala fiel do Brasil com os 6 biomas autênticos, rios navegáveis, litoral Atlântico e 27 Estados em 80 turnos.
                   </p>
                   <button
-                    class="btn btn-primary"
+                    class="btn btn-positive"
                     data-action="play"
                     data-hint="Mapa Histórico do Brasil|Inicia imediatamente no mod geográfico do Brasil com os 6 biomas, 7 Estados e 80 turnos."
                     onClick={() => {
@@ -1593,7 +1605,7 @@ export function App({ scene, onExposeDebug }: AppProps) {
                     Mapa competitivo com semente única do dia igual para todos os jogadores e placar diário compartilhável.
                   </p>
                   <button
-                    class="btn btn-primary"
+                    class="btn btn-positive"
                     data-action="daily-challenge"
                     data-hint="Desafio do Dia|Partida rápida de 30 turnos com a mesma semente diária para todos os jogadores."
                     onClick={() => {
@@ -1674,12 +1686,12 @@ export function App({ scene, onExposeDebug }: AppProps) {
                   <div key={slot.id} class="prod-item">
                     <div>
                       <strong>{slot.name}</strong>
-                      <div style={{ fontSize: '0.875rem', color: 'var(--ink-muted)' }}>
+                      <div class="modal-sub-muted">
                         Turno {slot.turn} · Era {slot.era} · {new Date(slot.savedAt).toLocaleString('pt-BR')}
                       </div>
                     </div>
-                    <div style={{ display: 'flex', gap: 6 }}>
-                      <button class="btn btn-primary" onClick={() => void loadFromSlot(slot.id)}>Carregar</button>
+                    <div class="modal-actions-inline">
+                      <button class="btn btn-positive" onClick={() => void loadFromSlot(slot.id)}>Carregar</button>
                       <button
                         class="btn btn-danger"
                         onClick={() =>
@@ -1712,7 +1724,7 @@ export function App({ scene, onExposeDebug }: AppProps) {
       <div class="title-overlay" data-screen="setup" data-active="true">
         <div class="panel-paper title-card setup-card">
           <div class="cordel-border">
-            <h2 style={{ fontFamily: 'var(--font-display)', fontSize: '1.6rem', fontWeight: 700, color: 'var(--ouro-claro)' }}>
+            <h2 class="setup-title">
               Configurar Nova Partida
             </h2>
           </div>
@@ -1822,7 +1834,7 @@ export function App({ scene, onExposeDebug }: AppProps) {
                 uniqueUnit={previewUnit}
               />
             ) : (
-              <div style={{ textAlign: 'left', fontSize: '0.9rem', padding: '8px 10px', background: 'var(--jacaranda-mid)', borderRadius: 5, border: '1px solid var(--border-slate)', lineHeight: 1.45 }}>
+              <div class="setup-fallback-box">
                 <div><strong>Bônus de {previewTribe.name}:</strong> {previewTribe.bonus.description}</div>
                 {previewUnit && <div><strong>Unidade única:</strong> {previewUnit.name}</div>}
               </div>
@@ -1966,25 +1978,13 @@ export function App({ scene, onExposeDebug }: AppProps) {
         {/* Esquerda: Brasão + 5 Recursos com números grandes tabulares e sub-faixa de economia */}
         <div class="hud-left-col">
           {activeRoom && (
-            <div
-              class="panel-paper"
-              style={{
-                padding: '5px 12px',
-                fontSize: '0.875rem',
-                display: 'flex',
-                alignItems: 'center',
-                gap: 8,
-                flexWrap: 'wrap',
-                borderColor: 'var(--mata-claro)',
-              }}
-            >
+            <div class="panel-paper room-status-pill">
               <strong>
                 Sala {activeRoom.summary.roomId} ({activeRoom.summary.turnMode === 'assincrono' ? 'Assíncrona' : 'Ao Vivo'})
               </strong>
               <span>Vez de: {humanPlayer.name}</span>
               <button
-                class="btn"
-                style={{ minHeight: 36, padding: '4px 10px', fontSize: '0.875rem' }}
+                class="btn btn-compact"
                 onClick={async () => {
                   try {
                     await navigator.clipboard.writeText(activeRoom.summary.shareUrl)
@@ -1997,8 +1997,7 @@ export function App({ scene, onExposeDebug }: AppProps) {
                 Copiar Link
               </button>
               <button
-                class="btn"
-                style={{ minHeight: 36, padding: '4px 10px', fontSize: '0.875rem' }}
+                class="btn btn-compact"
                 onClick={async () => {
                   const code = await services.match.exportRoomShareCode(activeRoom.summary.roomId)
                   if (code) {
@@ -2801,7 +2800,7 @@ export function App({ scene, onExposeDebug }: AppProps) {
             })()}
 
             {selectedFreePeople && (
-              <div style={{ marginTop: selectedUnit ? 10 : 0 }}>
+              <div class={`context-subsection${selectedUnit ? ' has-top-gap' : ''}`}>
                 <div class="context-header">
                   <span class="context-title">{selectedFreePeople.name} ({selectedFreePeople.type})</span>
                 </div>
@@ -2843,7 +2842,7 @@ export function App({ scene, onExposeDebug }: AppProps) {
                   >
                     <button
                       type="button"
-                      class="btn cmd-btn btn-primary"
+                      class="btn cmd-btn btn-positive"
                       disabled={selectedFreePeople.allyId === humanPlayer.id}
                       title={selectedFreePeople.allyId === humanPlayer.id ? 'Este Povo Livre já é seu aliado.' : undefined}
                       onClick={() => dispatchCommand({ type: 'INTERACT_FREE_PEOPLE', playerId: humanPlayer.id, freePeopleId: selectedFreePeople.id, action: 'aliar' })}
@@ -2872,7 +2871,7 @@ export function App({ scene, onExposeDebug }: AppProps) {
               const encDef = data.enchanted[selEnc.defId]
               if (!encDef) return null
               return (
-                <div style={{ marginTop: showUnitSection ? 12 : 0, paddingTop: showUnitSection ? 10 : 0, borderTop: showUnitSection ? '1px solid rgba(201,149,50,0.34)' : 'none' }}>
+                <div class={`context-subsection${showUnitSection ? ' is-divided' : ''}`}>
                   <div class="context-header">
                     <span class="context-title">Encantado: {encDef.name}</span>
                   </div>
@@ -2889,14 +2888,14 @@ export function App({ scene, onExposeDebug }: AppProps) {
                     </div>
                     <span class="unit-hp-text">{selEnc.hp}/{selEnc.maxHp}</span>
                   </div>
-                  <div style={{ fontSize: '0.9rem', marginBottom: 4 }}>{encDef.mechanicDescription}</div>
-                  <div style={{ fontSize: '0.875rem', fontStyle: 'italic', color: 'var(--ink-muted)', marginBottom: 6 }}>{encDef.folkloreNote}</div>
+                  <div class="enchanted-mechanic">{encDef.mechanicDescription}</div>
+                  <div class="enchanted-folklore">{encDef.folkloreNote}</div>
                   <div class="action-grid" role="toolbar" aria-label="Comandos de Encantado" onKeyDown={handleToolbarKeyDown}>
                     {!encDef.isBoss && selEnc.defId !== 'saci' && (
                       <span class="cmd-slot" data-hint={`Firmar Pacto com ${encDef.name}|Busca aliança mística com este Encantado para ganhar suas bênçãos sem violência.`}>
                         <button
                           type="button"
-                          class="btn cmd-btn btn-primary"
+                          class="btn cmd-btn btn-positive"
                           onClick={() => dispatchCommand({ type: 'INTERACT_ENCHANTED', playerId: humanPlayer.id, enchantedId: selEnc.id, action: 'pacto', unitId: selectedUnit?.id })}
                         >
                           <InteractCmdIcon size={20} />
@@ -3122,7 +3121,7 @@ export function App({ scene, onExposeDebug }: AppProps) {
                     <div key={tech.id} class="prod-item">
                       <div>
                         <strong>{tech.name}</strong> (Era {tech.era} · Custo {cost}{boosted ? ' · Impulso -40%' : ''})
-                        <div style={{ fontSize: '0.875rem', color: 'var(--ink-muted)' }}>{tech.effectDescription}</div>
+                        <div class="modal-sub-muted">{tech.effectDescription}</div>
                       </div>
                       {done ? (
                         <span class="badge-status badge-peace">Concluída</span>
@@ -3130,7 +3129,7 @@ export function App({ scene, onExposeDebug }: AppProps) {
                         <span class="badge-status badge-neutral">Pesquisando</span>
                       ) : (
                         <button
-                          class="btn btn-primary"
+                          class="btn btn-positive"
                           disabled={!avail}
                           onClick={() => {
                             dispatchCommand({ type: 'SELECT_TECH', playerId: humanPlayer.id, techId: tech.id })
@@ -3168,37 +3167,35 @@ export function App({ scene, onExposeDebug }: AppProps) {
                   return (
                     <div key={other.id} class="prod-item">
                       <div>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
+                        <div class="diplomacy-meta-row">
                           <StateFlag uf={data.tribes[other.tribeId]?.code ?? 'SP'} width={24} height={16} />
                           <strong>{other.name}</strong>
-                          <span style={{ fontSize: '0.875rem', color: 'var(--ink-muted)' }}>
+                          <span class="modal-sub-muted">
                             {!other.alive ? '(Eliminada)' : `Pontos: ${other.score} · Era ${other.era}`}
                           </span>
                         </div>
-                        <div style={{ marginTop: 4 }}>
+                        <div class="diplomacy-status-row">
                           <span class={`badge-status ${badgeClass}`}>{rel.toUpperCase()}</span>
                           {(humanPlayer.diplomacy[other.id]?.peaceCooldown ?? 0) > 0 && (
-                            <span style={{ marginLeft: 6, fontSize: '0.875rem', color: 'var(--ink-muted)' }}>
+                            <span class="diplomacy-truce-note">
                               Trégua ({humanPlayer.diplomacy[other.id]!.peaceCooldown}t)
                             </span>
                           )}
                         </div>
                       </div>
                       {other.alive && (
-                        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                        <div class="modal-actions-inline">
                           {rel !== 'guerra' ? (
                             <button
-                              class="btn btn-danger"
+                              class="btn btn-danger btn-compact"
                               disabled={(humanPlayer.diplomacy[other.id]?.peaceCooldown ?? 0) > 0}
-                              style={{ padding: '4px 8px', fontSize: '0.875rem' }}
                               onClick={() => dispatchCommand({ type: 'DIPLOMACY_ACTION', playerId: humanPlayer.id, targetPlayerId: other.id, action: 'guerra' })}
                             >
                               Declarar Guerra
                             </button>
                           ) : (
                             <button
-                              class="btn btn-primary"
-                              style={{ padding: '4px 8px', fontSize: '0.875rem' }}
+                              class="btn btn-positive btn-compact"
                               onClick={() => dispatchCommand({ type: 'DIPLOMACY_ACTION', playerId: humanPlayer.id, targetPlayerId: other.id, action: 'paz' })}
                             >
                               Propor Paz
@@ -3206,8 +3203,7 @@ export function App({ scene, onExposeDebug }: AppProps) {
                           )}
                           {rel !== 'guerra' && rel !== 'fronteiras_abertas' && rel !== 'alianca' && (
                             <button
-                              class="btn"
-                              style={{ padding: '4px 8px', fontSize: '0.875rem' }}
+                              class="btn btn-compact"
                               onClick={() => dispatchCommand({ type: 'DIPLOMACY_ACTION', playerId: humanPlayer.id, targetPlayerId: other.id, action: 'fronteiras' })}
                             >
                               Fronteiras
@@ -3215,8 +3211,7 @@ export function App({ scene, onExposeDebug }: AppProps) {
                           )}
                           {rel !== 'guerra' && rel !== 'acordo_comercial' && rel !== 'alianca' && (
                             <button
-                              class="btn"
-                              style={{ padding: '4px 8px', fontSize: '0.875rem' }}
+                              class="btn btn-compact"
                               onClick={() => dispatchCommand({ type: 'DIPLOMACY_ACTION', playerId: humanPlayer.id, targetPlayerId: other.id, action: 'comercio' })}
                             >
                               Comércio (+2o)
@@ -3224,8 +3219,7 @@ export function App({ scene, onExposeDebug }: AppProps) {
                           )}
                           {rel !== 'guerra' && rel !== 'alianca' && (
                             <button
-                              class="btn btn-gold"
-                              style={{ padding: '4px 8px', fontSize: '0.875rem' }}
+                              class="btn btn-gold btn-compact"
                               onClick={() => dispatchCommand({ type: 'DIPLOMACY_ACTION', playerId: humanPlayer.id, targetPlayerId: other.id, action: 'alianca' })}
                             >
                               Aliança
@@ -3251,9 +3245,9 @@ export function App({ scene, onExposeDebug }: AppProps) {
               <h2 id="modal-saves-title" class="context-title">Salvar e Carregar (IndexedDB)</h2>
               <button type="button" class="btn btn-close-x" aria-label="Fechar" onClick={() => setShowSaveModal(false)}>✕</button>
             </div>
-            <div style={{ marginBottom: 12, display: 'flex', gap: 8 }}>
+            <div class="modal-actions-row">
               <button
-                class="btn btn-primary"
+                class="btn btn-positive"
                 data-action="save-slot"
                 onClick={async () => {
                   try {
@@ -3285,12 +3279,12 @@ export function App({ scene, onExposeDebug }: AppProps) {
                 <div key={slot.id} class="prod-item">
                   <div>
                     <strong>{slot.name}</strong>
-                    <div style={{ fontSize: '0.875rem', color: 'var(--ink-muted)' }}>
+                    <div class="modal-sub-muted">
                       Turno {slot.turn} · Era {slot.era} · {new Date(slot.savedAt).toLocaleString('pt-BR')}
                     </div>
                   </div>
-                  <div style={{ display: 'flex', gap: 6 }}>
-                    <button class="btn btn-primary" onClick={() => void loadFromSlot(slot.id)}>Carregar</button>
+                  <div class="modal-actions-inline">
+                    <button class="btn btn-positive" onClick={() => void loadFromSlot(slot.id)}>Carregar</button>
                     <button
                       class="btn btn-danger"
                       onClick={() =>
@@ -3305,7 +3299,7 @@ export function App({ scene, onExposeDebug }: AppProps) {
                   </div>
                 </div>
               ))}
-              {saves.length === 0 && <div style={{ fontSize: '0.875rem', color: 'var(--ink-muted)' }}>Nenhum salvamento gravado ainda.</div>}
+              {saves.length === 0 && <div class="modal-sub-muted">Nenhum salvamento gravado ainda.</div>}
             </div>
         </DialogModal>
       )}
@@ -3350,25 +3344,25 @@ export function App({ scene, onExposeDebug }: AppProps) {
           cardStyle={{ maxWidth: 620, textAlign: 'center' }}
           onClose={() => setOpeningScenario(null)}
         >
-            <div class="cordel-border" style={{ padding: 14, marginBottom: 12 }}>
-              <div style={{ fontSize: '0.875rem', letterSpacing: '0.1em', color: 'var(--cyan)' }}>{openingScenario.period}</div>
-              <h2 id="modal-cordel-opening-title" style={{ fontSize: '1.55rem', margin: '4px 0 10px' }}>{openingScenario.name}</h2>
-              <div style={{ fontStyle: 'italic', lineHeight: 1.6, fontSize: '0.95rem', color: '#e6f0ff' }}>
+            <div class="cordel-border cordel-opening-box">
+              <div class="cordel-period-kicker">{openingScenario.period}</div>
+              <h2 id="modal-cordel-opening-title" class="cordel-opening-title">{openingScenario.name}</h2>
+              <div class="cordel-stanza-body">
                 {openingScenario.openingCordel?.map((line, i) => <div key={i}>{line}</div>)}
               </div>
             </div>
             {openingScenario.objectives && openingScenario.objectives.length > 0 && (
-              <div style={{ textAlign: 'left', fontSize: '0.875rem', marginBottom: 12 }}>
+              <div class="cordel-objectives-box">
                 <strong>Objetivos do Capítulo (até 3 ★):</strong>
                 {openingScenario.objectives.map(o => (
-                  <div key={o.id} style={{ marginTop: 4 }}>
+                  <div key={o.id} class="cordel-objective-item">
                     {o.primary ? '★ Principal: ' : '☆ Opcional: '}
                     {o.description}
                   </div>
                 ))}
               </div>
             )}
-            <div style={{ display: 'flex', justifyContent: 'center', gap: 8, flexWrap: 'wrap' }}>
+            <div class="modal-actions-center">
               <button
                 class="btn"
                 onClick={() => {
@@ -3382,7 +3376,7 @@ export function App({ scene, onExposeDebug }: AppProps) {
               >
                 Ouvir Cordel
               </button>
-              <button class="btn btn-primary" onClick={() => setOpeningScenario(null)}>
+              <button class="btn btn-positive" onClick={() => setOpeningScenario(null)}>
                 Iniciar Capítulo
               </button>
             </div>
@@ -3407,28 +3401,17 @@ export function App({ scene, onExposeDebug }: AppProps) {
             backdropProps={{ 'data-screen': 'victory', 'data-active': 'true' } as Record<string, string>}
             cardStyle={{ maxWidth: 740, textAlign: 'left' }}
           >
-              <div style={{ borderTop: '3px solid var(--gold)', borderBottom: '1.5px solid var(--border-strong)', padding: '6px 0', textAlign: 'center', marginBottom: 10 }}>
-                <div style={{ fontSize: '0.875rem', letterSpacing: '0.16em', color: 'var(--cyan)' }}>{chronicle.editionLabel}</div>
-                <h2 id="modal-victory-title" style={{ fontSize: '1.75rem', fontStyle: 'italic', letterSpacing: '0.08em', margin: '2px 0', color: 'var(--gold-bright)' }}>{chronicle.paperName}</h2>
+              <div class="victory-masthead">
+                <div class="victory-edition-kicker">{chronicle.editionLabel}</div>
+                <h2 id="modal-victory-title" class="victory-paper-name">{chronicle.paperName}</h2>
               </div>
 
-              <h3 style={{ fontSize: '1.22rem', textAlign: 'center', marginBottom: 4, color: '#ffffff' }}>{chronicle.headline}</h3>
-              <p style={{ textAlign: 'center', fontSize: '0.875rem', color: 'var(--ink-muted)', marginBottom: 10 }}>{chronicle.subheadline}</p>
-              <p style={{ fontSize: '0.875rem', lineHeight: 1.5, marginBottom: 12 }}>{chronicle.leadParagraph}</p>
+              <h3 class="victory-headline">{chronicle.headline}</h3>
+              <p class="victory-subheadline">{chronicle.subheadline}</p>
+              <p class="victory-lead">{chronicle.leadParagraph}</p>
 
               {lastGuerraNotice && (
-                <div
-                  style={{
-                    padding: '7px 10px',
-                    marginBottom: 10,
-                    borderRadius: 6,
-                    background: 'rgba(43, 122, 75, 0.28)',
-                    border: '1px solid var(--mata-claro)',
-                    fontSize: '0.875rem',
-                    color: 'var(--mata-claro)',
-                    fontWeight: 700,
-                  }}
-                >
+                <div class="victory-guerra-banner">
                   Guerra dos Estados: {lastGuerraNotice}
                 </div>
               )}
@@ -3440,33 +3423,16 @@ export function App({ scene, onExposeDebug }: AppProps) {
                     : undefined
                 const grid = buildDailyShareGrid(state, humanPlayer.id, data, shareUrl)
                 return (
-                  <div
-                    style={{
-                      padding: 10,
-                      marginBottom: 12,
-                      borderRadius: 6,
-                      background: 'var(--jacaranda-mid)',
-                      border: '1px solid rgba(201, 149, 50, 0.5)',
-                      textAlign: 'center',
-                    }}
-                  >
-                    <div style={{ fontWeight: 700, fontSize: '0.875rem', marginBottom: 4 }}>
+                  <div class="victory-daily-box">
+                    <div class="victory-daily-title">
                       Resultado Compartilhável — Desafio do Dia ({grid.dateKey})
                     </div>
-                    <pre
-                      style={{
-                        margin: '6px auto',
-                        fontSize: '0.95rem',
-                        lineHeight: 1.25,
-                        fontFamily: 'monospace',
-                        whiteSpace: 'pre-wrap',
-                      }}
-                    >
+                    <pre class="victory-daily-grid">
                       {grid.rows.map((r, idx) => (idx % 2 === 1 ? ' ' : '') + r.join('')).join('\n')}
                     </pre>
-                    <div style={{ display: 'flex', justifyContent: 'center', gap: 8, flexWrap: 'wrap', marginTop: 6 }}>
+                    <div class="modal-actions-center modal-actions-center-spaced">
                       <button
-                        class="btn btn-primary"
+                        class="btn btn-positive"
                         onClick={async () => {
                           try {
                             await navigator.clipboard.writeText(grid.text)
@@ -3479,8 +3445,7 @@ export function App({ scene, onExposeDebug }: AppProps) {
                         Copiar Grade Hexagonal
                       </button>
                       <a
-                        class="btn"
-                        style={{ textDecoration: 'none' }}
+                        class="btn btn-link-reset"
                         target="_blank"
                         rel="noreferrer"
                         href={`https://wa.me/?text=${encodeURIComponent(grid.text)}`}
@@ -3493,25 +3458,25 @@ export function App({ scene, onExposeDebug }: AppProps) {
               })()}
 
               {activeScenario?.historicalSheet && (
-                <div style={{ padding: 10, marginBottom: 12, background: 'var(--jacaranda-mid)', borderRadius: 6, border: '1px solid var(--border-slate)', fontSize: '0.875rem', lineHeight: 1.48 }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
+                <div class="victory-history-box">
+                  <div class="victory-history-head">
                     <strong>Ficha Histórica · {activeScenario.historicalSheet.date}</strong>
                     {activeScenario.kind === 'campanha' && (
-                      <span style={{ color: 'var(--ouro-claro)', fontWeight: 700, fontSize: '0.95rem' }}>
+                      <span class="victory-history-stars">
                         {'★'.repeat(earnedStars)}{'☆'.repeat(3 - earnedStars)}
                       </span>
                     )}
                   </div>
-                  <div style={{ fontSize: '0.875rem', color: 'var(--ink-muted)', marginBottom: 4 }}>
+                  <div class="victory-history-figures">
                     <strong>Personagens históricos:</strong> {activeScenario.historicalSheet.figures.join(', ')}
                   </div>
                   <div><strong>O que aconteceu de fato:</strong> {activeScenario.historicalSheet.whatHappened}</div>
                 </div>
               )}
 
-              <div class="cordel-border" style={{ padding: 10, marginBottom: 12, background: 'var(--jacaranda-mid)', borderRadius: 6 }}>
-                <div style={{ fontWeight: 800, textAlign: 'center', marginBottom: 8, color: 'var(--gold-bright)' }}>{chronicle.cordelTitle}</div>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 10, fontSize: '0.875rem', lineHeight: 1.45, fontStyle: 'italic' }}>
+              <div class="cordel-border victory-cordel-box">
+                <div class="victory-cordel-title">{chronicle.cordelTitle}</div>
+                <div class="victory-cordel-stanzas">
                   {chronicle.cordelStanzas.map((stanza, si) => (
                     <div key={si}>
                       {stanza.map((line, li) => <div key={li}>{line}</div>)}
@@ -3520,12 +3485,12 @@ export function App({ scene, onExposeDebug }: AppProps) {
                 </div>
               </div>
 
-              <div class="prod-list" style={{ maxHeight: 160, marginBottom: 12 }}>
+              <div class="prod-list victory-ranking-list">
                 {[...state.players]
                   .sort((a, b) => b.score - a.score)
                   .map((p, idx) => (
                     <div key={p.id} class="prod-item">
-                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7 }}>
+                      <span class="inline-flex-row">
                         <StateFlag uf={data.tribes[p.tribeId]?.code ?? 'SP'} width={22} height={15} />
                         <strong>#{idx + 1} {p.name}</strong> {p.alive ? '' : '(Eliminada)'}
                       </span>
@@ -3536,12 +3501,12 @@ export function App({ scene, onExposeDebug }: AppProps) {
                   ))}
               </div>
 
-              <div style={{ display: 'flex', justifyContent: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <div class="modal-actions-center">
                 <button class="btn btn-gold" data-action="open-replay" onClick={() => setShowReplayModal(true)}>
                   Assistir / Exportar Replay
                 </button>
                 {nextChapter && state.winnerId === humanPlayer.id && (
-                  <button class="btn btn-primary" onClick={() => launchCampaignScenario(nextChapter)}>
+                  <button class="btn btn-positive" onClick={() => launchCampaignScenario(nextChapter)}>
                     Próximo: {nextChapter.name}
                   </button>
                 )}
