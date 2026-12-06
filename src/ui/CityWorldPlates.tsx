@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'preact/hooks'
+import { useEffect, useMemo, useRef } from 'preact/hooks'
 import type { CityState, GameData, GameState, PlayerState } from '../core'
 import { computeCityYields, coordKey, getProductionName } from '../core'
 import type { SceneManager } from '../render/SceneManager'
@@ -6,7 +6,7 @@ import { StateFlag } from './StateFlag'
 
 export interface CityTurnProductionUpdate {
   readonly turn: number
-  readonly kind: 'progress' | 'completed' | 'paused'
+  readonly kind: 'progress' | 'completed' | 'paused' | 'blocked'
   readonly itemName: string
   readonly delta?: number
   readonly progress?: number
@@ -36,7 +36,10 @@ export function CityWorldPlates({
   const plateRefs = useRef<Map<string, HTMLButtonElement>>(new Map())
   const fog = humanPlayer.fog
 
-  const visibleCities = Object.values(state.cities).filter(city => (fog[coordKey(city.coord)] ?? 0) > 0)
+  const visibleCities = useMemo(
+    () => Object.values(state.cities).filter(city => (fog[coordKey(city.coord)] ?? 0) > 0),
+    [state.cities, fog],
+  )
 
   useEffect(() => {
     const updatePositions = () => {
@@ -73,6 +76,7 @@ export function CityWorldPlates({
         const remaining = cur ? Math.max(0, cur.totalCost - cur.progress) : 0
         const turnsLeft = cur ? Math.max(1, Math.ceil(remaining / prodPerTurn)) : 0
         const pausedByFestival = Boolean(cur && city.festivalTurnsRemaining > 0 && cur.kind === 'unit')
+        const blockedBySpace = Boolean(cur && cur.kind === 'unit' && cur.progress >= cur.totalCost)
         const recentUpdate = isOwnedByHuman ? turnUpdates[city.id] : undefined
         const showRecentUpdate = Boolean(recentUpdate && recentUpdate.turn === state.turn)
 
@@ -81,13 +85,17 @@ export function CityWorldPlates({
           ? cur && curName
             ? pausedByFestival
               ? `Produzindo ${curName} (${cur.progress}/${cur.totalCost}) — pausado durante a Festa Regional. Clique para abrir a cidade.`
-              : `Produzindo ${curName}: ${cur.progress}/${cur.totalCost} (${pct}%) · +${yields?.production ?? 0}/turno · ${turnsLeft === 1 ? 'pronto no próximo turno' : `${turnsLeft} turnos restantes`}. Clique para gerenciar.`
+              : blockedBySpace
+                ? `${curName} concluído (${cur.progress}/${cur.totalCost}), mas aguardando uma casa livre ao redor da cidade para nascer.`
+                : `Produzindo ${curName}: ${cur.progress}/${cur.totalCost} (${pct}%) · +${yields?.production ?? 0}/turno · ${turnsLeft === 1 ? 'pronto no próximo turno' : `${turnsLeft} turnos restantes`}. Clique para gerenciar.`
             : `Nenhuma obra em andamento (+${yields?.production ?? 0} Produção/turno disponíveis). Clique para escolher produção.`
           : `Cidade de ${tribe?.name ?? owner?.name ?? 'Outro Estado'} · Integridade ${city.hp}/${city.maxHp}.`
 
         const ariaLabel = isOwnedByHuman
           ? cur && curName
-            ? `${city.name}, produzindo ${curName}, ${cur.progress} de ${cur.totalCost}, ${turnsLeft} ${turnsLeft === 1 ? 'turno restante' : 'turnos restantes'}`
+            ? blockedBySpace
+              ? `${city.name}, ${curName} pronto aguardando casa livre`
+              : `${city.name}, produzindo ${curName}, ${cur.progress} de ${cur.totalCost}, ${turnsLeft} ${turnsLeft === 1 ? 'turno restante' : 'turnos restantes'}`
             : `${city.name}, sem produção ativa`
           : `${city.name}, cidade de ${tribe?.name ?? 'outro estado'}`
 
@@ -129,6 +137,8 @@ export function CityWorldPlates({
                       <span class="city-plate-prod-meta num-tabular">
                         {pausedByFestival ? (
                           <span class="city-plate-paused">Festa</span>
+                        ) : blockedBySpace ? (
+                          <span class="city-plate-paused">Sem espaço</span>
                         ) : (
                           <>
                             {showRecentUpdate && recentUpdate?.kind === 'progress' && recentUpdate.delta ? (

@@ -4608,6 +4608,14 @@ select:focus-visible {
   }
 }
 
+@media (max-width: 720px) {
+  .city-world-plate {
+    min-width: 136px;
+    max-width: 210px;
+    padding: 4px 6px 5px;
+  }
+}
+
 /* ==========================================================================
    RESPONSIVIDADE (1280×720 limpo em 1 faixa · Mobile 390×844 funcional)
    ========================================================================== */

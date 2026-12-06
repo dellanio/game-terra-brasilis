@@ -856,32 +856,32 @@ export function App({ scene, onExposeDebug }: AppProps) {
 
     // Atualização por turno da produção em cima de cada cidade do jogador
     if (cmd.type === 'END_TURN' || next.turn > state.turn) {
-      const hp = next.players.find(p => p.isHuman) ?? next.players[0]
+      const nextActive = next.players[next.activePlayerIndex]
+      const hp =
+        activeRoom && nextActive?.isHuman
+          ? nextActive
+          : (next.players.find(p => p.isHuman) ?? next.players[0])
       if (hp) {
         const nextUpdates: Record<string, CityTurnProductionUpdate> = {}
         const completedCities = new Set<string>()
+        const hpCities = Object.values(next.cities).filter(c => c.ownerId === hp.id)
         for (const evt of collectedEvents) {
-          if (evt.type === 'PRODUCTION_COMPLETED' && evt.coord) {
-            const matched = Object.values(next.cities).find(
-              c => c.ownerId === hp.id && c.coord.q === evt.coord!.q && c.coord.r === evt.coord!.r,
+          if (evt.type === 'PRODUCTION_COMPLETED') {
+            const matched = hpCities.find(
+              c =>
+                evt.message.startsWith(`${c.name} `) ||
+                (evt.coord && c.coord.q === evt.coord.q && c.coord.r === evt.coord.r),
             )
             if (matched) completedCities.add(matched.id)
           }
         }
-        for (const city of Object.values(next.cities)) {
-          if (city.ownerId !== hp.id) continue
+        for (const city of hpCities) {
           const prevCity = state.cities[city.id]
           const prevCur = prevCity?.currentProduction
           const nextCur = city.currentProduction
           const pos = scene.getCoordWorldPos(next, city.coord)
           pos.y += city.isCapital ? 1.05 : 0.88
-          if (
-            prevCur &&
-            (completedCities.has(city.id) ||
-              !nextCur ||
-              nextCur.id !== prevCur.id ||
-              nextCur.kind !== prevCur.kind)
-          ) {
+          if (prevCur && completedCities.has(city.id)) {
             const doneName = getProductionName(prevCur.kind, prevCur.id, data)
             nextUpdates[city.id] = {
               turn: next.turn,
@@ -907,6 +907,16 @@ export function App({ scene, onExposeDebug }: AppProps) {
                 totalCost: nextCur.totalCost,
                 turnsLeft,
               }
+            } else if (nextCur.kind === 'unit' && nextCur.progress >= nextCur.totalCost) {
+              nextUpdates[city.id] = {
+                turn: next.turn,
+                kind: 'blocked',
+                itemName,
+                progress: nextCur.progress,
+                totalCost: nextCur.totalCost,
+                turnsLeft: 1,
+              }
+              scene.vfxSystem.spawnFloatingText(pos, `${itemName}: libere espaço`, '#ecc468')
             } else if (delta > 0) {
               nextUpdates[city.id] = {
                 turn: next.turn,
