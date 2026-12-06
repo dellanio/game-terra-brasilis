@@ -10,6 +10,8 @@ import type { HighlightSet } from './MapMesh'
 import { VfxSystem } from './VfxSystem'
 import { SUN_COLOR, SUN_DIR, SUN_OFFSET } from './lighting'
 import { GltfLibrary } from './assets/GltfLibrary'
+import { PostProcessingPipeline } from './PostProcessingPipeline'
+import type { PostEffectsStatus } from './PostProcessingPipeline'
 
 export { SUN_DIR, SUN_OFFSET } from './lighting'
 
@@ -109,6 +111,7 @@ export class SceneManager {
   private sunLight: THREE.DirectionalLight
   private fillLight: THREE.DirectionalLight
   private rimLight: THREE.DirectionalLight
+  private postPipeline: PostProcessingPipeline
   private envRenderTarget: THREE.WebGLRenderTarget | null = null
   private skyDome: THREE.Mesh
   private activeKeys = new Set<string>()
@@ -191,6 +194,14 @@ export class SceneManager {
       this.vfxSystem.group,
     )
 
+    this.postPipeline = new PostProcessingPipeline(
+      this.renderer,
+      this.scene,
+      this.camera,
+      window.innerWidth,
+      window.innerHeight,
+    )
+
     this.bindEvents()
     this.updateCameraTransform()
 
@@ -221,6 +232,7 @@ export class SceneManager {
     this.mapMesh.setQuality(quality)
     this.cloudSystem.setQuality(quality)
     this.vfxSystem.setQuality(quality)
+    this.postPipeline.setQuality(quality)
     if (quality === 'baixa') {
       this.currentPixelRatio = 1
       this.renderer.setPixelRatio(1)
@@ -244,6 +256,7 @@ export class SceneManager {
         this.sunLight.shadow.map = null
       }
     }
+    this.postPipeline.setSize(window.innerWidth, window.innerHeight, this.currentPixelRatio)
     if (changed && this.lastSyncArgs) {
       const { state, viewerPlayerId, data, highlights } = this.lastSyncArgs
       this.mapMesh.rebuild(state, viewerPlayerId, data)
@@ -259,12 +272,19 @@ export class SceneManager {
     return this.currentPixelRatio
   }
 
-  getRenderInfo(): { drawCalls: number; triangles: number; geometries: number; textures: number } {
+  getRenderInfo(): {
+    drawCalls: number
+    triangles: number
+    geometries: number
+    textures: number
+    postEffects: PostEffectsStatus
+  } {
     return {
       drawCalls: this.renderer.info.render.calls,
       triangles: this.renderer.info.render.triangles,
       geometries: this.renderer.info.memory.geometries,
       textures: this.renderer.info.memory.textures,
+      postEffects: this.postPipeline.getStatus(),
     }
   }
 
@@ -427,6 +447,7 @@ export class SceneManager {
       if (this.qualityWarmupSec > 0) {
         this.qualityWarmupSec = Math.max(0, this.qualityWarmupSec - dt)
       } else if (this.fpsSamples.length >= 20) {
+        this.postPipeline.stepAdaptivePerformance(this.currentFps, dt)
         if (this.currentFps < 40) {
           this.lowFpsDuration += dt
           if (this.lowFpsDuration >= 2.0) {
@@ -435,6 +456,7 @@ export class SceneManager {
             if (this.currentPixelRatio > 1.001) {
               this.currentPixelRatio = Math.max(1.0, Math.round((this.currentPixelRatio - 0.25) * 100) / 100)
               this.renderer.setPixelRatio(this.currentPixelRatio)
+              this.postPipeline.setSize(window.innerWidth, window.innerHeight, this.currentPixelRatio)
               this.qualityWarmupSec = 1.0
             } else if (this.quality !== 'baixa') {
               this.setQuality('baixa')
@@ -464,7 +486,7 @@ export class SceneManager {
       this.cloudSystem.update(animDt)
       this.vfxSystem.update(animDt)
       this.entityRenderer.update(animDt, this.elapsed * (this.animationSpeed || 0), this.camera)
-      this.renderer.render(this.scene, this.camera)
+      this.postPipeline.render()
       for (const listener of this.frameListeners) {
         listener()
       }
@@ -474,6 +496,7 @@ export class SceneManager {
 
   dispose(): void {
     cancelAnimationFrame(this.rafId)
+    this.postPipeline.dispose()
     this.cloudSystem.dispose()
     this.vfxSystem.dispose()
     this.gltfLibrary.dispose()
@@ -678,6 +701,7 @@ export class SceneManager {
       this.camera.aspect = window.innerWidth / window.innerHeight
       this.camera.updateProjectionMatrix()
       this.renderer.setSize(window.innerWidth, window.innerHeight)
+      this.postPipeline.setSize(window.innerWidth, window.innerHeight, this.currentPixelRatio)
       this.emitCameraBoundsIfChanged()
     })
 
