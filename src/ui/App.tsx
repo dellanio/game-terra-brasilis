@@ -208,6 +208,19 @@ const ACTIVE_TOOLTIP_ID = 'tb-active-tooltip'
 const ERA_ROMAN = ['', 'I', 'II', 'III', 'IV', 'V', 'VI']
 const ERA_NAMES = ['', 'Pindorama', 'Colônia', 'Império', 'República', 'Modernismo', 'Contemporânea']
 
+function formatSavedAgo(iso?: string): string | null {
+  if (!iso) return null
+  const ts = Date.parse(iso)
+  if (!Number.isFinite(ts)) return null
+  const diffMin = Math.max(0, Math.floor((Date.now() - ts) / 60000))
+  if (diffMin < 1) return 'salvo agora'
+  if (diffMin < 60) return `salvo há ${diffMin} min`
+  const diffH = Math.floor(diffMin / 60)
+  if (diffH < 24) return `salvo há ${diffH} h`
+  const diffD = Math.floor(diffH / 24)
+  return `salvo há ${diffD} ${diffD === 1 ? 'dia' : 'dias'}`
+}
+
 export function App({ scene, onExposeDebug }: AppProps) {
   const data: GameData = useMemo(() => loadGameData(), [])
   const [screen, setScreen] = useState<'title' | 'setup' | 'hud'>('title')
@@ -233,6 +246,9 @@ export function App({ scene, onExposeDebug }: AppProps) {
   const [campaignProgress, setCampaignProgress] = useState(() => loadCampaignProgress())
   const [narratorBanner, setNarratorBanner] = useState<string | null>(null)
   const [saves, setSaves] = useState<SaveSlotMeta[]>([])
+  const [savesLoaded, setSavesLoaded] = useState(false)
+  const lobbyPrimaryBtnRef = useRef<HTMLButtonElement | null>(null)
+  const suppressNextFocusHintRef = useRef(false)
   const [settings, setSettings] = useState<GameSettings>(() => loadSettings())
   const [showOptionsModal, setShowOptionsModal] = useState(false)
   const [showEncyclopediaModal, setShowEncyclopediaModal] = useState(false)
@@ -307,6 +323,8 @@ export function App({ scene, onExposeDebug }: AppProps) {
       setSaves(list)
     } catch {
       setSaves([])
+    } finally {
+      setSavesLoaded(true)
     }
   }
 
@@ -447,6 +465,10 @@ export function App({ scene, onExposeDebug }: AppProps) {
       }
     }
     const onFocusIn = (e: FocusEvent) => {
+      if (suppressNextFocusHintRef.current) {
+        suppressNextFocusHintRef.current = false
+        return
+      }
       const target = (e.target as Element | null)?.closest?.('[data-hint]') as HTMLElement | null
       if (target) {
         clearHoverTimer()
@@ -1107,7 +1129,24 @@ export function App({ scene, onExposeDebug }: AppProps) {
     }
   }, [screen, state, humanPlayer, selectedUnit, hoveredCoord, highlights, scene])
 
-  const hasAutoSave = saves.some(s => s.id === AUTOSAVE_ID)
+  const autoSaveSlot = saves.find(s => s.id === AUTOSAVE_ID) ?? null
+  const hasAutoSave = Boolean(autoSaveSlot)
+
+  // Foco inicial no lobby: Continuar (com autosave) ou Configurar nova partida (2.16)
+  useEffect(() => {
+    if (screen !== 'title' || !savesLoaded) return
+    if (showOptionsModal || showEncyclopediaModal || showModsModal || showOnlineModal || showCampaignModal || showSaveModal) return
+    const active = document.activeElement
+    const shouldFocus =
+      !active ||
+      active === document.body ||
+      active === document.documentElement ||
+      active.getAttribute('data-action') === 'setup'
+    if (shouldFocus) {
+      suppressNextFocusHintRef.current = true
+      lobbyPrimaryBtnRef.current?.focus()
+    }
+  }, [screen, savesLoaded, hasAutoSave, showOptionsModal, showEncyclopediaModal, showModsModal, showOnlineModal, showCampaignModal, showSaveModal])
 
   // Sincronizar configurações de áudio, qualidade, animações e daltonismo
   const handleSettingsChange = (next: GameSettings) => {
@@ -1287,6 +1326,15 @@ export function App({ scene, onExposeDebug }: AppProps) {
   )
 
   if (screen === 'title') {
+    const autoSaveTribe = autoSaveSlot ? data.tribes[autoSaveSlot.tribeId] : undefined
+    const autoSaveMaxTurns = autoSaveSlot ? data.scenarios[autoSaveSlot.scenarioId]?.maxTurns : undefined
+    const autoSaveTurnPart = autoSaveSlot?.turn
+      ? autoSaveMaxTurns
+        ? `Turno ${autoSaveSlot.turn} de ${autoSaveMaxTurns}`
+        : `Turno ${autoSaveSlot.turn}`
+      : null
+    const autoSaveAgoPart = autoSaveSlot ? formatSavedAgo(autoSaveSlot.savedAt) : null
+    const autoSaveMetaLine = [autoSaveTurnPart, autoSaveAgoPart].filter(Boolean).join(' · ')
     return (
       <div class="title-overlay" data-screen="title" data-active="true">
         <div class="panel-paper title-card">
@@ -1346,28 +1394,41 @@ export function App({ scene, onExposeDebug }: AppProps) {
             ) : (
               <div class="title-showcase" aria-busy="true" aria-label="Carregando mapa 3D da Guerra dos Estados">
                 <span class="title-showcase-pill">Mapa 3D Oficial · Carregando placar</span>
-                <div class="title-skeleton-stage">Preparando mapa dos 27 Estados…</div>
+                <div class="title-skeleton-stage">Preparando mapa dos 27 Estados</div>
                 <div class="title-skeleton-banner" aria-hidden="true" />
               </div>
             )}
             <div class="title-command-col">
-              <div class="cordel-border">
+              <div class="title-header-block">
                 <h1 class="logo-text">{t(data, 'app.title')}</h1>
                 <div class="logo-sub">{t(data, 'app.subtitle')}</div>
               </div>
+              <div class="title-frieze" aria-hidden="true" />
               <p class="tagline">{t(data, 'app.tagline')}</p>
               <div class="menu-actions">
-                {hasAutoSave && (
+                {autoSaveSlot && (
                   <button
-                    class="btn btn-gold btn-cta"
+                    ref={lobbyPrimaryBtnRef}
+                    type="button"
+                    class="btn-continue-autosave"
                     data-action="continue"
                     data-hint="Continuar|Retoma exatamente do último salvamento automático gravado no navegador."
                     onClick={() => void loadFromSlot(AUTOSAVE_ID)}
                   >
-                    Continuar Última Partida
+                    <span class="autosave-thumb" aria-hidden="true">
+                      <StateFlag uf={autoSaveTribe?.code ?? 'BR'} width={44} height={30} />
+                    </span>
+                    <span class="autosave-copy">
+                      <strong class="autosave-title">
+                        {autoSaveTribe ? `Continuar · ${autoSaveTribe.name}` : 'Continuar partida'}
+                      </strong>
+                      {autoSaveMetaLine && <span class="autosave-meta num-tabular">{autoSaveMetaLine}</span>}
+                    </span>
                   </button>
                 )}
                 <button
+                  ref={hasAutoSave ? undefined : lobbyPrimaryBtnRef}
+                  type="button"
                   class={hasAutoSave ? 'btn' : 'btn btn-gold btn-cta'}
                   data-action="setup"
                   data-hint="Configurar Nova Partida|Escolha cenário, qualquer um dos 27 Estados (com retrato gerado do líder, traços econômicos e bandeira), tipo de mapa e dificuldade."
@@ -1376,46 +1437,66 @@ export function App({ scene, onExposeDebug }: AppProps) {
                   Configurar Nova Partida
                 </button>
                 <button
+                  type="button"
                   class="btn btn-primary"
                   data-action="campaign"
                   data-hint="Campanha|10 capítulos históricos narrados em cordel (1500 a 1960), objetivos de 3 estrelas e cenários 'E Se?' desbloqueáveis."
                   onClick={() => setShowCampaignModal(true)}
                 >
-                  Campanha ({totalCampaignStars(campaignProgress)}/30 ★)
+                  Campanha · {totalCampaignStars(campaignProgress)} de 30 ★
                 </button>
-                <button
-                  class="btn"
-                  data-action="mods"
-                  data-hint="Modos de Jogo|Acesse Mapa Histórico do Brasil, Modo Épico, Desafio do Dia e Partida por Link."
-                  onClick={() => setShowModsModal(true)}
-                >
-                  Modos
-                </button>
-                {saves.length > 0 && (
+                {saves.length > 0 ? (
+                  <div class="menu-actions-pair">
+                    <button
+                      type="button"
+                      class="btn"
+                      data-action="mods"
+                      data-hint="Modos de Jogo|Acesse Mapa Histórico do Brasil, Modo Épico, Desafio do Dia e Partida por Link."
+                      onClick={() => setShowModsModal(true)}
+                    >
+                      Modos
+                    </button>
+                    <button
+                      type="button"
+                      class="btn"
+                      data-action="load-saves"
+                      data-hint="Carregar Salvamento|Gerencie todos os slots salvos localmente no IndexedDB."
+                      onClick={() => setShowSaveModal(true)}
+                    >
+                      Carregar ({saves.length})
+                    </button>
+                  </div>
+                ) : (
                   <button
+                    type="button"
                     class="btn"
-                    data-hint="Carregar Salvamento|Gerencie todos os slots salvos localmente no IndexedDB."
-                    onClick={() => setShowSaveModal(true)}
+                    data-action="mods"
+                    data-hint="Modos de Jogo|Acesse Mapa Histórico do Brasil, Modo Épico, Desafio do Dia e Partida por Link."
+                    onClick={() => setShowModsModal(true)}
                   >
-                    Carregar Salvamento ({saves.length})
+                    Modos
                   </button>
                 )}
                 <div class="menu-actions-pair">
                   <button
+                    type="button"
                     class="btn"
                     data-action="open-encyclopedia"
-                    data-hint="Enciclopédia Terra Brasilis (H)|Guia completo de regras, 27 Estados, biomas, frota naval, Encantados e controles do mouse/teclado."
+                    data-hint="Enciclopédia Terra Brasilis|Guia completo de regras, 27 Estados, biomas, frota naval, Encantados e controles do mouse/teclado."
+                    data-hint-key="H"
                     onClick={() => setShowEncyclopediaModal(true)}
                   >
-                    Enciclopédia (H)
+                    Enciclopédia
                   </button>
                   <button
+                    type="button"
                     class="btn"
                     data-action="open-options"
-                    data-hint="Configurações e Acessibilidade (O)|Ajuste volume, qualidade 3D (sombras/nuvens), velocidade das animações, dicas e daltonismo."
+                    data-hint="Configurações e Acessibilidade|Ajuste volume, qualidade 3D (sombras/nuvens), velocidade das animações, dicas e daltonismo."
+                    data-hint-key="O"
                     onClick={() => setShowOptionsModal(true)}
                   >
-                    Configurações (O)
+                    Configurações
                   </button>
                 </div>
               </div>
@@ -1677,6 +1758,8 @@ export function App({ scene, onExposeDebug }: AppProps) {
                 key={tr.id}
                 type="button"
                 class={`state-flag-chip ${setupTribeId === tr.id ? 'active' : ''}`}
+                aria-pressed={setupTribeId === tr.id}
+                aria-label={tr.name}
                 data-hint={`${tr.name}|Capital: ${tr.capitalName} · Líder: ${data.heroes[tr.heroId]?.name ?? ''}`}
                 onClick={() => setSetupTribeId(tr.id)}
               >
@@ -1695,9 +1778,9 @@ export function App({ scene, onExposeDebug }: AppProps) {
                 id="select-map-dropdown"
                 aria-label="Selecione Mapa"
                 data-control="map-select"
+                class="map-select-dropdown"
                 value={setupMapType ?? 'continente'}
                 onChange={e => setSetupMapType((e.target as HTMLSelectElement).value as ScenarioDef['mapType'])}
-                style={{ padding: '4px 8px', fontSize: '0.875rem' }}
               >
                 {SELECTABLE_MAPS.map(mp => (
                   <option key={mp.id} value={mp.id}>
@@ -1712,6 +1795,7 @@ export function App({ scene, onExposeDebug }: AppProps) {
                   key={mp.id}
                   type="button"
                   class={`map-preset-btn ${setupMapType === mp.id ? 'active' : ''}`}
+                  aria-pressed={setupMapType === mp.id}
                   data-map-type={mp.id}
                   data-hint={`${mp.name}|${mp.description}`}
                   onClick={() => setSetupMapType(mp.id)}
@@ -3184,7 +3268,17 @@ export function App({ scene, onExposeDebug }: AppProps) {
               >
                 Salvar Novo Slot
               </button>
-              <button class="btn" onClick={() => setScreen('title')}>Voltar ao Menu</button>
+              <button
+                type="button"
+                class="btn"
+                onClick={() => {
+                  setShowSaveModal(false)
+                  setScreen('title')
+                  void refreshSaves()
+                }}
+              >
+                Voltar ao Menu
+              </button>
             </div>
             <div class="prod-list">
               {saves.map(slot => (
