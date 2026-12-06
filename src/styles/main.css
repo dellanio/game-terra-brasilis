@@ -120,66 +120,390 @@
   unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
 }
 
+/* ==========================================================================
+   TERRA BRASILIS · TOKENS DE UI "AZULEJO & MADEIRA DE LEI"  (v1, 2026-12-06)
+   Colar no topo de src/styles/main.css, logo após os @font-face,
+   SUBSTITUINDO o bloco :root atual (linhas ~123-187). O bloco "aliases
+   legados" no fim mantém todos os nomes antigos funcionando.
+   Prefixo --tb- = token novo. Nunca usar hex solto em componente.
+   ========================================================================== */
+
 :root {
-  /* Paleta oficial — 6 cores temáticas + neutros quentes (zero cinza puro) */
-  --jacaranda: #1d130d;
-  --jacaranda-mid: #2c1d14;
-  --jacaranda-hover: #382519;
-  --velino: #f4e9d2;
-  --velino-deep: #e6d4b1;
-  --ouro: #c99532;
-  --ouro-claro: #ecc468;
-  --azulejo: #1e5687;
-  --azulejo-claro: #5ba4da;
-  --lacre: #9e2a24;
-  --lacre-claro: #c73e36;
-  --mata: #1f5c38;
-  --mata-hover: #247448;
-  --mata-claro: #5bc486;
+  /* ---------- 1. PRIMITIVOS DE COR ---------- */
+  /* Jacarandá (madeira, superfícies) */
+  --tb-jacaranda-950: #140c07; /* tinta sépia */
+  --tb-jacaranda-900: #1d130d;
+  --tb-jacaranda-800: #2c1d14;
+  --tb-jacaranda-750: #372315; /* selecionado em lista */
+  --tb-jacaranda-700: #382519; /* hover de superfície */
+  --tb-jacaranda-600: #3d281b; /* borda entalhada */
+  --tb-papel-700: #5b4230;     /* texto secundário sobre papel */
 
-  /* Neutros quentes (madeira entalhada & pergaminho) */
-  --sepia-tinta: #140c07;
-  --sepia-borda: #3d281b;
-  --sepia-suave: #cdb99b;
-  --sepia-papel: #5b4230;
+  /* Velino (pergaminho) */
+  --tb-velino-0: #fff8e7;  /* hover sobre papel */
+  --tb-velino-50: #f4e9d2;
+  --tb-velino-100: #e6d4b1;
+  --tb-sepia-300: #cdb99b;
 
-  /* Aliases semânticos usados pelos modais existentes */
-  --surface-0: #140c07;
-  --surface-1: #1d130d;
-  --surface-2: #2c1d14;
-  --surface-card: rgba(29, 19, 13, 0.96);
+  /* Ouro de Minas (latão) */
+  --tb-ouro-200: #fff0b8;  /* brilho de hover do selo */
+  --tb-ouro-300: #f6dc92;
+  --tb-ouro-400: #ecc468;
+  --tb-ouro-450: #d8a53f;  /* hover do botão ouro */
+  --tb-ouro-500: #c99532;
+  --tb-ouro-700: #966a1d;  /* só decorativo / texto >= 19px bold */
+  --tb-ouro-900: #6b4910;  /* base 3D do botão ouro */
+
+  /* Cobre de forja (novo: separa Produção de Ouro no HUD) */
+  --tb-cobre-400: #eaa15a;
+
+  /* Azulejo */
+  --tb-azulejo-300: #8ecaf5;
+  --tb-azulejo-400: #5ba4da;
+  --tb-azulejo-600: #2568a3;
+  --tb-azulejo-700: #1e5687;
+  --tb-azulejo-900: #0a1c30;
+
+  /* Lacre Pau-Brasil */
+  --tb-lacre-300: #f38882;
+  --tb-lacre-400: #e0564c;  /* novo: vida baixa (3,6:1 sobre trilho) */
+  --tb-lacre-500: #c73e36;
+  --tb-lacre-600: #b5322b;
+  --tb-lacre-700: #9e2a24;
+  --tb-lacre-900: #591411;
+  --tb-lacre-950: #331411;  /* fundo de prévia de combate */
+
+  /* Mata Atlântica */
+  --tb-mata-300: #82e0a6;
+  --tb-mata-400: #5bc486;
+  --tb-mata-600: #2b7a4b;   /* só preenchimento, NUNCA fundo de texto (4,37:1) */
+  --tb-mata-650: #247448;   /* hover de botão mata (4,75:1) */
+  --tb-mata-700: #1f5c38;   /* fundo de botão mata (6,59:1) */
+  --tb-mata-900: #164429;
+
+  /* ---------- 2. SEMÂNTICOS: SUPERFÍCIE ---------- */
+  --tb-surface-hud: rgba(29, 19, 13, 0.94);      /* barras do topo, dock, chips */
+  --tb-surface-panel: rgba(29, 19, 13, 0.96);    /* painel de contexto, modal, minimapa */
+  --tb-surface-raised: var(--tb-jacaranda-800);  /* botão secundário, campo */
+  --tb-surface-hover: var(--tb-jacaranda-700);
+  --tb-surface-selected: var(--tb-jacaranda-750);
+  --tb-surface-sunken: var(--tb-jacaranda-950);  /* trilho, fundo do minimapa */
+  --tb-surface-paper: var(--tb-velino-50);       /* Gazeta, cartões editoriais */
+  --tb-surface-paper-head: var(--tb-velino-100);
+  --tb-surface-paper-hover: var(--tb-velino-0);
+  --tb-surface-overlay: rgba(14, 8, 4, 0.78);    /* fundo de modal */
+  --tb-surface-track: rgba(244, 233, 210, 0.12); /* trilho de barra = #372d25 sobre jacarandá */
+
+  /* ---------- 3. SEMÂNTICOS: TEXTO ---------- */
+  --tb-text-primary: var(--tb-velino-50);     /* 15,1:1 jac-900 · 13,2:1 HUD sobre nuvem */
+  --tb-text-secondary: var(--tb-sepia-300);   /* 9,6:1 · 8,4:1 */
+  --tb-text-accent: var(--tb-ouro-400);       /* 11,0:1 · 9,6:1 */
+  --tb-text-on-paper: var(--tb-jacaranda-950);/* 16,1:1 */
+  --tb-text-on-paper-muted: var(--tb-papel-700); /* 7,7:1 velino-50 · 6,4:1 velino-100 */
+  --tb-text-on-gold: var(--tb-jacaranda-950); /* 7,2:1 ouro-500 · 8,6:1 hover */
+  --tb-text-on-seal: var(--tb-velino-50);     /* 6,2:1 lacre-700 · 6,4:1 azulejo-700 */
+  --tb-text-on-seal-sub: var(--tb-ouro-300);  /* 5,5:1 lacre-700 · 5,7:1 azulejo-700 */
+  --tb-text-danger: var(--tb-lacre-300);      /* 7,5:1 (só sobre madeira) */
+  --tb-text-danger-on-paper: var(--tb-lacre-700); /* 6,2:1 */
+  --tb-text-success: var(--tb-mata-300);      /* 11,4:1 */
+  --tb-text-info: var(--tb-azulejo-300);      /* 10,4:1 */
+  --tb-text-disabled: rgba(244, 233, 210, 0.46);
+
+  /* ---------- 4. SEMÂNTICOS: BORDA E FILETE ---------- */
+  --tb-border-subtle: rgba(201, 149, 50, 0.34);  /* divisórias internas */
+  --tb-border-default: rgba(201, 149, 50, 0.58); /* filete externo dos painéis (3,1:1) */
+  --tb-border-strong: var(--tb-ouro-400);        /* hover, ativo, foco de grupo */
+  --tb-border-paper: var(--tb-jacaranda-600);    /* moldura da Gazeta */
+  --tb-border-carved: rgba(61, 40, 27, 0.92);    /* filete interno escuro (entalhe) */
+  --tb-border-width-hair: 1px;
+  --tb-border-width-filete: 1.5px;
+  --tb-border-width-strong: 2px;
+  --tb-border-width-base3d: 3px;                 /* base de botão, sensação de peça */
+
+  /* ---------- 5. SEMÂNTICOS: AÇÃO ---------- */
+  --tb-action-primary-bg: var(--tb-ouro-500);
+  --tb-action-primary-bg-hover: var(--tb-ouro-450);
+  --tb-action-primary-border: var(--tb-ouro-400);
+  --tb-action-primary-base: var(--tb-ouro-900);
+  --tb-action-primary-text: var(--tb-text-on-gold);
+
+  --tb-action-secondary-bg: var(--tb-jacaranda-800);
+  --tb-action-secondary-bg-hover: var(--tb-jacaranda-700);
+  --tb-action-secondary-border: rgba(201, 149, 50, 0.52);
+  --tb-action-secondary-base: var(--tb-jacaranda-950);
+  --tb-action-secondary-text: var(--tb-text-primary);
+
+  --tb-action-positive-bg: var(--tb-mata-700);
+  --tb-action-positive-bg-hover: var(--tb-mata-650);
+  --tb-action-positive-border: var(--tb-mata-400);
+  --tb-action-positive-base: var(--tb-mata-900);
+
+  --tb-action-danger-bg: var(--tb-lacre-700);
+  --tb-action-danger-bg-hover: var(--tb-lacre-600);
+  --tb-action-danger-border: var(--tb-lacre-500);
+  --tb-action-danger-base: var(--tb-lacre-900);
+
+  --tb-action-info-bg: var(--tb-azulejo-700);
+  --tb-action-info-bg-hover: var(--tb-azulejo-600);
+  --tb-action-info-border: var(--tb-azulejo-400);
+
+  /* ---------- 6. SEMÂNTICOS: ESTADO ---------- */
+  --tb-danger: var(--tb-lacre-500);
+  --tb-danger-fill: var(--tb-lacre-400);
+  --tb-warning: var(--tb-ouro-400);
+  --tb-success: var(--tb-mata-400);
+  --tb-info: var(--tb-azulejo-400);
+
+  /* ---------- 7. RECURSOS (valor no HUD · preenchimento de barra) ---------- */
+  --tb-res-food: var(--tb-mata-300);       /* 11,4:1 */
+  --tb-res-food-fill: var(--tb-mata-400);
+  --tb-res-prod: var(--tb-cobre-400);      /* 8,5:1 · era ouro-400, igual ao Ouro */
+  --tb-res-prod-fill: var(--tb-ouro-500);
+  --tb-res-gold: var(--tb-ouro-300);       /* 13,5:1 */
+  --tb-res-science: var(--tb-azulejo-300); /* 10,4:1 */
+  --tb-res-science-fill: var(--tb-azulejo-400);
+  --tb-res-score: var(--tb-velino-50);
+  --tb-res-delta: var(--tb-text-accent);
+  --tb-res-delta-negative: var(--tb-lacre-300);
+
+  /* Vida / integridade */
+  --tb-hp-high: var(--tb-mata-400);   /* > 60% · 6,2:1 sobre trilho */
+  --tb-hp-mid: var(--tb-ouro-500);    /* 30-60% · 5,0:1 */
+  --tb-hp-low: var(--tb-lacre-400);   /* < 30% · 3,6:1 */
+
+  /* ---------- 8. DIPLOMACIA E FACÇÃO ---------- */
+  --tb-diplo-war: var(--tb-lacre-700);
+  --tb-diplo-peace: var(--tb-mata-700);
+  --tb-diplo-neutral: var(--tb-azulejo-700);
+  --tb-diplo-ally: var(--tb-ouro-500);
+  /* Cor do estado vem de tribes.json em runtime: defina inline
+     style="--tb-faction: <primaryColor>; --tb-faction-2: <secondaryColor>".
+     8 de 27 primárias ficam abaixo de 3:1 sobre jacarandá (PB e SP quase somem),
+     então TODA amostra de facção leva o anel abaixo. Nunca texto sobre a cor da facção. */
+  --tb-faction: var(--tb-ouro-500);
+  --tb-faction-2: var(--tb-velino-50);
+  --tb-faction-ring: 0 0 0 1.5px var(--tb-velino-50), 0 0 0 2.5px var(--tb-jacaranda-950);
+
+  /* ---------- 9. TIPOGRAFIA ---------- */
+  --tb-font-display: 'Fraunces', Georgia, serif;
+  --tb-font-ui: 'Alegreya Sans', 'Segoe UI', sans-serif;
+
+  /* papel: tamanho / altura de linha / peso / tracking */
+  --tb-type-hero-size: clamp(2.25rem, 4.6vw, 3rem);   /* 36-48px logo do lobby */
+  --tb-type-hero-lh: 1.04;   --tb-type-hero-wt: 800;   --tb-type-hero-tr: 0.01em;
+  --tb-type-display-size: 1.75rem;   /* 28px título de modal/tela */
+  --tb-type-display-lh: 1.2; --tb-type-display-wt: 700; --tb-type-display-tr: 0.005em;
+  --tb-type-panel-size: 1.25rem;     /* 20px título de painel (cidade, unidade) */
+  --tb-type-panel-lh: 1.25;  --tb-type-panel-wt: 700;  --tb-type-panel-tr: 0;
+  --tb-type-hud-title-size: 1.125rem;/* 18px Turno, nome do estado, selo */
+  --tb-type-hud-title-lh: 1.15; --tb-type-hud-title-wt: 700; --tb-type-hud-title-tr: 0;
+  --tb-type-section-size: 1rem;      /* 16px cabeçalho de seção (Fraunces) */
+  --tb-type-section-lh: 1.3; --tb-type-section-wt: 700; --tb-type-section-tr: 0;
+  --tb-type-resource-size: 1.125rem; /* 18px número de recurso, tabular */
+  --tb-type-resource-lh: 1;  --tb-type-resource-wt: 800; --tb-type-resource-tr: 0;
+  --tb-type-label-size: 0.875rem;    /* 14px rótulo, delta +N/t, era */
+  --tb-type-label-lh: 1.2;   --tb-type-label-wt: 700;  --tb-type-label-tr: 0.01em;
+  --tb-type-button-size: 0.9375rem;  /* 15px texto de botão */
+  --tb-type-button-lh: 1.2;  --tb-type-button-wt: 700; --tb-type-button-tr: 0.01em;
+  --tb-type-body-size: 0.9375rem;    /* 15px corpo, Gazeta, tooltip */
+  --tb-type-body-lh: 1.4;    --tb-type-body-wt: 400;   --tb-type-body-tr: 0;
+  --tb-type-caption-size: 0.875rem;  /* 14px legenda, metadado. PISO ABSOLUTO */
+  --tb-type-caption-lh: 1.35; --tb-type-caption-wt: 500; --tb-type-caption-tr: 0.005em;
+  --tb-numeric: tabular-nums lining-nums;
+
+  /* ---------- 10. ESPAÇAMENTO (base 4px) ---------- */
+  --tb-space-0: 0;
+  --tb-space-1: 4px;
+  --tb-space-2: 8px;
+  --tb-space-3: 12px;
+  --tb-space-4: 16px;
+  --tb-space-5: 20px;
+  --tb-space-6: 24px;
+  --tb-space-8: 32px;
+  --tb-space-10: 40px;
+  --tb-space-12: 48px;
+  --tb-space-16: 64px;
+  --tb-safe-x: 16px;   /* margem de tela, cai para 12 / 10 / 8 nos breakpoints */
+  --tb-safe-y: 16px;
+  --tb-target-min: 44px;
+  --tb-target-hud: 48px;
+
+  /* ---------- 11. RAIOS ---------- */
+  --tb-radius-none: 0;
+  --tb-radius-xs: 2px;   /* folha de papel, chip de mapa */
+  --tb-radius-sm: 4px;   /* botão, campo, badge */
+  --tb-radius-md: 6px;   /* painéis e barras do HUD */
+  --tb-radius-bar: 99px; /* SÓ trilho de progresso */
+  --tb-radius-round: 50%;/* selo, pip, medalhão */
+  --tb-chamfer: 10px;    /* canto chanfrado do minimapa e da placa de turno */
+
+  /* ---------- 12. SOMBRAS E BRILHOS ---------- */
+  --tb-shadow-folio: 0 12px 30px rgba(14, 8, 4, 0.68), 0 2px 6px rgba(14, 8, 4, 0.48);
+  --tb-shadow-soft: 0 6px 18px rgba(14, 8, 4, 0.52);
+  --tb-shadow-press: 0 1px 4px rgba(14, 8, 4, 0.55);
+  --tb-shadow-btn: 0 3px 10px rgba(14, 8, 4, 0.45);
+  --tb-shadow-btn-hover: 0 6px 14px rgba(14, 8, 4, 0.58);
+  --tb-shadow-seal: 0 12px 26px rgba(14, 8, 4, 0.72);
+  --tb-inner-highlight: inset 0 1px 0 rgba(236, 196, 104, 0.22);  /* luz no topo do latão */
+  --tb-inner-carve: inset 0 0 0 1px var(--tb-border-carved);       /* entalhe */
+  --tb-inner-wax: inset 0 2px 10px rgba(255, 224, 160, 0.22), inset 0 -4px 10px rgba(40, 8, 6, 0.55);
+  --tb-inner-enamel: inset 0 2px 10px rgba(244, 233, 210, 0.2), inset 0 -4px 10px rgba(10, 28, 48, 0.58);
+  --tb-glow-ready: 0 0 0 2px var(--tb-ouro-500), 0 0 18px rgba(236, 196, 104, 0.45);
+  --tb-glow-alert: 0 0 0 2px var(--tb-lacre-500), 0 0 16px rgba(199, 62, 54, 0.45);
+  --tb-glow-info: 0 0 0 2px var(--tb-azulejo-400), 0 0 14px rgba(91, 164, 218, 0.4);
+  /* Foco: anel duplo. O ouro sozinho dá 1,4:1 sobre nuvem; a tinta por dentro garante leitura em qualquer fundo */
+  --tb-focus-ring: 0 0 0 2px var(--tb-jacaranda-950), 0 0 0 5px var(--tb-ouro-400);
+  --tb-focus-ring-paper: 0 0 0 2px var(--tb-velino-50), 0 0 0 4px var(--tb-jacaranda-950);
+
+  /* Moldura padrão de painel = filete + entalhe + luz */
+  --tb-frame-panel: var(--tb-shadow-folio), var(--tb-inner-carve), var(--tb-inner-highlight);
+  --tb-frame-hud: var(--tb-shadow-folio), var(--tb-inner-highlight);
+  --tb-frame-paper: 0 10px 26px rgba(14, 8, 4, 0.56), inset 0 0 0 2px var(--tb-velino-100), inset 0 0 0 3px rgba(201, 149, 50, 0.55);
+
+  /* ---------- 13. TEXTURAS (SVG leve, < 1 KB cada, rasterizada 1x pelo navegador) ---------- */
+  /* Veio de madeira: aplicar POR CIMA da cor de superfície. Opacidade já embutida (~6%). */
+  --tb-tex-wood: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='120'%3E%3Cfilter id='w'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.006 0.22' numOctaves='3' seed='7'/%3E%3CfeColorMatrix values='0 0 0 0 0.93 0 0 0 0 0.77 0 0 0 0 0.41 0 0 0 0.11 -0.02'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23w)'/%3E%3C/svg%3E");
+  /* Grão de papel para a Gazeta e cartões de velino (~7%) */
+  --tb-tex-paper: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='p'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' seed='3'/%3E%3CfeColorMatrix values='0 0 0 0 0.36 0 0 0 0 0.26 0 0 0 0 0.19 0 0 0 0.16 -0.04'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23p)'/%3E%3C/svg%3E");
+  /* Faixa de azulejo 16px: SÓ em frisos (topo de modal, moldura do minimapa, divisória do lobby) */
+  --tb-tex-azulejo: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' fill='%23f4e9d2'/%3E%3Cpath d='M8 1.5 14.5 8 8 14.5 1.5 8z' fill='none' stroke='%231e5687' stroke-width='1.2'/%3E%3Ccircle cx='8' cy='8' r='2' fill='%231e5687'/%3E%3Cpath d='M0 0h3M13 0h3M0 16h3M13 16h3M0 0v3M16 0v3M0 13v3M16 13v3' stroke='%23c99532' stroke-width='1'/%3E%3C/svg%3E");
+
+  /* ---------- 14. Z-INDEX ---------- */
+  --tb-z-scene: 0;
+  --tb-z-vignette: 1;
+  --tb-z-ui-root: 10;       /* #ui */
+  --tb-z-world-label: 12;   /* rótulos presos ao mapa, se houver */
+  --tb-z-gazeta: 16;
+  --tb-z-hud-bottom: 18;
+  --tb-z-hud-top: 20;
+  --tb-z-subtitle: 25;
+  --tb-z-toast: 28;
+  --tb-z-modal: 30;
+  --tb-z-boot: 90;
+  --tb-z-tooltip: 120;
+
+  /* ---------- 15. BREAKPOINTS (referência; CSS custom property não funciona em @media) ---------- */
+  --tb-bp-mobile: 720px;    /* <= 720 */
+  --tb-bp-tablet: 1080px;   /* 721-1080 */
+  --tb-bp-laptop: 1360px;   /* 1081-1360 (1280x720) */
+  --tb-bp-desktop: 1919px;  /* 1361-1919 (1440x900) */
+  --tb-bp-wide: 1920px;     /* >= 1920 */
+  --tb-bp-short: 700px;     /* altura <= 700 */
+  --tb-bp-compact-h: 780px; /* altura <= 780 */
+
+  /* ---------- 16. MOVIMENTO ---------- */
+  --tb-ease-craft: cubic-bezier(0.2, 0.8, 0.2, 1); /* entrada e hover */
+  --tb-ease-exit: cubic-bezier(0.4, 0, 1, 1);      /* saída, sempre mais curta */
+  --tb-ease-linear: linear;                        /* só progresso contínuo */
+  --tb-dur-instant: 0ms;
+  --tb-dur-press: 120ms;   /* afundar ao clicar */
+  --tb-dur-hover: 150ms;   /* elevar, trocar cor */
+  --tb-dur-tooltip: 130ms;
+  --tb-dur-panel: 190ms;   /* painel, modal, Gazeta entrando */
+  --tb-dur-exit: 140ms;
+  --tb-dur-number: 220ms;  /* AnimatedNumber, barras */
+  --tb-dur-stamp: 320ms;   /* carimbo do selo */
+  --tb-lift-hover: translateY(-2px);
+  --tb-press: translateY(1px) scale(0.985);
+
+  /* ---------- 17. DIMENSÕES DE COMPONENTE ---------- */
+  --tb-hud-bar-h: 56px;
+  --tb-hud-icon-btn: 44px;
+  --tb-res-icon: 26px;
+  --tb-nav-icon: 20px;
+  --tb-seal-size: 112px;
+  --tb-minimap-w: 220px;
+  --tb-minimap-h: 165px;
+  --tb-context-w: 480px;
+  --tb-gazeta-w: 320px;
+  --tb-pip: 20px;
+  --tb-bar-h: 8px;
+  --tb-bar-h-thin: 6px;
+}
+
+@media (max-width: 1919px) {
+  :root { --tb-safe-x: 12px; --tb-safe-y: 12px; --tb-seal-size: 104px; --tb-minimap-w: 196px; --tb-minimap-h: 147px; --tb-context-w: 452px; --tb-gazeta-w: 300px; }
+}
+@media (max-width: 1360px) {
+  :root { --tb-safe-x: 10px; --tb-safe-y: 10px; --tb-hud-bar-h: 52px; --tb-seal-size: 96px; --tb-minimap-w: 176px; --tb-minimap-h: 132px; --tb-context-w: 420px; --tb-gazeta-w: 288px; }
+}
+@media (max-width: 720px) {
+  :root { --tb-safe-x: 8px; --tb-safe-y: 8px; --tb-seal-size: 84px; --tb-context-w: 100%; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --tb-dur-press: 0ms; --tb-dur-hover: 0ms; --tb-dur-tooltip: 0ms; --tb-dur-panel: 0ms;
+    --tb-dur-exit: 0ms; --tb-dur-number: 0ms; --tb-dur-stamp: 0ms;
+    --tb-lift-hover: none; --tb-press: none;
+  }
+}
+
+/* Alto contraste (data-colorblind='alto_contraste' já existe em OptionsModal) */
+:root[data-colorblind='alto_contraste'] {
+  --tb-surface-hud: #0e0804;
+  --tb-surface-panel: #0e0804;
+  --tb-text-primary: #ffffff;
+  --tb-text-secondary: #f6e7c8;
+  --tb-border-default: #ffd65c;
+  --tb-border-subtle: rgba(255, 214, 92, 0.6);
+  --tb-border-width-filete: 2.5px;
+  --tb-tex-wood: none;
+  --tb-tex-paper: none;
+}
+
+/* ---------- ALIASES LEGADOS (não apagar até a fase 3 da spec) ---------- */
+:root {
+  --jacaranda: var(--tb-jacaranda-900);
+  --jacaranda-mid: var(--tb-jacaranda-800);
+  --jacaranda-hover: var(--tb-jacaranda-700);
+  --velino: var(--tb-velino-50);
+  --velino-deep: var(--tb-velino-100);
+  --ouro: var(--tb-ouro-500);
+  --ouro-claro: var(--tb-ouro-400);
+  --azulejo: var(--tb-azulejo-700);
+  --azulejo-claro: var(--tb-azulejo-400);
+  --lacre: var(--tb-lacre-700);
+  --lacre-claro: var(--tb-lacre-500);
+  --mata: var(--tb-mata-700);
+  --mata-hover: var(--tb-mata-650);
+  --mata-claro: var(--tb-mata-400);
+  --sepia-tinta: var(--tb-jacaranda-950);
+  --sepia-borda: var(--tb-jacaranda-600);
+  --sepia-suave: var(--tb-sepia-300);
+  --sepia-papel: var(--tb-papel-700);
+  --surface-0: var(--tb-jacaranda-950);
+  --surface-1: var(--tb-jacaranda-900);
+  --surface-2: var(--tb-jacaranda-800);
+  --surface-card: var(--tb-surface-panel);
   --surface-card-alt: rgba(44, 29, 20, 0.94);
   --border-slate: rgba(201, 149, 50, 0.42);
   --border-strong: rgba(236, 196, 104, 0.72);
-
-  --paper: #1d130d;
-  --paper-dark: #140c07;
-  --wood: #3d281b;
-  --wood-light: #2c1d14;
-  --ink: #f4e9d2;
-  --ink-muted: #cdb99b;
-
-  --gold: #c99532;
-  --gold-bright: #ecc468;
-  --gold-deep: #966a1d;
-  --emerald: #5bc486;
-  --emerald-deep: #1f5c38;
-  --cyan: #5ba4da;
-  --crimson: #c73e36;
-  --crimson-deep: #9e2a24;
-  --terracotta: #9e2a24;
-  --forest: #1f5c38;
-  --river: #1e5687;
-
-  --shadow-folio: 0 12px 30px rgba(14, 8, 4, 0.68), 0 2px 6px rgba(14, 8, 4, 0.48);
-  --shadow-soft: 0 6px 18px rgba(14, 8, 4, 0.52);
-  --ease-craft: cubic-bezier(0.2, 0.8, 0.2, 1);
-  --hud-bg: rgba(29, 19, 13, 0.94);
-  --hud-border: rgba(201, 149, 50, 0.58);
-  --hud-shadow: var(--shadow-folio), inset 0 1px 0 rgba(236, 196, 104, 0.22);
-
-  --font-display: 'Fraunces', Georgia, serif;
-  --font-main: 'Alegreya Sans', 'Segoe UI', sans-serif;
+  --paper: var(--tb-jacaranda-900);
+  --paper-dark: var(--tb-jacaranda-950);
+  --wood: var(--tb-jacaranda-600);
+  --wood-light: var(--tb-jacaranda-800);
+  --ink: var(--tb-velino-50);
+  --ink-muted: var(--tb-sepia-300);
+  --gold: var(--tb-ouro-500);
+  --gold-bright: var(--tb-ouro-400);
+  --gold-deep: var(--tb-ouro-700);
+  --emerald: var(--tb-mata-400);
+  --emerald-deep: var(--tb-mata-700);
+  --cyan: var(--tb-azulejo-400);
+  --crimson: var(--tb-lacre-500);
+  --crimson-deep: var(--tb-lacre-700);
+  --terracotta: var(--tb-lacre-700);
+  --forest: var(--tb-mata-700);
+  --river: var(--tb-azulejo-700);
+  --shadow-folio: var(--tb-shadow-folio);
+  --shadow-soft: var(--tb-shadow-soft);
+  --ease-craft: var(--tb-ease-craft);
+  --hud-bg: var(--tb-surface-hud);
+  --hud-border: var(--tb-border-default);
+  --hud-shadow: var(--tb-frame-hud);
+  --font-display: var(--tb-font-display);
+  --font-main: var(--tb-font-ui);
 }
 
 * {
