@@ -129,7 +129,7 @@ try {
 
   // M8: Testar Enciclopédia via atalho 'h' e fechar via 'Escape'
   await page.keyboard.press('h')
-  await page.waitForSelector('[aria-label="Enciclopédia Terra Brasilis"]', { timeout: 5_000 })
+  await page.waitForSelector('#modal-encyclopedia-title', { timeout: 5_000 })
   await page.waitForTimeout(250)
   await page.screenshot({ path: `${out}/04-encyclopedia.png` })
   await page.keyboard.press('Escape')
@@ -137,7 +137,7 @@ try {
 
   // M8: Testar Configurações via atalho 'o' e alternar modo de daltonismo
   await page.keyboard.press('o')
-  await page.waitForSelector('[aria-label="Configurações do jogo"]', { timeout: 5_000 })
+  await page.waitForSelector('#modal-options-title', { timeout: 5_000 })
   await page.selectOption('[data-control="colorblind-select"]', 'deuteranopia')
   await page.waitForFunction(() => document.documentElement.dataset.colorblind === 'deuteranopia', null, { timeout: 3_000 })
   await page.selectOption('[data-control="colorblind-select"]', 'padrao')
