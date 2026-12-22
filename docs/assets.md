@@ -397,3 +397,5 @@ Quedas: gente tomba para trás, cavaleiro cai de lado, navio aderna e afunda, m�
 ## Realces do mapa
 
 Constantes no topo de `src/render/MapMesh.ts`: movimento `#E9B949` com borda `#FFF3C4`, ataque `#C93B2B` pulsando a 1,2 Hz, seleção em aro tracejado `#F4A261` que gira. Passam por `displayColor` para sair na tela com a cor certa, menos a borda creme: compensada ela acende o bloom e lava os discos de facção vizinhos.
+
+Capturas de antes e depois da revisão visual: `docs/capturas/revisao-visual/`.
