@@ -6,8 +6,6 @@ export const UNIT_HP_COLORS: Readonly<Record<UnitHpTier, string>> = {
   low: '#ff6464',
 }
 
-/** Reforma 4X (seção 4.2): modelos ×1,6 sobre disco de base de 0,58 R na cor do estado com aro claro. */
-export const UNIT_MODEL_SCALE = 1.6
 export const UNIT_BASE_DISC_RADIUS = 0.58
 export const UNIT_BASE_RIM_COLOR = '#F4E9D2'
 /** Raio horizontal máximo que o modelo pode ocupar parado (apótema do hexágono = 0,866). */

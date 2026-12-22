@@ -1,11 +1,13 @@
 import * as THREE from 'three'
 import { axialToWorld, coordKey, hexKey, hexNeighbors, worldToAxial } from '../core/hex'
 import type { AxialCoord } from '../core/hex'
-import type { GameData, GameState, MapGiftKind, UnitDef, UnitState } from '../core/types'
+import type { GameData, GameState, MapGiftKind, UnitState } from '../core/types'
 import { HEX_RADIUS, MapMesh } from './MapMesh'
 import { CityLayer } from './CityLayer'
-import { getUnitModelIdleYaw, resolveUnitModelId, UnitModelLibrary } from './UnitModels'
-import type { UnitModelId, UnitModelTemplate } from './UnitModels'
+import { UnitModelLibrary } from './UnitModels'
+import type { UnitModelTemplate } from './UnitModels'
+import { resolveHeroLook, resolveUnitLook } from './unitLooks'
+import type { UnitLook, UnitModelId } from './unitLooks'
 import {
   getUnitHexOffset,
   getUnitHexScale,
@@ -13,22 +15,7 @@ import {
   UNIT_BASE_DISC_RADIUS,
   UNIT_BASE_RIM_COLOR,
   UNIT_HP_COLORS,
-  UNIT_MAX_FOOTPRINT_RADIUS,
-  UNIT_MODEL_SCALE,
 } from './unitPresentation'
-
-export interface ManifestEntry {
-  source: string
-  scale?: number
-  rotationY?: number
-  animations?: Record<string, string>
-}
-
-export interface AssetManifest {
-  version: number
-  models: Record<string, ManifestEntry>
-  audio: Record<string, { source: string; loop?: boolean; volume?: number }>
-}
 
 export type UnitAnimation = 'attack' | 'shoot' | 'hit' | 'die'
 
@@ -104,9 +91,11 @@ interface UnitBuild {
   fadeMats: Array<{ mat: THREE.Material; opacity: number; transparent: boolean }>
   /** Altura do topo do modelo acima da base da unidade */
   modelTop: number
-  /** Modelo GLB desejado (null = só procedural); `glb` fica null enquanto o arquivo não chega */
-  modelId: UnitModelId | null
-  glb: GlbMount | null
+  look: UnitLook
+  colors: { primary: string; secondary: string }
+  /** Mostra a reserva procedural enquanto a GLB de base não chega */
+  pendingGlb: boolean
+  glb: GlbMount
   /** defId + dono: se mudar (evolução, captura), a miniatura é refeita */
   identity: string
 }
@@ -155,7 +144,6 @@ function easeInCubic(t: number): number {
  */
 export class EntityRenderer {
   readonly group = new THREE.Group()
-  private manifest: AssetManifest | null = null
   private unitVisuals = new Map<string, VisualEntity>()
   readonly cities = new CityLayer({
     createShadow: (d, o, y) => this.createContactShadow(d, o, y),
@@ -205,10 +193,6 @@ export class EntityRenderer {
 
   hasUnitVisual(unitId: string): boolean {
     return this.unitVisuals.has(unitId)
-  }
-
-  setManifest(manifest: AssetManifest): void {
-    this.manifest = manifest
   }
 
   getUnitWorldPosition(unitId: string): THREE.Vector3 | null {
@@ -473,31 +457,19 @@ export class EntityRenderer {
     v.fortShield.position.set(0.5, Math.max(0.34, v.modelTop * 0.8), 0)
   }
 
-  /** Um GLB chegou: troca a reserva procedural das unidades que o esperavam. */
+  /** Uma GLB chegou: troca a reserva procedural das unidades que a esperavam. */
   private onUnitModelReady(id: UnitModelId): void {
-    const template = this.unitModels.get(id)
-    if (!template) return
     for (const v of this.unitVisuals.values()) {
-      if (v.modelId !== id || v.glb) continue
-      for (const child of [...v.modelGroup.children]) {
-        v.modelGroup.remove(child)
-        child.traverse(obj => {
-          if (!(obj instanceof THREE.Mesh)) return
-          obj.geometry.dispose()
-          const mats = Array.isArray(obj.material) ? obj.material : [obj.material]
-          for (const m of mats) (m as THREE.Material).dispose()
-        })
-      }
+      if (!v.pendingGlb || v.look.base !== id) continue
+      const { template, pending } = this.unitModels.compose(v.look, v.colors)
+      if (pending) continue
+      // Geometria e material da reserva são compartilhados: basta tirar as malhas de cena
+      v.modelGroup.clear()
       v.glb = this.mountGlbModel(v.modelGroup, template)
+      v.pendingGlb = false
       v.modelTop = MODEL_BASE_Y + template.height
-      const mats = this.collectUnitMaterials(v.bodyGroup)
-      v.flashMats = mats.flashMats
-      v.fadeMats = mats.fadeMats
+      this.collectUnitMaterials(v.bodyGroup)
       this.layoutUnitIndicators(v)
-      // A pose de descanso (3/4 para navio, canhão, arqueiro e cavaleiro) só vale para a miniatura GLB
-      const wasResting = v.targetYaw === v.restYaw
-      v.restYaw = getUnitModelIdleYaw(id)
-      if (wasResting) v.targetYaw = v.restYaw
       // Se a troca cai no meio de um golpe ou de uma morte, o efeito em curso continua
       this.setFlash(v, v.flashK)
       this.setFade(v, v.fadeAlpha)
@@ -930,7 +902,7 @@ export class EntityRenderer {
           built.group.position.set(x + placement.offsetX, baseY, z + placement.offsetZ)
           built.group.scale.setScalar(unitScale)
           // Pose de descanso do modelo (3/4 para navios, canhão, arqueiro e cavaleiro)
-          const idleYaw = built.glb ? getUnitModelIdleYaw(built.modelId) : 0
+          const idleYaw = built.look.idleYaw
           built.bodyGroup.rotation.y = idleYaw
           this.unitGroup.add(built.group)
           const ent: VisualEntity = {
@@ -1516,17 +1488,11 @@ export class EntityRenderer {
     discTop.position.y = 0.055
     bodyGroup.add(discRim, discTop, modelGroup)
 
-    // Miniatura GLB se o arquivo já chegou; senão a procedural fica de reserva até `onUnitModelReady`
-    const modelId = resolveUnitModelId(def)
-    const template = modelId ? this.unitModels.request(modelId) : null
-    let glb: GlbMount | null = null
-    let modelTop: number
-    if (template) {
-      glb = this.mountGlbModel(modelGroup, template)
-      modelTop = MODEL_BASE_Y + template.height
-    } else {
-      modelTop = this.buildProceduralUnitModel(modelGroup, unit, def, primary, secondary, data)
-    }
+    const look = resolveUnitLook(def) ?? resolveHeroLook(data.heroes[unit.heroId ?? '']?.heroClass)
+    const colors = { primary, secondary }
+    const { template, pending } = this.unitModels.compose(look, colors)
+    const glb = this.mountGlbModel(modelGroup, template)
+    const modelTop = MODEL_BASE_Y + template.height
 
     const { flashMats, fadeMats } = this.collectUnitMaterials(bodyGroup)
 
@@ -1634,287 +1600,13 @@ export class EntityRenderer {
       flashMats,
       fadeMats,
       modelTop,
-      modelId,
+      look,
+      colors,
+      pendingGlb: pending,
       glb,
       identity: `${unit.defId}|${unit.ownerId}|${primary}`,
     }
     this.layoutUnitIndicators(built)
     return built
-  }
-
-  /** Miniatura procedural por classe (reserva das GLB e visual dos heróis). Devolve a altura do topo do modelo. */
-  private buildProceduralUnitModel(
-    modelGroup: THREE.Group,
-    unit: UnitState,
-    def: UnitDef | null,
-    primary: string,
-    secondary: string,
-    data: GameData,
-  ): number {
-    const assetId = unit.isHero ? `hero_${data.heroes[unit.heroId ?? '']?.heroClass ?? 'general'}` : (def?.assetId ?? 'unit_infantaria_1')
-    const manifestEntry = this.manifest?.models[assetId]
-    const scale = manifestEntry?.scale ?? 1
-
-    const primaryMat = new THREE.MeshStandardMaterial({ color: primary, roughness: 0.58, metalness: 0.08, flatShading: true })
-    const secondaryMat = new THREE.MeshStandardMaterial({ color: secondary, roughness: 0.5, metalness: 0.14, flatShading: true })
-    const skinMat = new THREE.MeshStandardMaterial({ color: '#c68c5e', roughness: 0.78, flatShading: true })
-    const woodMat = new THREE.MeshStandardMaterial({ color: '#694324', roughness: 0.88, flatShading: true })
-    const metalMat = new THREE.MeshStandardMaterial({ color: '#b4bcc4', roughness: 0.38, metalness: 0.58, flatShading: true })
-
-    const cls = unit.isHero ? 'heroi' : (def?.unitClass ?? 'infantaria')
-
-    if (cls === 'naval') {
-      const steelMat = new THREE.MeshStandardMaterial({ color: '#607080', roughness: 0.42, metalness: 0.55, flatShading: true })
-      const darkSteelMat = new THREE.MeshStandardMaterial({ color: '#2b3642', roughness: 0.38, metalness: 0.6, flatShading: true })
-      const deckMat = new THREE.MeshStandardMaterial({ color: '#8f6942', roughness: 0.8, flatShading: true })
-      const crimsonMat = new THREE.MeshStandardMaterial({ color: '#8e2420', roughness: 0.6, flatShading: true })
-      const role = def?.navalRole
-
-      if (role === 'submarino') {
-        // Submarino furtivo: casco cilíndrico escuro, torre de comando e periscópio
-        const hull = new THREE.Mesh(new THREE.CapsuleGeometry(0.11, 0.56, 4, 8), darkSteelMat)
-        hull.rotation.x = Math.PI / 2
-        hull.position.y = 0.14
-        const tower = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.2, 0.22), darkSteelMat)
-        tower.position.set(0, 0.27, 0.04)
-        const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.04, 0.16), primaryMat)
-        stripe.position.set(0, 0.31, 0.04)
-        const periscope = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.22, 6), secondaryMat)
-        periscope.position.set(0, 0.43, 0.07)
-        const fin = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.025, 0.08), steelMat)
-        fin.position.set(0, 0.25, 0.06)
-        modelGroup.add(hull, tower, stripe, periscope, fin)
-      } else if (role === 'porta_avioes') {
-        // Porta-Aviões: casco largo blindado, convés de voo com faixas, ilha lateral e caças
-        const lowerHull = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.14, 0.84), steelMat)
-        lowerHull.position.y = 0.13
-        const waterline = new THREE.Mesh(new THREE.BoxGeometry(0.33, 0.04, 0.82), crimsonMat)
-        waterline.position.y = 0.08
-        const flightDeck = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.045, 0.94), darkSteelMat)
-        flightDeck.position.y = 0.22
-        const runwayStripe = new THREE.Mesh(
-          new THREE.BoxGeometry(0.035, 0.01, 0.82),
-          new THREE.MeshBasicMaterial({ color: '#f4e6b8' }),
-        )
-        runwayStripe.position.set(-0.04, 0.246, 0)
-        const island = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.22, 0.24), steelMat)
-        island.position.set(0.16, 0.34, -0.06)
-        const radar = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.018, 0.16, 5), secondaryMat)
-        radar.position.set(0.16, 0.51, -0.06)
-        const flag = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.08, 0.12), primaryMat)
-        flag.position.set(0.16, 0.55, -0.11)
-        modelGroup.add(lowerHull, waterline, flightDeck, runwayStripe, island, radar, flag)
-        for (let p = 0; p < 3; p++) {
-          const jet = new THREE.Group()
-          const fuse = new THREE.Mesh(new THREE.ConeGeometry(0.024, 0.12, 4), secondaryMat)
-          fuse.rotation.x = Math.PI / 2
-          const wing = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.012, 0.035), primaryMat)
-          jet.add(fuse, wing)
-          jet.position.set(-0.08 + p * 0.03, 0.26, -0.24 + p * 0.24)
-          modelGroup.add(jet)
-        }
-      } else if (def?.id === 'couracado' || def?.id === 'destroier' || def?.id === 'corveta' || def?.id === 'canhoneira_fluvial') {
-        // Navio de Guerra de Aço (Couraçado / Destróier / Corveta / Canhoneira Encouraçada)
-        const isHeavy = def.id === 'couracado'
-        const len = isHeavy ? 0.92 : 0.78
-        const wid = isHeavy ? 0.34 : 0.25
-        const hull = new THREE.Mesh(new THREE.BoxGeometry(wid, 0.15, len), steelMat)
-        hull.position.y = 0.14
-        const bow = new THREE.Mesh(new THREE.ConeGeometry(wid * 0.56, 0.22, 4), steelMat)
-        bow.rotation.x = Math.PI / 2
-        bow.rotation.y = Math.PI / 4
-        bow.position.set(0, 0.14, len * 0.5 + 0.08)
-        const waterline = new THREE.Mesh(new THREE.BoxGeometry(wid + 0.015, 0.04, len * 0.96), crimsonMat)
-        waterline.position.y = 0.085
-        const bridge = new THREE.Mesh(new THREE.BoxGeometry(wid * 0.65, isHeavy ? 0.24 : 0.18, 0.24), darkSteelMat)
-        bridge.position.set(0, 0.28, -0.02)
-        const stack = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.055, isHeavy ? 0.24 : 0.18, 6), primaryMat)
-        stack.position.set(0, 0.34, -0.14)
-        const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.016, 0.26, 5), secondaryMat)
-        mast.position.set(0, 0.48, 0.04)
-        modelGroup.add(hull, bow, waterline, bridge, stack, mast)
-        const turretOffsets = isHeavy ? [0.28, -0.28] : [0.24]
-        for (const tz of turretOffsets) {
-          const turret = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.08, 0.14), darkSteelMat)
-          turret.position.set(0, 0.25, tz)
-          const dir = tz >= 0 ? 1 : -1
-          const barrelL = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.016, isHeavy ? 0.24 : 0.18, 5), secondaryMat)
-          barrelL.rotation.x = Math.PI / 2
-          barrelL.position.set(-0.03, 0.26, tz + dir * 0.12)
-          const barrelR = barrelL.clone()
-          barrelR.position.x = 0.03
-          modelGroup.add(turret, barrelL, barrelR)
-        }
-      } else if (role === 'fluvial') {
-        // Canoa de Guerra / Jangadeiro: casco afilado de madeira com vela latina (jangada) ou proa tribal
-        const isJangada = def?.id === 'jangadeiro'
-        const hull = new THREE.Mesh(
-          new THREE.BoxGeometry(isJangada ? 0.34 : 0.2, 0.1, 0.72),
-          isJangada ? deckMat : woodMat,
-        )
-        hull.position.y = 0.11
-        const prow = new THREE.Mesh(new THREE.ConeGeometry(0.12, 0.18, 4), primaryMat)
-        prow.rotation.x = Math.PI / 2
-        prow.position.set(0, 0.13, 0.42)
-        const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.02, 0.44, 5), woodMat)
-        mast.position.set(0, 0.32, 0.02)
-        const sail = new THREE.Mesh(
-          new THREE.ConeGeometry(isJangada ? 0.22 : 0.15, isJangada ? 0.44 : 0.32, 3),
-          secondaryMat,
-        )
-        sail.position.set(0, 0.36, 0)
-        sail.scale.set(0.18, 1, 1.15)
-        modelGroup.add(hull, prow, mast, sail)
-      } else {
-        // Navios à Vela Oceânicos (Caravela / Nau / Fragata / Galeão / Lanchão Juliano)
-        const isGaleao = def?.id === 'galeao'
-        const hullLen = isGaleao ? 0.86 : 0.72
-        const hullWid = isGaleao ? 0.34 : 0.28
-        const hull = new THREE.Mesh(new THREE.BoxGeometry(hullWid, 0.17, hullLen), woodMat)
-        hull.position.y = 0.15
-        const deck = new THREE.Mesh(new THREE.BoxGeometry(hullWid * 0.9, 0.04, hullLen * 0.88), deckMat)
-        deck.position.y = 0.24
-        const sternCastle = new THREE.Mesh(new THREE.BoxGeometry(hullWid * 0.88, 0.12, 0.22), primaryMat)
-        sternCastle.position.set(0, 0.28, -hullLen * 0.35)
-        const bowsprit = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.02, 0.28, 5), woodMat)
-        bowsprit.rotation.x = Math.PI / 2 - 0.35
-        bowsprit.position.set(0, 0.25, hullLen * 0.52)
-        modelGroup.add(hull, deck, sternCastle, bowsprit)
-
-        const mastZ = isGaleao ? [-0.2, 0.04, 0.26] : [-0.1, 0.16]
-        for (let m = 0; m < mastZ.length; m++) {
-          const mz = mastZ[m]!
-          const mastH = m === 1 || mastZ.length === 2 ? 0.56 : 0.44
-          const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.022, mastH, 5), woodMat)
-          mast.position.set(0, 0.22 + mastH * 0.5, mz)
-          const sailW = isGaleao ? 0.34 : 0.28
-          const sailH = mastH * 0.62
-          const sail = new THREE.Mesh(new THREE.BoxGeometry(sailW, sailH, 0.035), secondaryMat)
-          sail.position.set(0, 0.24 + mastH * 0.52, mz + 0.03)
-          modelGroup.add(mast, sail)
-        }
-        const pennant = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.08, 0.16), primaryMat)
-        pennant.position.set(0, 0.78, mastZ[Math.floor(mastZ.length / 2)]! - 0.06)
-        modelGroup.add(pennant)
-      }
-    } else if (cls === 'cavalaria') {
-      const horse = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.22, 0.48), woodMat)
-      horse.position.y = 0.22
-      const neck = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.22, 0.14), woodMat)
-      neck.position.set(0, 0.36, 0.19)
-      neck.rotation.x = 0.35
-      const muzzle = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.10, 0.18), woodMat)
-      muzzle.position.set(0, 0.44, 0.27)
-      const saddle = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.06, 0.20), secondaryMat)
-      saddle.position.set(0, 0.34, -0.02)
-      const rider = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.12, 0.28, 6), primaryMat)
-      rider.position.set(0, 0.48, -0.02)
-      const head = new THREE.Mesh(new THREE.SphereGeometry(0.1, 6, 6), skinMat)
-      head.position.set(0, 0.69, -0.02)
-      const hat = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.14, 0.07, 6), secondaryMat)
-      hat.position.set(0, 0.77, -0.02)
-      const lance = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.78, 5), woodMat)
-      lance.position.set(0.15, 0.58, 0.12)
-      lance.rotation.x = 0.35
-      const pennant = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.10, 0.16), secondaryMat)
-      pennant.position.set(0.15, 0.86, 0.18)
-      modelGroup.add(horse, neck, muzzle, saddle, rider, head, hat, lance, pennant)
-    } else if (cls === 'cerco') {
-      const carriage = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.16, 0.44), woodMat)
-      carriage.position.y = 0.18
-      const barrel = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.08, 0.11, 0.5, 8),
-        new THREE.MeshStandardMaterial({ color: '#3b3d42', metalness: 0.45, roughness: 0.45 }),
-      )
-      barrel.rotation.x = Math.PI / 2 - 0.15
-      barrel.position.set(0, 0.32, 0.08)
-      modelGroup.add(carriage, barrel)
-    } else {
-      // Corpo com túnica, cinto, ombreiras e cabeça detalhada
-      const body = new THREE.Mesh(new THREE.CylinderGeometry(0.125, 0.165, 0.34, 7), primaryMat)
-      body.position.y = 0.26
-      const belt = new THREE.Mesh(new THREE.CylinderGeometry(0.152, 0.156, 0.055, 7), woodMat)
-      belt.position.y = 0.22
-      const shoulders = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.09, 0.16), primaryMat)
-      shoulders.position.y = 0.40
-      const head = new THREE.Mesh(new THREE.DodecahedronGeometry(0.125, 0), skinMat)
-      head.position.y = 0.54
-      modelGroup.add(body, belt, shoulders, head)
-
-      if (cls === 'heroi') {
-        const crown = new THREE.Mesh(new THREE.ConeGeometry(0.15, 0.2, 5), secondaryMat)
-        crown.position.y = 0.7
-        const cape = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.34, 0.05), secondaryMat)
-        cape.position.set(0, 0.31, -0.14)
-        const staff = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.022, 0.72, 5), woodMat)
-        staff.position.set(0.20, 0.46, 0.04)
-        const banner = new THREE.Mesh(new THREE.BoxGeometry(0.20, 0.14, 0.022), secondaryMat)
-        banner.position.set(0.30, 0.73, 0.04)
-        modelGroup.add(crown, cape, staff, banner)
-      } else if (cls === 'distancia') {
-        const bow = new THREE.Mesh(new THREE.TorusGeometry(0.16, 0.025, 5, 8, Math.PI), woodMat)
-        bow.position.set(0.16, 0.34, 0.1)
-        bow.rotation.z = -Math.PI / 2
-        const quiver = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.04, 0.24, 6), woodMat)
-        quiver.position.set(-0.08, 0.37, -0.12)
-        quiver.rotation.z = 0.28
-        const headband = new THREE.Mesh(new THREE.CylinderGeometry(0.132, 0.132, 0.045, 7), secondaryMat)
-        headband.position.y = 0.59
-        modelGroup.add(bow, quiver, headband)
-      } else if (def?.canFoundCity) {
-        const pack = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.22, 0.16), secondaryMat)
-        pack.position.set(0, 0.32, -0.14)
-        const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.20, 0.20, 0.022, 8), woodMat)
-        brim.position.y = 0.63
-        const crownHat = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.13, 0.09, 7), woodMat)
-        crownHat.position.y = 0.68
-        const walkingStaff = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.018, 0.58, 5), woodMat)
-        walkingStaff.position.set(0.18, 0.36, 0.06)
-        modelGroup.add(pack, brim, crownHat, walkingStaff)
-      } else if ((def?.buildCharges ?? 0) > 0) {
-        const hat = new THREE.Mesh(new THREE.ConeGeometry(0.19, 0.11, 6), secondaryMat)
-        hat.position.y = 0.64
-        const toolHandle = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.46, 5), woodMat)
-        toolHandle.position.set(0.18, 0.34, 0.08)
-        toolHandle.rotation.x = 0.25
-        const toolHead = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.04, 0.04), metalMat)
-        toolHead.position.set(0.18, 0.55, 0.14)
-        modelGroup.add(hat, toolHandle, toolHead)
-      } else if (def?.tradeType) {
-        const cargo = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.2, 0.28), secondaryMat)
-        cargo.position.set(0, 0.32, -0.16)
-        modelGroup.add(cargo)
-      } else {
-        // Guerreiro com escudo + bossa, arma/borduna com ponta e cocar/elmo da facção
-        const shield = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.26, 0.22), secondaryMat)
-        shield.position.set(-0.19, 0.31, 0.07)
-        const boss = new THREE.Mesh(new THREE.SphereGeometry(0.045, 6, 5), metalMat)
-        boss.position.set(-0.22, 0.31, 0.07)
-        const weapon = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.030, 0.54, 5), woodMat)
-        weapon.position.set(0.19, 0.39, 0.07)
-        const weaponTip = new THREE.Mesh(new THREE.ConeGeometry(0.042, 0.12, 5), metalMat)
-        weaponTip.position.set(0.19, 0.68, 0.07)
-        const crest = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.14, 5), secondaryMat)
-        crest.position.set(0, 0.68, -0.02)
-        crest.rotation.x = -0.25
-        modelGroup.add(shield, boss, weapon, weaponTip, crest)
-      }
-    }
-
-    // Modelo ×1,6, limitado para que nada (casco de navio, lança) passe do hexágono quando a unidade gira parada
-    const modelBox = new THREE.Box3().setFromObject(modelGroup)
-    const footprint = Math.max(
-      0.2,
-      Math.hypot(
-        Math.max(Math.abs(modelBox.min.x), Math.abs(modelBox.max.x)),
-        Math.max(Math.abs(modelBox.min.z), Math.abs(modelBox.max.z)),
-      ),
-    )
-    const modelScale = Math.min(UNIT_MODEL_SCALE * scale, UNIT_MAX_FOOTPRINT_RADIUS / footprint)
-    modelGroup.scale.setScalar(modelScale)
-    modelGroup.position.y = MODEL_BASE_Y
-    const modelTop = MODEL_BASE_Y + Math.max(0.3, modelBox.max.y) * modelScale
-    if (manifestEntry?.rotationY) modelGroup.rotation.y = manifestEntry.rotationY
-    return modelTop
   }
 }

@@ -4,7 +4,7 @@ import type { AxialCoord } from '../core/hex'
 import type { GameData, GameState } from '../core/types'
 import { CloudSystem } from './CloudSystem'
 import { EntityRenderer } from './EntityRenderer'
-import type { AssetManifest, UnitAnimation } from './EntityRenderer'
+import type { UnitAnimation } from './EntityRenderer'
 import { HEX_RADIUS, MapMesh } from './MapMesh'
 import type { HighlightSet, LensMode, LensYieldEntry } from './MapMesh'
 import { VfxSystem } from './VfxSystem'
@@ -280,10 +280,6 @@ export class SceneManager {
 
   setCallbacks(callbacks: Partial<SceneCallbacks>): void {
     this.callbacks = { ...this.callbacks, ...callbacks }
-  }
-
-  setManifest(manifest: AssetManifest): void {
-    this.entityRenderer.setManifest(manifest)
   }
 
   setQuality(quality: GraphicsQuality): void {

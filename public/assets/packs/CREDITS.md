@@ -16,7 +16,7 @@ Modificações aplicadas: só o conjunto azul do pack é distribuído; as outras
 
 ### Revisão visual: maquetes procedurais (sem asset de terceiros)
 
-Cidades, muralhas, edifícios internos, distritos, melhorias, Maravilhas e parte das unidades são geometria escrita em código neste repositório (`src/render/kit/`). Não há arquivo, textura nem modelo de terceiros envolvido.
+Cidades, muralhas, edifícios internos, distritos, melhorias, Maravilhas, heróis e as unidades sem GLB são geometria escrita em código neste repositório (`src/render/kit/`). Não há arquivo, textura nem modelo de terceiros envolvido.
 
 ### Reforma 4X: miniaturas de unidade (Meshy)
 

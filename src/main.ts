@@ -1,7 +1,6 @@
 import './styles/main.css'
 import { h, render } from 'preact'
 import { SceneManager } from './render/SceneManager'
-import type { AssetManifest } from './render/EntityRenderer'
 import { applyColorblindAttribute, loadSettings } from './storage/settings'
 import { App } from './ui/App'
 import type { DebugBridge } from './ui/App'
@@ -74,16 +73,6 @@ async function boot(): Promise<void> {
   })
   scene.setQuality(initialSettings.graphicsQuality)
   scene.setAnimationSpeed(initialSettings.animationSpeed)
-
-  try {
-    const res = await fetch('./assets/manifest.json')
-    if (res.ok) {
-      const manifest = (await res.json()) as AssetManifest
-      scene.setManifest(manifest)
-    }
-  } catch {
-    // Fallback procedural automático
-  }
 
   scene.start()
   if (import.meta.env.DEV) window.__scene = scene

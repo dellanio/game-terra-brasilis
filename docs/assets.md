@@ -283,28 +283,90 @@ Tudo é montado em código por `src/render/kit/ModelBuilder.ts` (primitivas fund
 
 ---
 
-## Miniaturas de unidade da Reforma 4X (Meshy, 12 modelos)
+## Miniaturas de unidade: 67 unidades, 67 visuais
 
-As unidades usam miniaturas GLB estáticas (sem esqueleto) em `public/assets/units/`, carregadas sob demanda por `src/render/UnitModels.ts`. Enquanto o arquivo não chega, ou se faltar, vale a miniatura procedural antiga.
+Cada unidade tem uma linha em `src/render/unitLooks.ts` (`UNIT_LOOKS`). O visual é uma das 12 GLB do Meshy, uma peça procedural de `src/render/kit/UnitKit.ts`, ou a GLB com banho de cor e acessórios. Não há mais regra por classe, então nenhuma unidade herda o boneco de outra era; `tests/unit-looks.test.ts` cobra isso.
 
-| Classe (`unitClass`) | Era | Arquivo |
-| :--- | :--- | :--- |
-| `infantaria` | 1 | `guerreiro.glb` |
-| `infantaria` | 2 e 3 | `lanceiro.glb` |
-| `infantaria` | 4 em diante | `fuzileiro.glb` |
-| `distancia` | 1 e 2 | `arqueiro.glb` |
-| `distancia` | 3 em diante (arcabuzeiro, caçador, atirador e, por ora, o morteiro) | `mosqueteiro.glb` |
-| `cavalaria` | 1 a 5 | `cavaleiro.glb` |
-| `cavalaria` | 6 | `blindado.glb` |
-| `cerco` | qualquer | `canhao.glb` |
-| `naval` (inclui a barcaça de apoio) | 1 | `canoa.glb` |
-| `naval` | 2 a 4 | `caravela.glb` |
-| `naval` | 5 em diante | `couracado.glb` |
-| `apoio` | qualquer | `colono.glb` |
-| `heroi` | qualquer | procedural (sem GLB) |
+- Toda unidade tem o disco na cor primária do estado; as peças procedurais levam também farda, manta ou faixa nas cores exatas.
+- As 27 únicas têm corpo próprio ou estandarte do estado (primária, faixa secundária e disco dourado) atrás do ombro. As quatro embarcações únicas têm casco exclusivo.
+- Enquanto a GLB não chega (ou se faltar) aparece uma peça procedural da mesma família.
+- Os 27 heróis usam o mesmo kit por classe (general a cavalo, governador, desbravador), com estandarte mais alto.
+- Coluna "Antes": o modelo que a unidade usava até a revisão. Estavam fora da era ou da função: besteiro (arco indígena), aríete (canhão), galeão, nau e fragata (a mesma caravela), voluntário e infantaria de selva (barretina de 1820), morteiro (mosqueteiro de casaca), submarino, corveta, destróier e porta-aviões (couraçado), tropa de mulas, trem e engenheiro (colono de enxada).
+- `public/assets/manifest.json` não é mais lido pelo jogo (só guardava escala dos bonecos antigos).
 
-- O mapeamento fica num só lugar: `UNIT_CLASS_MODELS` (classe e era mínima) e `UNIT_DEF_MODELS` (exceção por `defId`) em `src/render/UnitModels.ts`. Para as eras 4 a 6 basta acrescentar o modelo em `UNIT_MODEL_SPECS` e uma linha com `minEra`.
-- `UNIT_MODEL_SPECS` guarda, por modelo, a altura alvo (em raios de hexágono), o giro que põe a frente de ação em +Z e a pose de descanso. A normalização (pés no disco, centro, altura, raio máximo de 0,8 R) é feita por matriz em tempo de execução; o arquivo não precisa vir normalizado.
+| Unidade | Era | Estado | Antes | Agora | GLB | Triângulos procedurais |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| Guerreiro de Borduna (`guerreiro_borduna`) | 1 |  | guerreiro | guerreiro com borduna e cocar | `guerreiro` |  |
+| Arqueiro (`arqueiro`) | 1 |  | arqueiro | arqueiro indígena | `arqueiro` |  |
+| Batedor (`batedor`) | 1 |  | colono | batedor de lança leve, sem cocar | não | 791 |
+| Colono (`colono`) | 1 |  | colono | colono de enxada com carrinho de mudança | `colono` | 424 |
+| Trabalhador (`trabalhador`) | 1 |  | colono | trabalhador de picareta e fardo | não | 786 |
+| Canoa (Ubá) (`canoa`) | 1 |  | canoa | canoa ubá | `canoa` |  |
+| Lanceiro (`lanceiro`) | 2 |  | lanceiro | lanceiro de morrião e rodela | `lanceiro` |  |
+| Besteiro (`besteiro`) | 2 |  | arqueiro | besteiro de morrião | não | 892 |
+| Batedor Montado (`batedor_montado`) | 2 |  | cavaleiro | cavaleiro de chapéu de couro | `cavaleiro` |  |
+| Aríete (`ariete`) | 2 |  | canhao | aríete coberto sobre rodas | não | 856 |
+| Caravela (`caravela`) | 2 |  | caravela | caravela | `caravela` |  |
+| Tropa de Mulas (`tropa_mulas`) | 2 |  | colono | mula com bruacas | não | 724 |
+| Terço de Ordenanças (`terco_ordenancas`) | 3 |  | lanceiro | lanceiro com piques longos do terço | `lanceiro` com banho de cor | 96 |
+| Arcabuzeiro (`arcabuzeiro`) | 3 |  | mosqueteiro | mosqueteiro de casaca | `mosqueteiro` |  |
+| Dragão (`dragao`) | 3 |  | cavaleiro | dragão de tricórnio e sabre | não | 1386 |
+| Bombarda (`bombarda`) | 3 |  | canhao | canhão de bronze | `canhao` |  |
+| Nau (`nau`) | 3 |  | caravela | nau de dois mastros | não | 557 |
+| Galeão (`galeao`) | 3 |  | caravela | galeão de três mastros e castelo alto | não | 777 |
+| Barcaça (`barcaca`) | 3 |  | caravela | barcaça de carga | não | 193 |
+| Fuzileiro (`fuzileiro`) | 4 |  | fuzileiro | fuzileiro imperial de barretina | `fuzileiro` |  |
+| Caçador (`cacador`) | 4 |  | mosqueteiro | atirador de casaca verde-mata com fardo | `mosqueteiro` com banho de cor | 12 |
+| Lanceiro a Cavalo (`lanceiro_cavalo`) | 4 |  | cavaleiro | lanceiro imperial em cavalo claro | não | 1386 |
+| Canhão de Campanha (`canhao_campanha`) | 4 |  | canhao | canhão de ferro com cofre de munição | `canhao` com banho de cor | 192 |
+| Fragata (`fragata`) | 4 |  | caravela | fragata preta de faixa branca | não | 857 |
+| Engenheiro (`engenheiro`) | 4 |  | colono | engenheiro com teodolito | não | 932 |
+| Voluntário da Pátria (`voluntario_patria`) | 5 |  | fuzileiro | voluntário de quepe e baioneta | não | 850 |
+| Atirador (`atirador`) | 5 |  | mosqueteiro | atirador republicano de cáqui | não | 838 |
+| Cavalaria Ligeira (`cavalaria_ligeira`) | 5 |  | cavaleiro | cavalaria de cáqui em cavalo escuro | não | 1410 |
+| Artilharia (`artilharia_unit`) | 5 |  | canhao | canhão de tiro rápido com escudo | não | 500 |
+| Canhoneira Fluvial (`canhoneira_fluvial`) | 5 |  | couracado | monitor fluvial de rodas de pás | não | 377 |
+| Couraçado (`couracado`) | 5 |  | couracado | couraçado Minas Geraes | `couracado` |  |
+| Submarino (`submarino`) | 5 |  | couracado | submarino | não | 332 |
+| Trem de Suprimentos (`trem_suprimentos`) | 5 |  | colono | locomotiva e vagão de mantimentos | não | 716 |
+| Infantaria de Selva (`infantaria_selva`) | 6 |  | fuzileiro | guerreiro de selva de boina e fuzil | não | 794 |
+| Morteiro (`morteiro`) | 6 |  | mosqueteiro | morteiro e municiador | não | 936 |
+| Blindado (`blindado`) | 6 |  | blindado | carro de combate | `blindado` |  |
+| Artilharia Pesada (`artilharia_pesada`) | 6 |  | canhao | obuseiro autopropulsado | não | 472 |
+| Corveta (`corveta`) | 6 |  | couracado | corveta com helicóptero | não | 386 |
+| Destróier (`destroier`) | 6 |  | couracado | contratorpedeiro de duas chaminés | não | 426 |
+| Porta-Aviões (`porta_avioes`) | 6 |  | couracado | porta-aviões | não | 298 |
+| Canoa de Guerra Manaó (`canoa_manao`) | 1 | Amazonas | canoa | canoa de guerra com remadores e arqueiro | não | 2484 |
+| Terço dos Henriques (`terco_henriques`) | 2 | Pernambuco | lanceiro | terço negro de rodela e espada | não | 997 |
+| Vaqueiro do Jenipapo (`vaqueiro_jenipapo`) | 2 | Piauí | lanceiro | vaqueiro a pé de gibão e facão | não | 908 |
+| Dragões de Minas (`dragoes_minas`) | 3 | Minas Gerais | cavaleiro | dragão de gala em cavalo baio | não | 1543 |
+| Cavaleiro Guaicuru (`cavaleiro_guaicuru`) | 2 | Mato Grosso do Sul | cavaleiro | Guaicuru de cocar em cavalo malhado | não | 1672 |
+| Lanceiro Negro (`lanceiro_negro`) | 3 | Rio Grande do Sul | cavaleiro | lanceiro farroupilha de lenço | não | 1552 |
+| Seringueiro Armado (`seringueiro_armado`) | 2 | Acre | arqueiro | seringueiro com tigela e espingarda | não | 955 |
+| Guarnição de Macapá (`guarnicao_macapa`) | 2 | Amapá | lanceiro | lanceiro da fortaleza com escudo de madeira | `lanceiro` com banho de cor | 149 |
+| Cabano (`cabano`) | 2 | Pará | lanceiro | cabano de camisa vermelha e facão | não | 895 |
+| Guarda Territorial (`guarda_territorial`) | 3 | Rondônia | lanceiro | guarda de fronteira de capacete de cortiça | não | 1029 |
+| Vaqueiro do Lavrado (`vaqueiro_lavrado`) | 2 | Roraima | cavaleiro | vaqueiro do lavrado em cavalo lavradeiro | não | 1555 |
+| Canoeiro do Araguaia (`canoeiro_araguaia`) | 1 | Tocantins | canoa | canoa longa com lanceiro na proa | não | 2428 |
+| Guerreiro de Palmares (`guerreiro_palmares`) | 2 | Alagoas | lanceiro | guerreiro quilombola de lança e rodela | não | 1016 |
+| Batalhão dos Periquitos (`batalhao_periquitos`) | 3 | Bahia | lanceiro | infante de farda verde-periquito | não | 943 |
+| Jangadeiro (`jangadeiro`) | 1 | Ceará | canoa | jangada de vela triangular | não | 911 |
+| Balaio (`balaio`) | 2 | Maranhão | lanceiro | balaio de cesto e machado | não | 963 |
+| Terço da Insurreição (`terco_insurreicao`) | 2 | Paraíba | lanceiro | terço restaurador de chapéu largo | não | 995 |
+| Arqueiro Potiguar (`arqueiro_potiguar`) | 1 | Rio Grande do Norte | arqueiro | arqueiro indígena com estandarte | `arqueiro` com banho de cor | 137 |
+| Guerreiro de Serigy (`guerreiro_serigy`) | 1 | Sergipe | guerreiro | cacique de cocar alto, borduna e escudo | não | 1056 |
+| Candango (`candango`) | 1 | Distrito Federal | colono | candango de capacete de obra e pá | não | 893 |
+| Tropeiro Goiano (`tropeiro_goiano`) | 2 | Goiás | cavaleiro | tropeiro de poncho ocre com fardos | não | 1607 |
+| Comissão Rondon (`comissao_rondon`) | 2 | Mato Grosso | colono | sertanista com teodolito e mochila | não | 1041 |
+| Miliciano Capixaba (`miliciano_capixaba`) | 2 | Espírito Santo | arqueiro | miliciano de tricórnio e mosquete | não | 935 |
+| Fuzileiro Naval (`fuzileiro_naval`) | 3 | Rio de Janeiro | lanceiro | fuzileiro naval de farda branca | não | 931 |
+| Monção (`moncao_sp`) | 2 | São Paulo | lanceiro | monçoeiro de chapelão e remo | não | 975 |
+| Tropeiro dos Pinhais (`tropeiro_pr`) | 2 | Paraná | cavaleiro | tropeiro de poncho verde | não | 1564 |
+| Lanchão Juliano (`lanchao_juliano`) | 2 | Santa Catarina | caravela | lanchão corsário de dois mastros | não | 606 |
+
+### As 12 GLB (Meshy)
+
+- `UNIT_MODEL_SPECS` guarda, por modelo, a altura alvo (em raios de hexágono) e o giro que põe a frente de ação em +Z. A pose de descanso fica em `UNIT_LOOKS`. A normalização (pés no disco, centro, altura, raio máximo de 0,8 R) é feita por matriz em tempo de execução; o arquivo não precisa vir normalizado.
 - Uma geometria e um material por modelo, compartilhados por todas as unidades; o piscar vermelho e o sumiço na morte usam uma cópia do material só enquanto duram.
 - Peso atual: os 12 modelos estão comprimidos (WebP de 512 px + meshopt): 1,03 MB no total, de 53 a 136 KB cada. Os 4 das eras 3 a 6 (`mosqueteiro`, `fuzileiro`, `blindado`, `couracado`) caíram de 12,3 MB para 395 KB em 2026-12-12. O carregador aceita `EXT_meshopt_compression`, `KHR_mesh_quantization` e `EXT_texture_webp`. Os arquivos brutos ficam em `.tmp-packs/meshy/` (fora do pacote).
 - Giros medidos por captura: mosquete, cano do blindado e proa do couraçado apontam para o lado no arquivo (`yaw` -1,0, π/2 e π/2); parado, o mosqueteiro mira em 3/4, o blindado mostra o cano à esquerda e o couraçado fica de proa à direita.
