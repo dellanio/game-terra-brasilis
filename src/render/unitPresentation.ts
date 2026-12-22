@@ -8,6 +8,8 @@ export const UNIT_HP_COLORS: Readonly<Record<UnitHpTier, string>> = {
 
 export const UNIT_BASE_DISC_RADIUS = 0.58
 export const UNIT_BASE_RIM_COLOR = '#F4E9D2'
+/** Aro das peças do próprio jogador: separa dois estados de cor parecida (Amazonas e Bahia são azuis) */
+export const UNIT_BASE_RIM_OWN_COLOR = '#E3A92F'
 /** Raio horizontal máximo que o modelo pode ocupar parado (apótema do hexágono = 0,866). */
 export const UNIT_MAX_FOOTPRINT_RADIUS = 0.8
 

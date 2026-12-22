@@ -39,7 +39,7 @@ import {
 import type { AxialCoord, Command, DifficultyLevel, GameData, GameState, ImprovementType, UnitClass, UnitState } from '../core'
 import type { ComponentChildren } from 'preact'
 import type { ScenarioDef } from '../core'
-import type { LensMode, LensYieldEntry, SceneManager } from '../render/SceneManager'
+import type { CombatCue, LensMode, LensYieldEntry, SceneManager } from '../render/SceneManager'
 import { createOnlineServices } from '../services'
 import type { PlayerProfile, RoomStateSnapshot, SeasonLeaderboard } from '../services'
 import { deleteSaveSlot, listSaveSlots, loadGameSlot, saveGameSlot } from '../storage/saveDb'
@@ -822,11 +822,8 @@ export function App({ scene, onExposeDebug }: AppProps) {
     const isOwnAttackCmd = cmd.type === 'ATTACK_UNIT' || cmd.type === 'ATTACK_CITY' || cmd.type === 'CITY_BOMBARD'
     // Golpes dos turnos da IA que o jogador enxerga: tocados em fila, com foco de câmera (no máximo 6)
     const aiCombatQueue: Parameters<SceneManager['playCombat']>[0][] = []
-    // Som do golpe no instante em que ele aparece: impacto ou disparo e, se alguém cai, o toque de baixa
-    const playCombatSound = (p: Parameters<SceneManager['playCombat']>[0]): void => {
-      audio.playSfx(p.ranged ? 'ranged' : 'hit')
-      if (p.defenderDies || p.attackerDies) window.setTimeout(() => audio.playSfx('death'), 380)
-    }
+    // O render avisa o quadro exato do disparo, do impacto e da queda; o som segue a animação em qualquer velocidade
+    const playCombatCue = (cue: CombatCue): void => audio.playSfx(cue === 'shot' ? 'ranged' : cue)
     const viewerFog = (humanPlayer ?? next.players[0])?.fog ?? {}
     const seesCoord = (c?: AxialCoord | null): boolean => Boolean(c) && (viewerFog[coordKey(c!)] ?? 0) >= 2
 
@@ -897,8 +894,7 @@ export function App({ scene, onExposeDebug }: AppProps) {
             attackerDies: diesHere(attackerId, pl?.attackerKilled),
           }
           if (fromOwnCmd) {
-            void scene.playCombat(playback, { frame: true })
-            playCombatSound(playback)
+            void scene.playCombat(playback, { frame: true, onCue: playCombatCue })
           } else if (seesCoord(toCoord) || seesCoord(fromCoord)) aiCombatQueue.push(playback)
         }
       }
@@ -980,7 +976,7 @@ export function App({ scene, onExposeDebug }: AppProps) {
       // Mantém a ordem em que os golpes aconteceram
       const shown = aiCombatQueue.filter(p => chosen.includes(p))
       for (const p of aiCombatQueue) if (!shown.includes(p)) void scene.playCombat(p)
-      void scene.playCombatSequence(shown, { focus: true, onStep: playCombatSound })
+      void scene.playCombatSequence(shown, { focus: true, onCue: playCombatCue })
     }
 
     setState(next)

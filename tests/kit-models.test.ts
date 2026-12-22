@@ -35,7 +35,8 @@ describe('maquetes procedurais', () => {
           for (const buildings of [[], all])
             worst = Math.max(worst, tris(b => buildCity(b, look({ era, region, fortLevel, buildings, wonders: buildings.length ? ['teatro_amazonas'] : [] }))))
     expect(worst).toBeLessThanOrEqual(4500)
-  })
+    // 250 cidades montadas: ~1,6 s sozinho, mais com a CPU disputada
+  }, 20_000)
 
   it('Maravilhas, distritos e melhorias são únicos e ficam abaixo de 2.500 triângulos', () => {
     const wonders = Object.keys(gameData.wonders).map(id => tris(b => buildWonder(b, id, '#ffffff')))

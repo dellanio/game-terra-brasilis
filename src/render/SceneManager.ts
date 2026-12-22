@@ -53,7 +53,12 @@ export interface CombatOptions {
   readonly cityHeld?: boolean
   /** Combate do próprio jogador: a câmera se inclina de leve para a cena e volta sozinha */
   readonly frame?: boolean
+  /** Instantes do golpe em que há algo para ouvir */
+  readonly onCue?: (cue: CombatCue) => void
 }
+
+/** Saída do tiro, golpe no alvo e corpo caindo */
+export type CombatCue = 'shot' | 'hit' | 'death'
 
 /** Quanto a câmera cede ao combate do jogador: fração do caminho, teto em hexágonos e aproximação */
 const NUDGE_FRACTION = 0.35
@@ -597,7 +602,7 @@ export class SceneManager {
    */
   async playCombatSequence(
     list: readonly CombatPlayback[],
-    opts: { focus?: boolean; stepMs?: number; onStep?: (p: CombatPlayback) => void } = {},
+    opts: { focus?: boolean; stepMs?: number; onCue?: CombatOptions['onCue'] } = {},
   ): Promise<void> {
     if (list.length === 0) return
     const stepMs = opts.stepMs ?? 700
@@ -609,8 +614,8 @@ export class SceneManager {
       if (p.attackerDies && p.attackerId) er.holdUnitDying(p.attackerId, hold)
     })
     if (er.isInstant()) {
-      for (const p of list) void this.playCombat(p)
-      if (list[0]) opts.onStep?.(list[0])
+      // Tudo no mesmo instante: só o primeiro golpe soa
+      list.forEach((p, i) => void this.playCombat(p, i === 0 ? { onCue: opts.onCue } : {}))
       return
     }
     // Cidades da fila ficam com a cara de antes até a vez do seu golpe
@@ -625,8 +630,7 @@ export class SceneManager {
         return
       }
       if (opts.focus !== false) await this.focusOnCoord(p.to, { durationMs: 320 })
-      opts.onStep?.(p)
-      await Promise.race([this.playCombat(p, { cityHeld: held[i] }), wait(stepMs + 500)])
+      await Promise.race([this.playCombat(p, { cityHeld: held[i], onCue: opts.onCue }), wait(stepMs + 500)])
       await wait(120)
     }
     if (opts.focus !== false && token === this.combatSequenceToken) {
@@ -690,6 +694,7 @@ export class SceneManager {
       er.playUnitAnimation(id, 'die', {
         fall: resolveFall(defOf(unit), unit?.isHero),
         onStart: () => {
+          opts.onCue?.('death')
           if (instant) return
           vfx.combat.fall(resolveFall(defOf(unit), unit?.isHero), er.getUnitWorldPosition(id) ?? toPos)
           if (!winner) return
@@ -712,6 +717,7 @@ export class SceneManager {
     const onHit = (): void => {
       if (hitFired) return
       hitFired = true
+      opts.onCue?.('hit')
       if (!instant) {
         if (style.shot === null && fromPos) vfx.combat.muzzle(style.muzzle, fromPos, toPos)
         vfx.combat.impact(style.impact, toPos, dir, Boolean(p.defenderDies))
@@ -742,6 +748,7 @@ export class SceneManager {
       void Promise.all(chain).then(() => resolveHit())
     }
     const fire = (): void => {
+      if (style.shot) opts.onCue?.('shot')
       if (instant || !fromPos || !style.shot) {
         onHit()
         return

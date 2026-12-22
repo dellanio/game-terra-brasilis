@@ -16,6 +16,7 @@ import {
   getUnitHpVisual,
   UNIT_BASE_DISC_RADIUS,
   UNIT_BASE_RIM_COLOR,
+  UNIT_BASE_RIM_OWN_COLOR,
   UNIT_HP_COLORS,
 } from './unitPresentation'
 
@@ -859,7 +860,8 @@ export class EntityRenderer {
         const owner = state.players.find(p => p.id === unit.ownerId)
         const tribe = owner ? data.tribes[owner.tribeId] : undefined
         const primary = tribe?.primaryColor ?? '#3366aa'
-        const identity = `${unit.defId}|${unit.ownerId}|${primary}`
+        const own = unit.ownerId === viewerPlayerId
+        const identity = `${unit.defId}|${unit.ownerId}|${primary}|${own}`
         let existing = this.unitVisuals.get(unit.id)
         if (existing && existing.identity !== identity && !existing.pendingDeath) {
           // Evoluiu, trocou de dono ou é outra partida com o mesmo id: a miniatura é refeita no mesmo lugar
@@ -912,7 +914,7 @@ export class EntityRenderer {
           if (existing.pendingDeath && existing.actions.every(a => a.kind !== 'die')) existing.pendingDeath = false
           if (!existing.pendingDeath) this.applyUnitIndicators(existing, unit.hp, unit.maxHp, unit.fortified, isReady)
         } else {
-          const built = this.createUnitEntity(unit, primary, tribe?.secondaryColor ?? '#f2c94c', data)
+          const built = this.createUnitEntity(unit, primary, tribe?.secondaryColor ?? '#f2c94c', data, own)
           built.group.position.set(x + placement.offsetX, baseY, z + placement.offsetZ)
           built.group.scale.setScalar(unitScale)
           // Pose de descanso do modelo (3/4 para navios, canhão, arqueiro e cavaleiro)
@@ -1480,7 +1482,7 @@ export class EntityRenderer {
     return g
   }
 
-  private createUnitEntity(unit: UnitState, primary: string, secondary: string, data: GameData): UnitBuild {
+  private createUnitEntity(unit: UnitState, primary: string, secondary: string, data: GameData, own: boolean): UnitBuild {
     const g = new THREE.Group()
     const bodyGroup = new THREE.Group()
     const modelGroup = new THREE.Group()
@@ -1488,12 +1490,12 @@ export class EntityRenderer {
 
     const def = unit.isHero ? null : (data.units[unit.defId] ?? null)
 
-    // Sombra de contato + disco de base de 0,58 R na cor do estado com aro claro (peça de maquete)
+    // Sombra de contato + disco de base de 0,58 R na cor do estado; aro dourado nas peças do jogador, claro nas demais
     const contactShadow = this.createContactShadow(UNIT_BASE_DISC_RADIUS * 2.5, 0.68, 0.012)
     g.add(contactShadow)
     const discRim = new THREE.Mesh(
       new THREE.CylinderGeometry(UNIT_BASE_DISC_RADIUS, UNIT_BASE_DISC_RADIUS + 0.012, 0.05, 28),
-      new THREE.MeshStandardMaterial({ color: UNIT_BASE_RIM_COLOR, roughness: 0.7, metalness: 0.02 }),
+      new THREE.MeshStandardMaterial({ color: own ? UNIT_BASE_RIM_OWN_COLOR : UNIT_BASE_RIM_COLOR, roughness: 0.7, metalness: 0.02 }),
     )
     discRim.position.y = 0.025
     const discTop = new THREE.Mesh(
@@ -1519,6 +1521,8 @@ export class EntityRenderer {
     statusRing.rotation.x = -Math.PI / 2
     statusRing.position.y = 0.022
     statusRing.raycast = () => {}
+    // Nasce oculto: só `applyUnitIndicators` o acende, e ele não age enquanto o estado não muda
+    statusRing.visible = false
     g.add(statusRing)
 
     // Floating blue diamond badge when fortified (+20% defense & healing)
@@ -1618,7 +1622,7 @@ export class EntityRenderer {
       colors,
       pendingGlb: pending,
       glb,
-      identity: `${unit.defId}|${unit.ownerId}|${primary}`,
+      identity: `${unit.defId}|${unit.ownerId}|${primary}|${own}`,
     }
     this.layoutUnitIndicators(built)
     return built
