@@ -906,7 +906,9 @@ export function App({ scene, onExposeDebug }: AppProps) {
       if (evt.type === 'CYCLE_SHIFTED') audio.playSfx('cycle')
       if (evt.type === 'COALITION_FORMED' || evt.type === 'INVASION_WARNING' || evt.type === 'INVASION_LANDED' || evt.type === 'VICTORY_WARNING') audio.playSfx('alert')
       if (evt.type === 'PROPOSAL_RECEIVED') audio.playSfx('proposal')
-      if (evt.type === 'CITY_CAPTURED' && evt.coord) {
+      // Conquista em combate: bandeira, onda e papel picado saem da própria cidade, no quadro do impacto
+      const ownerChanged = evt.coord ? getCityAt(prevState, evt.coord)?.ownerId !== getCityAt(next, evt.coord)?.ownerId : false
+      if (evt.type === 'CITY_CAPTURED' && evt.coord && !ownerChanged) {
         const pos = scene.getCoordWorldPos(next, evt.coord)
         scene.vfxSystem.spawnCelebrationBeam(pos, '#ffd166')
         scene.vfxSystem.spawnFloatingText(pos, 'Conquistada!', '#ffe07a')

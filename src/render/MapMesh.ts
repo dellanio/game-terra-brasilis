@@ -1,8 +1,10 @@
 import * as THREE from 'three'
 import { axialToWorld, coordKey, hexKey, hexNeighbors } from '../core/hex'
 import type { AxialCoord, HexKey } from '../core/hex'
-import type { GameData, GameState, HexTile } from '../core/types'
+import type { DistrictType, GameData, GameState, HexTile, ImprovementType } from '../core/types'
 import { SUN_DIR } from './lighting'
+import { getPaintMaterial, ModelCache } from './kit/ModelBuilder'
+import { buildDistrict, buildEraFor, buildImprovement } from './kit/TileModels'
 import { GltfLibrary, KAYKIT_HEX_SCALE } from './assets/GltfLibrary'
 import type { GltfPreloadSpec } from './assets/GltfLibrary'
 import {
@@ -225,6 +227,9 @@ export class MapMesh {
   private riverGroup = new THREE.Group()
   private resourceGroup = new THREE.Group()
   private highlightGroup = new THREE.Group()
+  /** Distritos e melhorias (geometria da memória compartilhada: só as instâncias são descartadas) */
+  private structureGroup = new THREE.Group()
+  private structureCache = new ModelCache()
   private hoverPathGroup = new THREE.Group()
   private lensGroup = new THREE.Group()
   private pathPreviewGroup = new THREE.Group()
@@ -259,6 +264,7 @@ export class MapMesh {
       this.riverGroup,
       this.borderGroup,
       this.resourceGroup,
+      this.structureGroup,
       this.highlightGroup,
       this.hoverPathGroup,
       this.lensGroup,
@@ -451,6 +457,7 @@ export class MapMesh {
     let minZ = Infinity
     let maxZ = -Infinity
 
+    const structureBuckets = new Map<string, { geometry: THREE.BufferGeometry; explored: boolean; spots: Array<[number, number, number]> }>()
     tiles.forEach((tile, index) => {
       const { x, z } = axialToWorld(tile, HEX_RADIUS)
       if (x < minX) minX = x
@@ -707,71 +714,31 @@ export class MapMesh {
         this.animatedResources.push({ mesh: marker, baseY, phase: tile.q * 0.9 + tile.r * 1.3 })
       }
 
-      // Melhorias de terreno construídas por Trabalhador
-      if (tile.improvement && fog > 0) {
-        const impColorMap: Record<string, string> = {
-          roca: '#8ab846',
-          fazenda: '#d4b44a',
-          curral: '#9e6b3b',
-          engenho: '#d97b29',
-          mina: '#6b6f78',
-          garimpo: '#f2c12e',
-          seringal: '#397349',
-          serraria: '#7d4d25',
-          salina: '#e6ecee',
-          poco_petroleo: '#2a2a30',
-          forte_isolado: '#7c786e',
+      // Melhorias e distritos: maquetes próprias, instanciadas no fim do laço
+      const structure = tile.district && tile.district !== 'centro' ? tile.district : tile.improvement
+      if (structure && fog > 0) {
+        const isDistrict = Boolean(tile.district && tile.district !== 'centro')
+        const owner = state.players.find(p => p.id === tile.ownerId)
+        const tribe = owner ? data.tribes[owner.tribeId] : undefined
+        const era = buildEraFor(owner?.era ?? 1)
+        const primary = tribe?.primaryColor ?? '#b59a6a'
+        const secondary = tribe?.secondaryColor ?? '#e3b341'
+        const key = isDistrict ? `d|${structure}|${era}|${primary}|${secondary}` : `m|${structure}|${era}`
+        const bucketKey = `${key}|${fog === 1 ? 'explored' : 'normal'}`
+        let bucket = structureBuckets.get(bucketKey)
+        if (!bucket) {
+          bucket = {
+            geometry: this.structureCache.get(key, b =>
+              isDistrict
+                ? buildDistrict(b, structure as DistrictType, era, primary, secondary)
+                : buildImprovement(b, structure as ImprovementType, era),
+            ),
+            explored: fog === 1,
+            spots: [],
+          }
+          structureBuckets.set(bucketKey, bucket)
         }
-        const impColor = impColorMap[tile.improvement] ?? '#a67c52'
-        if (tile.improvement === 'forte_isolado') {
-          const fortTower = new THREE.Mesh(
-            new THREE.CylinderGeometry(0.24, 0.29, 0.36, 6),
-            new THREE.MeshStandardMaterial({ color: '#8a857b', roughness: 0.82, flatShading: true }),
-          )
-          fortTower.position.set(x, h + 0.18, z)
-          fortTower.castShadow = true
-          fortTower.raycast = () => {}
-          this.resourceGroup.add(fortTower)
-        } else {
-          const impMesh = new THREE.Mesh(
-            tile.improvement === 'mina' || tile.improvement === 'garimpo'
-              ? new THREE.ConeGeometry(0.19, 0.24, 5)
-              : new THREE.BoxGeometry(0.28, 0.13, 0.22),
-            new THREE.MeshStandardMaterial({ color: impColor, roughness: 0.76, flatShading: true }),
-          )
-          impMesh.position.set(x - 0.3, h + 0.085, z + 0.26)
-          impMesh.castShadow = true
-          impMesh.raycast = () => {}
-          this.resourceGroup.add(impMesh)
-        }
-      }
-
-      // Distritos especializados visíveis no mapa 3D
-      if (tile.district && tile.district !== 'centro' && fog > 0) {
-        const distColors: Record<string, string> = {
-          engenho: '#d98a2b',
-          porto: '#2f7ca8',
-          quartel: '#9e342c',
-          oficina: '#6c7078',
-          liceu: '#3a66b8',
-        }
-        const dCol = distColors[tile.district] ?? '#c29952'
-        const distBase = new THREE.Mesh(
-          new THREE.BoxGeometry(0.42, 0.24, 0.36),
-          new THREE.MeshStandardMaterial({ color: '#e8dbc2', roughness: 0.82, flatShading: true }),
-        )
-        distBase.position.set(x, h + 0.12, z)
-        distBase.castShadow = true
-        distBase.raycast = () => {}
-        const distRoof = new THREE.Mesh(
-          new THREE.ConeGeometry(0.32, 0.22, 4),
-          new THREE.MeshStandardMaterial({ color: dCol, roughness: 0.68, flatShading: true }),
-        )
-        distRoof.position.set(x, h + 0.35, z)
-        distRoof.rotation.y = Math.PI / 4
-        distRoof.castShadow = true
-        distRoof.raycast = () => {}
-        this.resourceGroup.add(distBase, distRoof)
+        bucket.spots.push([x, Math.max(h, WATER_SURFACE_Y) + 0.004, z])
       }
 
       // Estrada / Ferrovia
@@ -787,6 +754,17 @@ export class MapMesh {
       }
 
     })
+
+    for (const bucket of structureBuckets.values()) {
+      const inst = new THREE.InstancedMesh(bucket.geometry, getPaintMaterial(bucket.explored ? 'explored' : 'normal'), bucket.spots.length)
+      const m = new THREE.Matrix4()
+      bucket.spots.forEach(([sx, sy, sz], i) => inst.setMatrixAt(i, m.makeTranslation(sx, sy, sz)))
+      inst.instanceMatrix.needsUpdate = true
+      inst.castShadow = this.quality !== 'baixa'
+      inst.receiveShadow = this.quality !== 'baixa'
+      inst.raycast = () => {}
+      this.structureGroup.add(inst)
+    }
 
     this.rebuildBorders(state, viewer, data)
 
@@ -1740,6 +1718,11 @@ export class MapMesh {
     this.hillConeMesh = null
     this.waterPlane = null
     this.animatedResources = []
+
+    for (const inst of [...this.structureGroup.children]) {
+      this.structureGroup.remove(inst)
+      ;(inst as THREE.InstancedMesh).dispose()
+    }
 
     this.attackPulseMaterial = null
     for (const grp of [this.borderGroup, this.riverGroup, this.resourceGroup, this.highlightGroup, this.hoverPathGroup]) {

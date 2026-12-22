@@ -1,20 +1,12 @@
 import * as THREE from 'three'
 import { axialToWorld, coordKey, hexKey, hexNeighbors, worldToAxial } from '../core/hex'
 import type { AxialCoord } from '../core/hex'
-import type { CityState, GameData, GameState, MapGiftKind, UnitDef, UnitState } from '../core/types'
+import type { GameData, GameState, MapGiftKind, UnitDef, UnitState } from '../core/types'
 import { HEX_RADIUS, MapMesh } from './MapMesh'
-import { CityKit } from './CityKit'
+import { CityLayer } from './CityLayer'
 import { getUnitModelIdleYaw, resolveUnitModelId, UnitModelLibrary } from './UnitModels'
 import type { UnitModelId, UnitModelTemplate } from './UnitModels'
 import {
-  CITY_MAIN_HEIGHT_CAPITAL,
-  CITY_MAIN_HEIGHT_TOWN,
-  CITY_MAIN_Z,
-  CITY_PLAZA_HEIGHT,
-  CITY_PLAZA_RADIUS,
-  CITY_WALLED_FORT_LEVEL,
-  CITY_WALLED_SHRINK,
-  getCityPresentationTransform,
   getUnitHexOffset,
   getUnitHexScale,
   getUnitHpVisual,
@@ -165,7 +157,9 @@ export class EntityRenderer {
   readonly group = new THREE.Group()
   private manifest: AssetManifest | null = null
   private unitVisuals = new Map<string, VisualEntity>()
-  private cityGroup = new THREE.Group()
+  readonly cities = new CityLayer({
+    createShadow: (d, o, y) => this.createContactShadow(d, o, y),
+  })
   private unitGroup = new THREE.Group()
   private extrasGroup = new THREE.Group()
   private enchantedMeshes: Array<{ group: THREE.Group; baseY: number; phase: number }> = []
@@ -184,33 +178,24 @@ export class EntityRenderer {
   private pickSphereTmp = new THREE.Sphere()
   private pickHitTmp = new THREE.Vector3()
   private instant = false
-  private cityKit = new CityKit()
   private unitModels = new UnitModelLibrary()
   private mapMeshRef: MapMesh | null = null
   /** Hexágonos de atores fixos (povos livres, acampamentos, encantados) onde a mata abre espaço */
   private staticClearKeys = new Set<string>()
-  /** Hexágonos de cidade à vista: entram nas clareiras para o vizinho da frente não tapar a base */
-  private cityClearKeys = new Set<string>()
   private clearKeysTmp = new Set<string>()
   private clearingsDirty = false
   private pendingPaths = new Map<string, AxialCoord[]>()
   private pendingMoveResolvers = new Map<string, { resolve: () => void; age: number }>()
 
   constructor() {
-    this.group.add(this.cityGroup, this.extrasGroup, this.unitGroup)
+    this.group.add(this.cities.group, this.extrasGroup, this.unitGroup)
     this.unitModels.onModelReady = id => this.onUnitModelReady(id)
-  }
-
-  /** Carrega os edifícios KayKit das cidades em segundo plano; `onReady` só dispara se tudo chegou. */
-  preloadCityKit(onReady?: () => void): void {
-    void this.cityKit.preload().then(ok => {
-      if (ok) onReady?.()
-    })
   }
 
   /** `true` = velocidade de animação 0: todo movimento, golpe e morte aplicam o estado final direto. */
   setInstant(instant: boolean): void {
     this.instant = instant
+    this.cities.setInstant(instant)
     if (instant) this.flushAnimations()
   }
 
@@ -251,7 +236,7 @@ export class EntityRenderer {
       }
     }
 
-    for (const t of this.staticPickTargets) {
+    for (const t of [...this.cities.pickTargets, ...this.staticPickTargets]) {
       this.pickSphereTmp.center.copy(t.center)
       this.pickSphereTmp.radius = t.radius
       if (raycaster.ray.intersectSphere(this.pickSphereTmp, this.pickHitTmp)) {
@@ -289,7 +274,7 @@ export class EntityRenderer {
     this.staticPickTargets = []
     this.mapMeshRef = mapMesh
     this.clearingsDirty = true
-    this.syncCities(state, fog, data, mapMesh, visibleUnitsByCoord)
+    this.cities.sync({ state, fog, data, mapMesh, garrisoned: new Set(visibleUnitsByCoord.keys()) })
     this.syncUnits(state, viewerPlayerId, data, mapMesh, visibleUnitsByCoord, cityCoords)
     this.syncExtras(state, fog, data, mapMesh)
   }
@@ -526,7 +511,7 @@ export class EntityRenderer {
     const keys = this.clearKeysTmp
     keys.clear()
     for (const k of this.staticClearKeys) keys.add(k)
-    for (const k of this.cityClearKeys) keys.add(k)
+    for (const k of this.cities.clearKeys) keys.add(k)
     for (const v of this.unitVisuals.values()) {
       keys.add(coordKey(v.coord))
       if (v.waypoints.length > 0) {
@@ -804,7 +789,9 @@ export class EntityRenderer {
       gift.halo.scale.set(haloScale, haloScale, 1)
     }
 
-    // Tremular suave nas bandeiras de cidades e acampamentos
+    this.cities.update(step, elapsed)
+
+    // Tremular suave nas bandeiras dos acampamentos
     for (const fl of this.animatedFlags) {
       fl.mesh.rotation.y = fl.baseRotY + Math.sin(elapsed * 4.2 + fl.phase) * 0.18
     }
@@ -854,64 +841,6 @@ export class EntityRenderer {
     m.raycast = () => {}
     m.userData.isContactShadow = true
     return m
-  }
-
-  private syncCities(
-    state: GameState,
-    fog: Record<string, number>,
-    data: GameData,
-    mapMesh: MapMesh,
-    visibleUnitsByCoord: Map<string, UnitState[]>,
-  ): void {
-    while (this.cityGroup.children.length > 0) {
-      const old = this.cityGroup.children[0]!
-      this.cityGroup.remove(old)
-      // Libera o que é próprio de cada cidade; a malha KayKit fundida e seus materiais são compartilhados
-      old.traverse(obj => {
-        if (!(obj instanceof THREE.Mesh) || obj.userData.sharedGeometry) return
-        if (obj.geometry !== this.contactShadowGeo) obj.geometry.dispose()
-        const mats = Array.isArray(obj.material) ? obj.material : [obj.material]
-        for (const m of mats) (m as THREE.Material).dispose()
-      })
-    }
-    this.animatedFlags = []
-    this.cityClearKeys.clear()
-
-    for (const city of Object.values(state.cities)) {
-      const k = coordKey(city.coord)
-      if ((fog[k] ?? 0) === 0) continue
-      const tile = state.tiles[k]
-      if (!tile) continue
-      this.cityClearKeys.add(k)
-      const owner = state.players.find(p => p.id === city.ownerId)
-      const tribe = owner ? data.tribes[owner.tribeId] : undefined
-      const primary = tribe?.primaryColor ?? '#3b6ea5'
-      const secondary = tribe?.secondaryColor ?? '#e3b341'
-      const mesh =
-        this.createKitCityMesh(city, primary, secondary, (fog[k] ?? 0) === 1) ??
-        this.createCityMesh(city, primary, secondary)
-      const { x, z } = axialToWorld(city.coord, HEX_RADIUS)
-      const baseY = mapMesh.getTileSurfaceY(tile)
-      const hasGarrison = (visibleUnitsByCoord.get(k)?.length ?? 0) > 0
-      const cityTf = getCityPresentationTransform(hasGarrison)
-      mesh.position.set(x + cityTf.offsetX, baseY, z + cityTf.offsetZ)
-      mesh.scale.setScalar(cityTf.scale)
-      this.staticPickTargets.push({
-        coord: { q: city.coord.q, r: city.coord.r },
-        center: new THREE.Vector3(x + cityTf.offsetX, baseY + 0.46 * cityTf.scale, z + cityTf.offsetZ),
-        radius: 0.72 * cityTf.scale,
-      })
-      mesh.traverse(obj => {
-        if (obj instanceof THREE.Mesh) {
-          if (!obj.userData.isContactShadow) {
-            obj.castShadow = true
-            obj.receiveShadow = true
-          }
-          obj.raycast = () => {}
-        }
-      })
-      this.cityGroup.add(mesh)
-    }
   }
 
   private syncUnits(
@@ -1084,7 +1013,12 @@ export class EntityRenderer {
     this.enchantedMeshes = []
     this.giftMeshes = []
     this.animatedBoats = []
+    this.animatedFlags = []
     this.staticClearKeys.clear()
+    // Distritos e melhorias ocupam o hexágono: a mata e o morro abrem espaço para a maquete
+    for (const tile of Object.values(state.tiles)) {
+      if ((tile.district && tile.district !== 'centro') || tile.improvement) this.staticClearKeys.add(hexKey(tile.q, tile.r))
+    }
 
     // Povos livres, Encantados e Acampamentos de Saqueadores
     for (const fp of Object.values(state.freePeoples)) {
@@ -1333,235 +1267,6 @@ export class EntityRenderer {
     sail.position.set(0, 0.22, 0.02)
     sail.scale.set(0.16, 1, 1.05)
     g.add(hull, prow, bench, cargo, mast, sail)
-    return g
-  }
-
-  /**
-   * Cidade com edifícios KayKit por faixa de população (1–3 casas e poço; 4–6 mercado e taverna; 7+ igreja e
-   * torre), castelo na capital e muralha conforme o nível do forte. Devolve null enquanto os GLB não chegaram
-   * (o chamador usa a cidade procedural como fallback).
-   */
-  private createKitCityMesh(city: CityState, primary: string, secondary: string, explored: boolean): THREE.Group | null {
-    const kitMesh = this.cityKit.createCityMesh({
-      population: city.population,
-      isCapital: city.isCapital,
-      fortLevel: city.fortificationLevel,
-      primaryColor: primary,
-      explored,
-    })
-    if (!kitMesh) return null
-    const g = new THREE.Group()
-    g.add(this.createContactShadow(2.0, 0.6, 0.01))
-
-    // Praça de terra batida hexagonal alinhada ao hexágono (vértices em ±Z)
-    const plaza = new THREE.Mesh(
-      new THREE.CylinderGeometry(CITY_PLAZA_RADIUS, CITY_PLAZA_RADIUS + 0.04, CITY_PLAZA_HEIGHT, 6),
-      new THREE.MeshStandardMaterial({ color: explored ? '#8a8172' : '#c9b48a', roughness: 0.95, flatShading: true }),
-    )
-    plaza.position.y = CITY_PLAZA_HEIGHT / 2
-    kitMesh.position.y = CITY_PLAZA_HEIGHT - 0.005
-    g.add(plaza, kitMesh)
-
-    // Medidas do edifício principal (o casario encolhe dentro da muralha)
-    const shrink = city.fortificationLevel >= CITY_WALLED_FORT_LEVEL ? CITY_WALLED_SHRINK : 1
-    const mainHeight = (city.isCapital ? CITY_MAIN_HEIGHT_CAPITAL : CITY_MAIN_HEIGHT_TOWN) * shrink
-    const mainHalfWidth = (city.isCapital ? 0.38 : 0.3) * shrink
-    const mainFrontZ = (CITY_MAIN_Z + (city.isCapital ? 0.43 : 0.37)) * shrink
-
-    const accentMat = new THREE.MeshStandardMaterial({ color: secondary, roughness: 0.56, flatShading: true })
-    const bannerMat = new THREE.MeshStandardMaterial({ color: primary, roughness: 0.62, flatShading: true })
-    const woodMat = new THREE.MeshStandardMaterial({ color: '#5c3a1e', roughness: 0.88, flatShading: true })
-
-    // Estandarte na cor exata do estado (o conjunto KayKit só tem 4 cores)
-    // Mastro no canto da frente do edifício principal, um pouco mais baixo que ele
-    const poleH = Math.max(0.7, mainHeight * (city.isCapital ? 0.72 : 1.08))
-    const poleX = mainHalfWidth + 0.06
-    const poleZ = mainFrontZ + 0.04
-    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.03, poleH, 6), woodMat)
-    pole.position.set(poleX, 0.04 + poleH / 2, poleZ)
-    const poleTip = new THREE.Mesh(new THREE.SphereGeometry(0.04, 6, 5), accentMat)
-    poleTip.position.set(poleX, 0.04 + poleH + 0.015, poleZ)
-    const flagPivot = new THREE.Group()
-    flagPivot.position.set(poleX, 0.04 + poleH - 0.16, poleZ)
-    const cloth = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.26, 0.024), bannerMat)
-    cloth.position.set(0.21, 0, 0)
-    const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.065, 0.03), accentMat)
-    stripe.position.set(0.21, 0, 0)
-    flagPivot.add(cloth, stripe)
-    g.add(pole, poleTip, flagPivot)
-    this.animatedFlags.push({ mesh: flagPivot, baseRotY: 0.15, phase: city.coord.q * 0.8 + city.coord.r * 1.1 })
-
-    if (city.wonders.length > 0) {
-      const spire = new THREE.Mesh(
-        new THREE.OctahedronGeometry(0.2, 0),
-        new THREE.MeshStandardMaterial({ color: '#f2c12e', emissive: '#755306', metalness: 0.45, roughness: 0.25, flatShading: true }),
-      )
-      spire.position.set(-(mainHalfWidth + 0.14), Math.max(0.9, mainHeight * 0.74), mainFrontZ - 0.1)
-      g.add(spire)
-    }
-
-    if (city.festivalTurnsRemaining > 0) {
-      const festColors = ['#e63946', '#f4a261', '#2a9d8f', '#e9c46a', '#457b9d', '#9b5de5']
-      for (let i = 0; i < 6; i += 1) {
-        const ang = (i / 6) * Math.PI * 2
-        const lantern = new THREE.Mesh(
-          new THREE.OctahedronGeometry(0.08, 0),
-          new THREE.MeshBasicMaterial({ color: festColors[i % festColors.length] }),
-        )
-        lantern.position.set(Math.cos(ang) * 0.8, 0.78 + (i % 2) * 0.08, Math.sin(ang) * 0.8)
-        g.add(lantern)
-      }
-    }
-    return g
-  }
-
-  private createCityMesh(city: CityState, primary: string, secondary: string): THREE.Group {
-    const g = new THREE.Group()
-    const stoneMat = new THREE.MeshStandardMaterial({ color: '#9c9180', roughness: 0.90, flatShading: true })
-    const darkStoneMat = new THREE.MeshStandardMaterial({ color: '#786e60', roughness: 0.92, flatShading: true })
-    const wallMat = new THREE.MeshStandardMaterial({ color: '#efe2c8', roughness: 0.82, flatShading: true })
-    const roofMat = new THREE.MeshStandardMaterial({ color: primary, roughness: 0.66, flatShading: true })
-    const accentMat = new THREE.MeshStandardMaterial({ color: secondary, roughness: 0.56, flatShading: true })
-    const woodMat = new THREE.MeshStandardMaterial({ color: '#6b4524', roughness: 0.88, flatShading: true })
-    const windowMat = new THREE.MeshStandardMaterial({ color: '#2b2018', roughness: 0.55 })
-
-    // Sombra de contato larga + pátio/base de pedra chanfrada (ancora visualmente a cidade no hex)
-    g.add(this.createContactShadow(1.38, 0.66, 0.010))
-    const stonePlinth = new THREE.Mesh(new THREE.CylinderGeometry(0.64, 0.70, 0.06, 8), stoneMat)
-    stonePlinth.position.y = 0.03
-    const courtyardRing = new THREE.Mesh(
-      new THREE.RingGeometry(0.46, 0.62, 16),
-      new THREE.MeshStandardMaterial({ color: '#d8cbb0', roughness: 0.92, side: THREE.DoubleSide }),
-    )
-    courtyardRing.rotation.x = -Math.PI / 2
-    courtyardRing.position.y = 0.062
-    g.add(stonePlinth, courtyardRing)
-
-    // Casario / Maloca / Estância central com base de pedra, telhado com beiral, porta e janelas
-    const baseY = 0.06
-    const mainH = city.isCapital ? 0.52 : 0.39
-    const foundation = new THREE.Mesh(new THREE.BoxGeometry(0.50, 0.09, 0.46), darkStoneMat)
-    foundation.position.y = baseY + 0.045
-    const mainHouse = new THREE.Mesh(new THREE.BoxGeometry(0.44, mainH, 0.40), wallMat)
-    mainHouse.position.y = baseY + 0.08 + mainH / 2
-    // Beiral sobressalente + telhado piramidal + cumeeira + chaminé
-    const eaves = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.035, 0.48), woodMat)
-    eaves.position.y = baseY + 0.08 + mainH
-    const mainRoof = new THREE.Mesh(new THREE.ConeGeometry(0.41, 0.29, 4), roofMat)
-    mainRoof.position.y = baseY + 0.09 + mainH + 0.14
-    mainRoof.rotation.y = Math.PI / 4
-    const finial = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.03, 0.08, 5), accentMat)
-    finial.position.y = baseY + 0.09 + mainH + 0.30
-    const chimney = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.18, 0.08), darkStoneMat)
-    chimney.position.set(-0.14, baseY + 0.08 + mainH + 0.11, -0.10)
-    // Porta frontal e janelas
-    const door = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.17, 0.03), woodMat)
-    door.position.set(0, baseY + 0.165, 0.20)
-    const winL = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.08, 0.025), windowMat)
-    winL.position.set(-0.13, baseY + 0.31, 0.20)
-    const winR = winL.clone()
-    winR.position.x = 0.13
-    g.add(foundation, mainHouse, eaves, mainRoof, finial, chimney, door, winL, winR)
-
-    // Casas satélite com telhado com beiral + base de pedra
-    const extraCount = Math.min(4, Math.max(1, city.population))
-    for (let i = 0; i < extraCount; i += 1) {
-      const ang = (i / extraCount) * Math.PI * 2 + 0.4
-      const bx = Math.cos(ang) * 0.43
-      const bz = Math.sin(ang) * 0.43
-      const h = 0.20 + (i % 2) * 0.07
-      const subBase = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.04, 0.24), darkStoneMat)
-      subBase.position.set(bx, baseY + 0.02, bz)
-      const house = new THREE.Mesh(new THREE.BoxGeometry(0.21, h, 0.21), wallMat)
-      house.position.set(bx, baseY + 0.04 + h / 2, bz)
-      const subEaves = new THREE.Mesh(new THREE.BoxGeometry(0.25, 0.024, 0.25), woodMat)
-      subEaves.position.set(bx, baseY + 0.04 + h, bz)
-      const roof = new THREE.Mesh(new THREE.ConeGeometry(0.20, 0.15, 4), i % 2 === 0 ? accentMat : roofMat)
-      roof.position.set(bx, baseY + 0.05 + h + 0.07, bz)
-      roof.rotation.y = Math.PI / 4
-      g.add(subBase, house, subEaves, roof)
-    }
-
-    // Pequenos props urbanos (caixas de mercadorias e barris ao lado da praça)
-    const crateA = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.085, 0.10), woodMat)
-    crateA.position.set(-0.34, baseY + 0.042, 0.28)
-    crateA.rotation.y = 0.35
-    const crateB = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.07, 0.075), accentMat)
-    crateB.position.set(-0.33, baseY + 0.115, 0.27)
-    crateB.rotation.y = -0.25
-    const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.046, 0.052, 0.095, 7), woodMat)
-    barrel.position.set(-0.22, baseY + 0.048, 0.35)
-    g.add(crateA, crateB, barrel)
-
-    // Fortificação visível (Paliçada / Muralha / Forte / Fortaleza)
-    if (city.fortificationLevel > 0) {
-      const wallCol = city.fortificationLevel >= 3 ? '#8c8982' : '#855c34'
-      const wallRing = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.76, 0.78, 0.16 + city.fortificationLevel * 0.06, city.fortificationLevel === 4 ? 8 : 6, 1, true),
-        new THREE.MeshStandardMaterial({ color: wallCol, side: THREE.DoubleSide, flatShading: true }),
-      )
-      wallRing.position.y = 0.1 + city.fortificationLevel * 0.03
-      g.add(wallRing)
-      if (city.fortificationLevel >= 3) {
-        for (let b = 0; b < 4; b += 1) {
-          const ang = (b / 4) * Math.PI * 2
-          const bastion = new THREE.Mesh(
-            new THREE.BoxGeometry(0.18, 0.28 + (city.fortificationLevel - 3) * 0.1, 0.18),
-            new THREE.MeshStandardMaterial({ color: '#7a7770', flatShading: true }),
-          )
-          bastion.position.set(Math.cos(ang) * 0.72, 0.16, Math.sin(ang) * 0.72)
-          g.add(bastion)
-        }
-      }
-    }
-
-    // Monumento dourado quando a cidade ergue uma Maravilha Nacional
-    if (city.wonders.length > 0) {
-      const spire = new THREE.Mesh(
-        new THREE.OctahedronGeometry(0.22, 0),
-        new THREE.MeshStandardMaterial({ color: '#f2c12e', emissive: '#755306', metalness: 0.45, roughness: 0.25, flatShading: true }),
-      )
-      spire.position.set(-0.34, 0.72, -0.3)
-      g.add(spire)
-    }
-
-    // Mastro e bandeira animada em toda cidade (mais alto na capital)
-    const poleH = city.isCapital ? 1.02 : 0.78
-    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.024, poleH, 6), woodMat)
-    pole.position.set(0.30, baseY + poleH / 2, 0.28)
-    const poleTip = new THREE.Mesh(new THREE.SphereGeometry(0.03, 6, 5), accentMat)
-    poleTip.position.set(0.30, baseY + poleH + 0.015, 0.28)
-    const flagPivot = new THREE.Group()
-    flagPivot.position.set(0.30, baseY + poleH - 0.10, 0.28)
-    const flagCloth = new THREE.Mesh(new THREE.BoxGeometry(0.29, 0.16, 0.022), city.isCapital ? accentMat : roofMat)
-    flagCloth.position.set(0.145, 0, 0)
-    const flagStripe = new THREE.Mesh(new THREE.BoxGeometry(0.29, 0.045, 0.026), city.isCapital ? roofMat : accentMat)
-    flagStripe.position.set(0.145, 0, 0)
-    flagPivot.add(flagCloth, flagStripe)
-    g.add(pole, poleTip, flagPivot)
-    this.animatedFlags.push({ mesh: flagPivot, baseRotY: 0.15, phase: city.coord.q * 0.8 + city.coord.r * 1.1 })
-
-    // Festa Regional ativa: anel luminoso + bandeirinhas coloridas
-    if (city.festivalTurnsRemaining > 0) {
-      const festColors = ['#e63946', '#f4a261', '#2a9d8f', '#e9c46a', '#457b9d', '#9b5de5']
-      for (let i = 0; i < 6; i += 1) {
-        const ang = (i / 6) * Math.PI * 2
-        const lantern = new THREE.Mesh(
-          new THREE.OctahedronGeometry(0.09, 0),
-          new THREE.MeshBasicMaterial({ color: festColors[i % festColors.length] }),
-        )
-        lantern.position.set(Math.cos(ang) * 0.62, 0.74 + (i % 2) * 0.08, Math.sin(ang) * 0.62)
-        g.add(lantern)
-      }
-      const festHalo = new THREE.Mesh(
-        new THREE.RingGeometry(0.76, 0.86, 12),
-        new THREE.MeshBasicMaterial({ color: '#ffd166', side: THREE.DoubleSide }),
-      )
-      festHalo.rotation.x = -Math.PI / 2
-      festHalo.position.y = 0.04
-      g.add(festHalo)
-    }
-
     return g
   }
 

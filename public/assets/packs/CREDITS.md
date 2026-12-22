@@ -12,7 +12,11 @@ Todos os packs gratuitos integrados abaixo são licenciados sob **CC0 1.0 Univer
 Arquivos adicionados em `kaykit-medieval-hexagon/glb/` (15 GLBs, 280.600 bytes) e `kaykit-medieval-hexagon/atlases/hexagons_medieval.png` (atlas original do pack, 15.783 bytes):
 `building_castle`, `building_home_A`, `building_home_B`, `building_market`, `building_tavern`, `building_church`, `building_tower_A`, `building_well`, `building_tower_base`, `wall_straight`, `wall_straight_gate`, `fence_wood_straight`, `fence_wood_straight_gate`, `fence_stone_straight`, `fence_stone_straight_gate`.
 
-Modificações aplicadas: só o conjunto azul do pack é distribuído; as outras cores de equipe (vermelho, amarelo, verde) saem do mesmo arquivo por deslocamento de U no atlas (+0,125 / +0,25 / +0,375), com os vértices de equipe marcados no próprio UV (`u' = (u + 1) / 2`). Conversão por script próprio com `meshoptimizer` 1.1.1 (já presente em `node_modules`): simplificação leve (razão 0,6, erro 0,01), quantização `KHR_mesh_quantization` e compressão `EXT_meshopt_compression`; textura embutida removida. Carregados em tempo de execução por `src/render/CityKit.ts`.
+Modificações aplicadas: só o conjunto azul do pack é distribuído; as outras cores de equipe (vermelho, amarelo, verde) saem do mesmo arquivo por deslocamento de U no atlas (+0,125 / +0,25 / +0,375), com os vértices de equipe marcados no próprio UV (`u' = (u + 1) / 2`). Conversão por script próprio com `meshoptimizer` 1.1.1 (já presente em `node_modules`): simplificação leve (razão 0,6, erro 0,01), quantização `KHR_mesh_quantization` e compressão `EXT_meshopt_compression`; textura embutida removida. **Sem uso desde a revisão visual:** as cidades passaram a ser maquetes procedurais (`src/render/kit/`); os arquivos seguem aqui só até a retirada.
+
+### Revisão visual: maquetes procedurais (sem asset de terceiros)
+
+Cidades, muralhas, edifícios internos, distritos, melhorias, Maravilhas e parte das unidades são geometria escrita em código neste repositório (`src/render/kit/`). Não há arquivo, textura nem modelo de terceiros envolvido.
 
 ### Reforma 4X: miniaturas de unidade (Meshy)
 

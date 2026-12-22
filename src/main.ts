@@ -10,6 +10,8 @@ import { ErrorBoundary } from './ui/ErrorBoundary'
 declare global {
   interface Window {
     __terraBrasilis?: DebugBridge
+    /** Só em desenvolvimento: cena 3D para montar capturas e depurar */
+    __scene?: SceneManager
   }
 }
 
@@ -84,6 +86,7 @@ async function boot(): Promise<void> {
   }
 
   scene.start()
+  if (import.meta.env.DEV) window.__scene = scene
 
   syncServiceWorker()
 

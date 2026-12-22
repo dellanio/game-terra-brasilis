@@ -65,6 +65,16 @@ export function getUnitHpVisual(hp: number, maxHp: number): UnitHpVisual {
   }
 }
 
+/** 0 = inteira, 1 = fumaça, 2 = focos de fogo, 3 = em chamas e chamuscada */
+export type CityDamageTier = 0 | 1 | 2 | 3
+
+export function getCityDamageTier(hp: number, maxHp: number): CityDamageTier {
+  const ratio = Math.max(0, Math.min(1, hp / Math.max(1, maxHp)))
+  if (ratio > 0.8) return 0
+  if (ratio > 0.55) return 1
+  return ratio > 0.3 ? 2 : 3
+}
+
 /**
  * Quando há unidade(s) guarnecida(s) no tile da cidade, a maquete da cidade recua um pouco para o fundo do
  * hexágono (-Z) e encolhe 14%: a guarnição fica no vértice da frente, diante da abertura da muralha, sem

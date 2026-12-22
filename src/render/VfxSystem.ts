@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { axialToWorld, coordKey } from '../core/hex'
 import type { GameData, GameState } from '../core/types'
+import type { CityMomentEvent } from './CityLayer'
 import { HEX_RADIUS, MapMesh } from './MapMesh'
 
 export type VfxQuality = 'baixa' | 'media' | 'alta'
@@ -290,6 +291,56 @@ export class VfxSystem {
         )
       }
     }
+  }
+
+  /** Tufo de fumaça sobre cidade ferida: claro quando só fumega, escuro quando há fogo */
+  spawnSmokePuff(pos: THREE.Vector3, heavy: boolean): void {
+    if (this.quality === 'baixa' && Math.random() < 0.5) return
+    this.addParticle(
+      pos,
+      new THREE.Vector3(0.12 + Math.random() * 0.1, 0.5 + Math.random() * 0.2, -0.05 + Math.random() * 0.1),
+      heavy ? '#4a423c' : '#a79d92',
+      heavy ? 1.25 : 1.05,
+      heavy ? 0.7 : 0.5,
+      heavy ? 2.3 : 1.6,
+      -0.08,
+      true,
+      heavy ? 0.62 : 0.5,
+    )
+  }
+
+  /** Instante da cidade: conquista, mudança de era, obra pronta ou crescimento */
+  spawnCityMoment(e: CityMomentEvent): void {
+    const { pos, primary, secondary } = e
+    const few = this.quality === 'baixa'
+    // Poeira de obra em volta do hexágono (todos os casos)
+    const dust = e.kind === 'grown' ? 5 : few ? 6 : 11
+    for (let i = 0; i < dust; i += 1) {
+      const a = (i / dust) * Math.PI * 2
+      this.addParticle(
+        new THREE.Vector3(pos.x + Math.cos(a) * 0.72, pos.y + 0.1, pos.z + Math.sin(a) * 0.72),
+        new THREE.Vector3(Math.cos(a) * 0.55, 0.35 + Math.random() * 0.25, Math.sin(a) * 0.55),
+        '#dcc7a0', 0.7, 0.9, 1.9, 0, true, 0.55,
+      )
+    }
+    if (e.kind === 'grown') return
+    // Onda na cor do novo dono varrendo o território
+    this.addRing(pos.x, pos.y + 0.1, pos.z, primary, 0.6, e.kind === 'captured' ? 3.4 : 2.2, 0.8, 0.85, true, 0.05)
+    this.addRing(pos.x, pos.y + 0.13, pos.z, secondary, 0.4, e.kind === 'captured' ? 2.7 : 1.7, 0.65, 0.8, true, 0.05)
+    // Papel picado nas duas cores do estado
+    const n = few ? 10 : e.kind === 'built' ? 14 : 26
+    for (let i = 0; i < n; i += 1) {
+      const a = Math.random() * Math.PI * 2
+      const sp = 0.4 + Math.random() * 0.8
+      this.addParticle(
+        new THREE.Vector3(pos.x + Math.cos(a) * 0.2, pos.y + 0.95, pos.z + Math.sin(a) * 0.2),
+        new THREE.Vector3(Math.cos(a) * sp, 1.5 + Math.random() * 1.3, Math.sin(a) * sp),
+        i % 3 === 0 ? '#ffe9a8' : i % 3 === 1 ? primary : secondary,
+        0.95 + Math.random() * 0.35, 0.62, 0.3, 2.7, false,
+      )
+    }
+    if (e.kind === 'captured') this.spawnFloatingText(pos, 'Conquistada!', '#ffe07a')
+    else if (e.kind === 'era') this.spawnFloatingText(pos, 'Nova era!', '#ffe9a8')
   }
 
   /** Pilar luminoso de celebração (fundar cidade, conquista, maravilha, festa, encantado) */

@@ -47,6 +47,11 @@ export interface CombatPlayback {
   readonly attackerDies?: boolean
 }
 
+export interface CombatOptions {
+  /** A cidade alvo já está com a aparência antiga presa (fila de golpes da IA) */
+  readonly cityHeld?: boolean
+}
+
 const FOCUS_DEFAULT_MS = 450
 const ZOOM_MIN = 6
 const ZOOM_MAX = 38
@@ -265,13 +270,12 @@ export class SceneManager {
       }
     })
 
-    // Edifícios KayKit das cidades: chegam depois; até lá a cidade procedural segue como fallback
-    this.entityRenderer.preloadCityKit(() => {
-      if (this.lastSyncArgs) {
-        const { state, viewerPlayerId, data } = this.lastSyncArgs
-        this.entityRenderer.sync(state, viewerPlayerId, data, this.mapMesh)
-      }
+    // Momentos da cidade (conquista, mudança de era, obra pronta) e fumaça das cidades feridas
+    this.entityRenderer.cities.onMoment(e => {
+      this.vfxSystem.spawnCityMoment(e)
+      if (e.kind === 'captured') this.triggerScreenShake(0.2)
     })
+    this.entityRenderer.cities.onSmoke((pos, heavy) => this.vfxSystem.spawnSmokePuff(pos, heavy))
   }
 
   setCallbacks(callbacks: Partial<SceneCallbacks>): void {
@@ -584,17 +588,20 @@ export class SceneManager {
       if (list[0]) opts.onStep?.(list[0])
       return
     }
+    // Cidades da fila ficam com a cara de antes até a vez do seu golpe
+    const held = list.map(p => er.cities.hasCityAt(p.to))
+    list.forEach((p, i) => held[i] && er.cities.hold(p.to))
     const home = this.target.clone()
     const wait = (ms: number): Promise<void> => new Promise(resolve => window.setTimeout(resolve, ms))
     for (let i = 0; i < list.length; i++) {
       const p = list[i]!
       if (token !== this.combatSequenceToken) {
-        for (const rest of list.slice(i)) void this.playCombat(rest)
+        list.slice(i).forEach((rest, k) => void this.playCombat(rest, { cityHeld: held[i + k] }))
         return
       }
       if (opts.focus !== false) await this.focusOnCoord(p.to, { durationMs: 320 })
       opts.onStep?.(p)
-      await Promise.race([this.playCombat(p), wait(stepMs + 500)])
+      await Promise.race([this.playCombat(p, { cityHeld: held[i] }), wait(stepMs + 500)])
       await wait(120)
     }
     if (opts.focus !== false && token === this.combatSequenceToken) {
@@ -612,7 +619,7 @@ export class SceneManager {
    * com o estado novo; a Promise resolve quando tudo terminou (na hora, se a velocidade de animação é 0
    * ou se nada do golpe está visível).
    */
-  playCombat(p: CombatPlayback): Promise<void> {
+  playCombat(p: CombatPlayback, opts: CombatOptions = {}): Promise<void> {
     const ctx = this.lastSyncArgs
     if (!ctx) return Promise.resolve()
     const er = this.entityRenderer
@@ -621,7 +628,13 @@ export class SceneManager {
     const seen = (c?: AxialCoord | null): boolean => Boolean(c) && (!viewer || (viewer.fog[coordKey(c!)] ?? 0) >= 2)
     const atkId = p.attackerId && er.hasUnitVisual(p.attackerId) ? p.attackerId : null
     const defId = p.defenderId && er.hasUnitVisual(p.defenderId) ? p.defenderId : null
-    if (!seen(p.to) && !seen(p.from) && !atkId && !defId) return Promise.resolve()
+    // Golpe em cidade: a bandeira e o fogo só mudam no quadro do impacto
+    const cityHit = !defId && er.cities.hasCityAt(p.to)
+    if (!seen(p.to) && !seen(p.from) && !atkId && !defId) {
+      if (opts.cityHeld) er.cities.release(p.to)
+      return Promise.resolve()
+    }
+    if (cityHit && !opts.cityHeld) er.cities.hold(p.to)
 
     const toPos = (defId ? er.getUnitWorldPosition(defId) : null) ?? this.getCoordWorldPos(ctx.state, p.to)
     const fromPos =
@@ -646,6 +659,8 @@ export class SceneManager {
         vfx.spawnImpactBurst(toPos, p.projectile === 'cannon' ? '#ff7b29' : '#ff7847', Boolean(p.defenderDies))
         this.triggerScreenShake(p.defenderDies ? 0.28 : 0.15)
       }
+      if (cityHit) er.cities.hit(p.to)
+      if (cityHit || opts.cityHeld) er.cities.release(p.to)
       if (dmgDef > 0) vfx.spawnDamageNumber(toPos, dmgDef, 'defender')
       const chain: Promise<void>[] = []
       if (defId) {

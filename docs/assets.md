@@ -261,22 +261,25 @@ Bloco de estilo fixo (colar em todo prompt de conceito / imagem-para-3D):
 
 ---
 
-## Kit de cidade da Reforma 4X (KayKit Medieval Hexagon)
+## Cidades, distritos, melhorias e Maravilhas (maquetes procedurais)
 
-As cidades usam edifícios do KayKit Medieval Hexagon Pack (CC0), carregados de forma assíncrona por `src/render/CityKit.ts`; enquanto os GLBs não chegam, vale o modelo procedural antigo.
+Tudo é montado em código por `src/render/kit/ModelBuilder.ts` (primitivas fundidas numa geometria só, cor por vértice): 0 bytes de download, uma chamada de desenho por cidade e a cor exata do estado em aro, telhados, muralha e bandeira.
 
-| Faixa | População | Peças |
-| :--- | :--- | :--- |
-| Vila | 1–3 | 1 a 3 casas (`building_home_A/B`) e poço (`building_well`) |
-| Cidade | 4–6 | mais mercado (`building_market`) e taverna (`building_tavern`) |
-| Metrópole | 7+ | mais igreja (`building_church`) e torre (`building_tower_A`) |
-| Capital | qualquer | castelo (`building_castle`) no lugar da casa central |
-| Muralha | forte 1 / 2 / 3 / 4 | cerca de madeira / cerca de pedra / muralha / muralha com torres (`building_tower_base`) |
+| Era do dono | Estágio | Peça central | Casas |
+| :--- | :--- | :--- | :--- |
+| 1 | aldeia | maloca de palha | por bioma: palafita, oca comprida, choça de taipa, toldo |
+| 2 e 3 | vila colonial | paço de duas torres (capital) ou matriz | por região: azulejo (NE), barrado (SE), adobe (CO), enxaimel (S), palafita (N) |
+| 4 | vila imperial | a mesma com mais um andar e cúpula | sobrados |
+| 5 e 6 | cidade moderna | torre-sede e palácio de colunas, ou prefeitura com relógio | prédios; na era 6 ficam mais altos |
 
-- IDs no manifesto: `citykit_<peça>` (15 entradas), arquivos em `public/assets/packs/kaykit-medieval-hexagon/glb/`.
-- Cor do conjunto: azul, vermelho, verde ou amarelo, o mais próximo da cor primária do estado (`pickTeamColor`); a flâmula usa a cor exata.
-- Só o conjunto azul é distribuído; as demais cores vêm de um deslocamento de U no atlas `atlases/hexagons_medieval.png`.
-- Peso adicionado: 296 KB (15 GLBs com meshopt e quantização + atlas). Cada cidade é uma única malha fundida, com geometria em cache por combinação de faixa, capital, forte e cor.
+- O sotaque regional vem de quem FUNDOU a cidade; cores e era, de quem manda hoje.
+- Muralha (`fortificationLevel`): paliçada, taipa com telha, pedra com torres, baluartes com canhões. A frente fica aberta para a guarnição.
+- Edifícios internos: os 54 aparecem, por categoria (`cityPropFor`): quartel, porto, mercado, usina, fábrica, escola, celeiro. Muralhas e sedes se leem pela muralha e pela peça central. Se faltar vaga, vale a ordem acima.
+- As 7 Maravilhas têm marco próprio (`WonderModels.ts`). Os 5 distritos construíveis têm versão antiga (eras 1 a 4) e moderna (5 e 6); o distrito `centro` é a própria cidade. As 11 melhorias têm modelo próprio (`TileModels.ts`).
+- Dano (`getCityDamageTier`): fumaça até 80% da vida, focos de fogo até 55%, em chamas e chamuscada até 30%.
+- Instantes no mapa: conquista (bandeira desce e sobe na cor nova), mudança de era, obra pronta e crescimento.
+- Orçamento testado em `tests/kit-models.test.ts`: até 4.500 triângulos por cidade e 2.500 por peça.
+- Os 15 GLBs `building_*`, `wall_*` e `fence_*` do KayKit não são mais usados pelo jogo; seguem no pacote até alguém decidir retirá-los.
 
 ---
 
