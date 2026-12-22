@@ -1,11 +1,36 @@
+# Dependências e build
 node_modules/
 dist/
-shots/
-/.manus-webdev/preview-identity.json
-.manus/
 .pnpm-store/
+.vite/
+*.tsbuildinfo
 
-# Pastas temporárias e configuração local
+# Segredos e configuração local
+.env
+.env.*
+!.env.example
+*.local
+
+# Logs
+*.log
+npm-debug.log*
+pnpm-debug.log*
+
+# Testes e capturas
+coverage/
+test-results/
+playwright-report/
+shots/
+
+# Ferramentas e pastas temporárias
+/.manus-webdev/
+.manus/
+.claude/
 .tmp-packs/
 .tmp-spec-ui-aaa/
-.claude/
+
+# Editor e sistema
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
