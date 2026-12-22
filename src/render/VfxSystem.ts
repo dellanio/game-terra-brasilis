@@ -138,6 +138,8 @@ export class VfxSystem {
   private leafTimer = 0
   private ambientTime = 0
 
+  /** Avisa a interface onde um número de dano nasceu, para as placas abrirem espaço */
+  onDamageNumber: ((pos: THREE.Vector3) => void) | null = null
   private rings: ExpandingRing[] = []
   private particles: BurstParticle[] = []
   private beams: CelebrationBeam[] = []
@@ -212,6 +214,20 @@ export class VfxSystem {
         true,
       )
     }
+  }
+
+  /** Poeira (ou respingo) no pouso de cada passo da marcha */
+  spawnLandingDust(pos: THREE.Vector3, isWater: boolean): void {
+    const n = this.quality === 'baixa' ? 3 : 6
+    for (let i = 0; i < n; i += 1) {
+      const a = (i / n) * Math.PI * 2 + Math.random() * 0.4
+      this.addParticle(
+        new THREE.Vector3(pos.x + Math.cos(a) * 0.36, pos.y + 0.06, pos.z + Math.sin(a) * 0.36),
+        new THREE.Vector3(Math.cos(a) * 0.55, isWater ? 0.7 : 0.2, Math.sin(a) * 0.55),
+        isWater ? '#c8f2ff' : '#d8c29d', 0.42, 0.5, 1.3, isWater ? 2.2 : 0, true, 0.6,
+      )
+    }
+    if (isWater) this.addRing(pos.x, pos.y + 0.04, pos.z, '#c8f2ff', 0.6, 1.3, 0.45, 0.5, false, 0)
   }
 
   /** Tufo de fumaça sobre cidade ferida: claro quando só fumega, escuro quando há fogo */
@@ -354,6 +370,7 @@ export class VfxSystem {
     const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false, toneMapped: false })
     const sprite = new THREE.Sprite(mat)
     // Outro número ainda na tela no mesmo hexágono: o novo sobe um degrau e vai para o outro lado
+    this.onDamageNumber?.(pos)
     let stacked = 0
     for (const l of this.labels) {
       if (!l.pop || l.originX === undefined || l.originZ === undefined) continue

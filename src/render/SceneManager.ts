@@ -66,6 +66,12 @@ const ZOOM_MIN = 6
 const ZOOM_MAX = 38
 /** Amortecimento exponencial da inércia do zoom (1/s) */
 const ZOOM_DAMPING = 9
+/** O mesmo para o arrasto (1/s) */
+const PAN_DAMPING = 6.5
+
+function prefersReducedMotion(): boolean {
+  return Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)
+}
 
 function easeInOutCubic(t: number): number {
   const u = Math.max(0, Math.min(1, t))
@@ -145,8 +151,11 @@ export class SceneManager {
     resolve: () => void
   } | null = null
   private zoomVelocity = 0
+  private panVelocity = new THREE.Vector3()
+  private panTmp = new THREE.Vector3()
+  private panStamp = 0
   private timers: Array<{ t: number; fn: () => void }> = []
-  private distance = 16
+  private distance = 13
   private yaw = 0
   private pitch = 0.88 // ~50° top-down maquete
   private isDragging = false
@@ -281,6 +290,7 @@ export class SceneManager {
     })
 
     // Momentos da cidade (conquista, mudança de era, obra pronta) e fumaça das cidades feridas
+    this.entityRenderer.onStepLanded = (id, pos) => this.landUnit(id, pos)
     this.entityRenderer.cities.onMoment(e => {
       this.vfxSystem.spawnCityMoment(e)
       if (e.kind === 'captured') this.triggerScreenShake(0.2)
@@ -424,6 +434,15 @@ export class SceneManager {
     const tile = state.tiles[`${coord.q},${coord.r}`]
     const y = tile ? this.mapMesh.getTileSurfaceY(tile) : 0.24
     return new THREE.Vector3(x, y, z)
+  }
+
+  /** Posição na tela (px do canvas) de um ponto do mundo. */
+  projectWorldToScreen(pos: THREE.Vector3): { x: number; y: number } {
+    const p = this.projectTmp.copy(pos).project(this.camera)
+    return {
+      x: (p.x * 0.5 + 0.5) * (this.canvas.clientWidth || window.innerWidth),
+      y: (-p.y * 0.5 + 0.5) * (this.canvas.clientHeight || window.innerHeight),
+    }
   }
 
   projectCoordToScreen(
@@ -739,11 +758,24 @@ export class SceneManager {
     return Promise.all([attackDone, hitDone]).then(() => undefined)
   }
 
+  private hoverTile(coord: AxialCoord | null): void {
+    const tiles = this.lastSyncArgs?.state.tiles
+    this.mapMesh.setHoveredTile((coord && tiles?.[coordKey(coord)]) || null)
+  }
+
+  /** O passo pousou: poeira em terra, respingo na água. */
+  private landUnit(id: string, pos: THREE.Vector3): void {
+    if (this.animationSpeed === 0) return
+    const ctx = this.lastSyncArgs
+    const unit = ctx?.state.units[id]
+    this.vfxSystem.spawnLandingDust(pos, Boolean(unit && ctx?.data.units[unit.defId]?.naval))
+  }
+
   private nudge: { x: number; z: number; t: number } | null = null
 
   /** Enquadra de leve o combate do jogador: um desvio que vai e volta, sem mexer no alvo real da câmera. */
   private nudgeCamera(a: THREE.Vector3, b: THREE.Vector3): void {
-    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return
+    if (prefersReducedMotion()) return
     const x = ((a.x + b.x) / 2 - this.target.x) * NUDGE_FRACTION
     const z = ((a.z + b.z) / 2 - this.target.z) * NUDGE_FRACTION
     const k = Math.min(1, NUDGE_MAX / Math.max(1e-4, Math.hypot(x, z)))
@@ -827,6 +859,17 @@ export class SceneManager {
         cameraDirty = true
       } else {
         this.zoomVelocity = 0
+      }
+
+      // Arrasto com inércia: solta e desliza até parar; foco ou teclado interrompem
+      if (!this.isDragging && this.panVelocity.lengthSq() > 0) {
+        if (this.focusTween || this.panVelocity.length() < 0.08) this.panVelocity.set(0, 0, 0)
+        else {
+          this.target.addScaledVector(this.panVelocity, dt)
+          this.panVelocity.multiplyScalar(Math.exp(-PAN_DAMPING * dt))
+          this.clampTarget()
+          cameraDirty = true
+        }
       }
 
       const tw = this.focusTween
@@ -1106,6 +1149,8 @@ export class SceneManager {
     this.canvas.addEventListener('pointerdown', e => {
       this.activeButton = e.button
       this.dragMoved = false
+      this.panVelocity.set(0, 0, 0)
+      this.panStamp = performance.now()
       this.downPointer = { x: e.clientX, y: e.clientY }
       this.lastPointer = { x: e.clientX, y: e.clientY }
       if (e.button === 2 || e.button === 1 || (e.button === 0 && e.shiftKey)) {
@@ -1138,13 +1183,21 @@ export class SceneManager {
         const forward = new THREE.Vector3(-Math.sin(this.yaw), 0, -Math.cos(this.yaw))
         this.target.addScaledVector(right, -dx * panScale)
         this.target.addScaledVector(forward, dy * panScale)
+        // Velocidade do arrasto, para a câmera deslizar ao soltar
+        const now = performance.now()
+        const dtMove = Math.max(8, now - this.panStamp) / 1000
+        this.panStamp = now
+        const pull = this.panTmp.copy(right).multiplyScalar(-dx * panScale).addScaledVector(forward, dy * panScale).divideScalar(dtMove)
+        this.panVelocity.lerp(pull.clampLength(0, this.distance * 1.6), 0.45)
         this.clampTarget()
         this.updateCameraTransform()
       } else if (!this.isDragging && !this.isRotating && this.callbacks.onHexHover) {
         if (e.target === this.canvas) {
           const hovered = this.pickHexAt(e.clientX, e.clientY)
+          this.hoverTile(hovered)
           this.callbacks.onHexHover(hovered, { x: e.clientX, y: e.clientY })
         } else if (!(e.target instanceof Element && e.target.closest('.city-world-plate[data-city-owner="other"]'))) {
+          this.hoverTile(null)
           this.callbacks.onHexHover(null)
         }
       }
@@ -1152,6 +1205,7 @@ export class SceneManager {
     })
 
     this.canvas.addEventListener('pointerleave', () => {
+      this.hoverTile(null)
       if (this.callbacks.onHexHover) this.callbacks.onHexHover(null)
     })
 
@@ -1165,6 +1219,10 @@ export class SceneManager {
             this.callbacks.onHexClick(picked, e.pointerType)
           }
         }
+      }
+      // Parou antes de soltar, ou pediu menos movimento: a câmera fica onde está
+      if (!this.isDragging || !this.dragMoved || performance.now() - this.panStamp > 70 || prefersReducedMotion()) {
+        this.panVelocity.set(0, 0, 0)
       }
       this.isDragging = false
       this.isRotating = false

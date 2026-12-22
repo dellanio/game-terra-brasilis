@@ -5517,7 +5517,12 @@ select:focus-visible {
   line-height: 1.2;
   text-align: left;
   will-change: transform;
-  transition: border-color var(--tb-dur-hover) var(--tb-ease-craft), box-shadow var(--tb-dur-hover) var(--tb-ease-craft);
+  transition: border-color var(--tb-dur-hover) var(--tb-ease-craft), box-shadow var(--tb-dur-hover) var(--tb-ease-craft), opacity 140ms ease;
+}
+
+/* Um número de dano passa por trás da placa */
+.city-world-plate.is-making-room {
+  opacity: 0.22;
 }
 
 .city-plate-main {

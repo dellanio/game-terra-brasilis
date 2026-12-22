@@ -1,10 +1,14 @@
 import { useEffect, useMemo, useRef } from 'preact/hooks'
+import { Vector3 } from 'three'
 import type { CityState, GameData, GameState, PlayerState, UnitState } from '../core'
 import { computeCityYields, coordKey, getProductionName } from '../core'
 import type { SceneManager } from '../render/SceneManager'
 import { getCityPlateAnchor } from '../render/unitPresentation'
 import { getHpTone } from './a11y'
 import { StateFlag } from './StateFlag'
+
+/** Quanto tempo a placa abre espaço para o número de dano (ms) */
+const DAMAGE_CLEAR_MS = 1100
 
 export interface CityTurnProductionUpdate {
   readonly turn: number
@@ -74,6 +78,30 @@ export function CityWorldPlates({
   }, [state.units, fog, humanPlayer.id])
 
   useEffect(() => {
+    // Números de dano no ar: a placa que estiver por cima fica translúcida até eles sumirem
+    let marks: { x: number; y: number; z: number; until: number }[] = []
+    const probe = new Vector3()
+    const vfx = scene.vfxSystem
+    vfx.onDamageNumber = pos => marks.push({ x: pos.x, y: pos.y, z: pos.z, until: performance.now() + DAMAGE_CLEAR_MS })
+    let dimmed = false
+    const makeRoom = () => {
+      if (marks.length === 0 && !dimmed) return
+      const now = performance.now()
+      marks = marks.filter(m => m.until > now)
+      const spots = marks.map(m => {
+        // Do pé da peça até onde o número sobe
+        const low = scene.projectWorldToScreen(probe.set(m.x, m.y, m.z))
+        const high = scene.projectWorldToScreen(probe.set(m.x, m.y + 2.2, m.z))
+        return { x: low.x, top: high.y, bottom: low.y }
+      })
+      dimmed = false
+      for (const el of plateRefs.current.values()) {
+        const r = el.getBoundingClientRect()
+        const covers = spots.some(p => p.x > r.left - 34 && p.x < r.right + 34 && p.bottom > r.top && p.top < r.bottom)
+        el.classList.toggle('is-making-room', covers)
+        dimmed ||= covers
+      }
+    }
     const updatePositions = () => {
       for (const city of visibleCities) {
         const el = plateRefs.current.get(city.id)
@@ -93,10 +121,16 @@ export function CityWorldPlates({
         el.style.visibility = 'visible'
         el.style.transform = `translate3d(${Math.round(proj.x)}px, ${Math.round(proj.y)}px, 0) translate(-50%, -100%)`
       }
+      makeRoom()
     }
 
     updatePositions()
-    return scene.subscribeFrame(updatePositions)
+    const unsubscribe = scene.subscribeFrame(updatePositions)
+    return () => {
+      unsubscribe()
+      vfx.onDamageNumber = null
+      for (const el of plateRefs.current.values()) el.classList.remove('is-making-room')
+    }
   }, [scene, state, visibleCities, unitsByCityCoord])
 
   return (

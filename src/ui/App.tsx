@@ -706,7 +706,7 @@ export function App({ scene, onExposeDebug }: AppProps) {
       const prevUnit = prevState.units[cmd.unitId]
       const destTile = next.tiles[coordKey(cmd.to)]
       const toPos = scene.getCoordWorldPos(next, cmd.to)
-      scene.vfxSystem.spawnMoveOrderRipple(toPos.x, toPos.y, toPos.z, '#46e6c3')
+      scene.vfxSystem.spawnMoveOrderRipple(toPos.x, toPos.y, toPos.z, '#ffd98a')
       if (prevUnit) {
         const fromPos = scene.getCoordWorldPos(prevState, prevUnit.coord)
         const isWater = destTile?.biome === 'agua' || Boolean(destTile?.navigableRiver)
@@ -2581,33 +2581,6 @@ export function App({ scene, onExposeDebug }: AppProps) {
               {humanPlayer.hegemonyTurns > 0 && ` · Hegem. ${humanPlayer.hegemonyTurns}/${hegemonyNeeded}`}
             </span>
             <div
-              class="hud-quality-toggle"
-              role="group"
-              aria-label="Qualidade gráfica 3D"
-              data-control="quality-toggle"
-              data-hint="Qualidade Gráfica 3D|Alterne entre Baixo (máximo desempenho), Médio (equilibrado) e Alto (sombras suaves e pós-processamento completo)."
-            >
-              <span class="hud-quality-label" aria-hidden="true">3D</span>
-              {(
-                [
-                  ['baixa', 'Baixo'],
-                  ['media', 'Médio'],
-                  ['alta', 'Alto'],
-                ] as const
-              ).map(([qVal, qLabel]) => (
-                <button
-                  key={qVal}
-                  type="button"
-                  class={`hud-quality-btn${settings.graphicsQuality === qVal ? ' is-active' : ''}`}
-                  data-quality={qVal}
-                  aria-pressed={settings.graphicsQuality === qVal}
-                  onClick={() => handleSettingsChange({ ...settings, graphicsQuality: qVal })}
-                >
-                  {qLabel}
-                </button>
-              ))}
-            </div>
-            <div
               class="hud-quality-toggle hud-lens-toggle"
               role="group"
               aria-label="Lentes do mapa"
@@ -3307,7 +3280,7 @@ export function App({ scene, onExposeDebug }: AppProps) {
 
                   {isOwnUnit && (
                     <div class="controls-hint-bar">
-                      <span><strong>Botão Direito:</strong> Mover (verde) / Atacar (vermelho)</span>
+                      <span><strong>Botão Direito:</strong> Mover (dourado) / Atacar (vermelho)</span>
                       <span><strong>Arrastar Direito:</strong> Girar câmera</span>
                     </div>
                   )}

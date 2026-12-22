@@ -393,3 +393,7 @@ Quedas: gente tomba para trás, cavaleiro cai de lado, navio aderna e afunda, m�
 - Uma geometria e um material por modelo, compartilhados por todas as unidades; o piscar vermelho e o sumiço na morte usam uma cópia do material só enquanto duram.
 - Peso atual: os 12 modelos estão comprimidos (WebP de 512 px + meshopt): 1,03 MB no total, de 53 a 136 KB cada. Os 4 das eras 3 a 6 (`mosqueteiro`, `fuzileiro`, `blindado`, `couracado`) caíram de 12,3 MB para 395 KB em 2026-12-12. O carregador aceita `EXT_meshopt_compression`, `KHR_mesh_quantization` e `EXT_texture_webp`. Os arquivos brutos ficam em `.tmp-packs/meshy/` (fora do pacote).
 - Giros medidos por captura: mosquete, cano do blindado e proa do couraçado apontam para o lado no arquivo (`yaw` -1,0, π/2 e π/2); parado, o mosqueteiro mira em 3/4, o blindado mostra o cano à esquerda e o couraçado fica de proa à direita.
+
+## Realces do mapa
+
+Constantes no topo de `src/render/MapMesh.ts`: movimento `#E9B949` com borda `#FFF3C4`, ataque `#C93B2B` pulsando a 1,2 Hz, seleção em aro tracejado `#F4A261` que gira. Passam por `displayColor` para sair na tela com a cor certa, menos a borda creme: compensada ela acende o bloom e lava os discos de facção vizinhos.

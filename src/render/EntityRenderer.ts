@@ -36,6 +36,8 @@ export interface UnitAnimationOptions {
 
 /** Pausa congelada no impacto; o resto do tempo de 'hit' é recuo. Os tempos dos golpes estão em `combatStyle.ts`. */
 const HITSTOP_S = 0.06
+/** Amassada ao pousar de cada passo */
+const LAND_S = 0.14
 const FLASH_COLOR = new THREE.Color('#ff2a2a')
 /** Pico do emissivo no golpe: acima disso o vermelho estoura para rosa-branco no tone mapping */
 const FLASH_INTENSITY = 1.05
@@ -94,6 +96,8 @@ interface UnitBuild {
 }
 
 interface VisualEntity extends UnitBuild {
+  /** Tempo que falta da amassada de pouso */
+  landT: number
   flashK: number
   fadeAlpha: number
   coord: AxialCoord
@@ -158,6 +162,8 @@ export class EntityRenderer {
   private mapMeshRef: MapMesh | null = null
   /** Hexágonos de atores fixos (povos livres, acampamentos, encantados) onde a mata abre espaço */
   private staticClearKeys = new Set<string>()
+  /** Cada passo da caminhada que toca o chão (para a poeira) */
+  onStepLanded: ((unitId: string, pos: THREE.Vector3) => void) | null = null
   private poseTmp: Pose = { off: 0, y: 0, rx: 0, ry: 0, rz: 0, sy: 1 }
   private clearKeysTmp = new Set<string>()
   private clearingsDirty = false
@@ -690,11 +696,13 @@ export class EntityRenderer {
         const p = v.segT
         v.group.position.x = v.segFrom.x + (wp.x - v.segFrom.x) * p
         v.group.position.z = v.segFrom.z + (wp.z - v.segFrom.z) * p
-        v.group.position.y = v.segFrom.y + (wp.y - v.segFrom.y) * p + Math.sin(p * Math.PI) * 0.13
+        v.group.position.y = v.segFrom.y + (wp.y - v.segFrom.y) * p + Math.sin(p * Math.PI) * 0.2
         if (p >= 1) {
           v.segFrom.copy(wp)
           v.segT = 0
           v.waypoints.shift()
+          v.landT = LAND_S
+          this.onStepLanded?.(id, wp)
           if (v.waypoints.length === 0) {
             v.group.position.copy(v.targetPos)
             for (const r of v.walkResolvers) r()
@@ -707,6 +715,15 @@ export class EntityRenderer {
         v.group.position.x = THREE.MathUtils.lerp(v.group.position.x, v.targetPos.x, k)
         v.group.position.z = THREE.MathUtils.lerp(v.group.position.z, v.targetPos.z, k)
         v.group.position.y = THREE.MathUtils.lerp(v.group.position.y, v.targetPos.y, k)
+      }
+
+      // Pouso: a miniatura amassa de leve e volta
+      if (v.landT > 0) {
+        v.landT = Math.max(0, v.landT - step)
+        if (!acting) {
+          const k = Math.sin((v.landT / LAND_S) * Math.PI) * 0.13
+          v.modelGroup.scale.set(1 + k * 0.5, 1 - k, 1 + k * 0.5)
+        }
       }
 
       // Depois de andar ou lutar, a peça volta a mostrar a frente para a câmera padrão
@@ -913,6 +930,7 @@ export class EntityRenderer {
             targetYaw: idleYaw,
             restYaw: idleYaw,
             idleAge: 0,
+        landT: 0,
             waypoints: [],
             segFrom: new THREE.Vector3(x + placement.offsetX, baseY, z + placement.offsetZ),
             segT: 0,
