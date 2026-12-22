@@ -6,6 +6,8 @@ import { HEX_RADIUS, MapMesh } from './MapMesh'
 import { CityLayer } from './CityLayer'
 import { UnitModelLibrary } from './UnitModels'
 import type { UnitModelTemplate } from './UnitModels'
+import { DEATH_S, gestureDuration, GESTURES, HIT_S, samplePose } from './combatStyle'
+import type { FallId, GestureId, Pose } from './combatStyle'
 import { resolveHeroLook, resolveUnitLook } from './unitLooks'
 import type { UnitLook, UnitModelId } from './unitLooks'
 import {
@@ -17,27 +19,23 @@ import {
   UNIT_HP_COLORS,
 } from './unitPresentation'
 
-export type UnitAnimation = 'attack' | 'shoot' | 'hit' | 'die'
+export type UnitAnimation = 'attack' | 'hit' | 'die' | 'cheer'
 
 export interface UnitAnimationOptions {
   /** Ponto do mundo para onde a unidade se vira (alvo do golpe ou origem do dano) */
   readonly toward?: THREE.Vector3 | null
-  /** Disparado no quadro de impacto do golpe (ou do disparo, em 'shoot') */
+  /** Coreografia de 'attack' (padrão: estocada) */
+  readonly gesture?: GestureId
+  /** Como 'die' termina: tomba, afunda, explode */
+  readonly fall?: FallId
+  /** Disparado no quadro de impacto do golpe (ou na saída do tiro) */
   readonly onImpact?: () => void
   /** Disparado quando a animação chega à frente da fila e começa a tocar */
   readonly onStart?: () => void
 }
 
-/** Tempos do golpe em segundos (velocidade 1): antecipação 120 ms, estocada, hitstop 60 ms, recuo/flash 120 ms, morte 500 ms. */
-const ANTICIPATION_S = 0.12
-const LUNGE_S = 0.08
+/** Pausa congelada no impacto; o resto do tempo de 'hit' é recuo. Os tempos dos golpes estão em `combatStyle.ts`. */
 const HITSTOP_S = 0.06
-const RETURN_S = 0.18
-const RECOIL_S = 0.12
-const DEATH_S = 0.5
-const ATTACK_TOTAL_S = ANTICIPATION_S + LUNGE_S + HITSTOP_S + RETURN_S
-const HIT_TOTAL_S = HITSTOP_S + RECOIL_S
-const SHOOT_TOTAL_S = 0.36
 const FLASH_COLOR = new THREE.Color('#ff2a2a')
 /** Pico do emissivo no golpe: acima disso o vermelho estoura para rosa-branco no tone mapping */
 const FLASH_INTENSITY = 1.05
@@ -55,18 +53,14 @@ interface UnitAction {
   dirX: number
   dirZ: number
   hasDir: boolean
+  gesture: GestureId
+  fall: FallId
   started: boolean
   impactFired: boolean
   toward: THREE.Vector3 | null
   onImpact?: () => void
   onStart?: () => void
   resolve: () => void
-}
-
-interface FlashMaterial {
-  mat: THREE.MeshStandardMaterial
-  emissive: THREE.Color
-  intensity: number
 }
 
 /** Miniatura GLB montada numa unidade: malhas próprias, geometria e material do modelo compartilhados. */
@@ -87,7 +81,6 @@ interface UnitBuild {
   hpBarFill: THREE.Mesh
   fortShield: THREE.Mesh
   contactShadow: THREE.Mesh
-  flashMats: FlashMaterial[]
   fadeMats: Array<{ mat: THREE.Material; opacity: number; transparent: boolean }>
   /** Altura do topo do modelo acima da base da unidade */
   modelTop: number
@@ -125,11 +118,6 @@ interface VisualEntity extends UnitBuild {
   lastHpColor: string
   lastFortified: boolean
   lastReady: boolean
-}
-
-function easeOutCubic(t: number): number {
-  const u = 1 - Math.max(0, Math.min(1, t))
-  return 1 - u * u * u
 }
 
 function easeInCubic(t: number): number {
@@ -170,6 +158,7 @@ export class EntityRenderer {
   private mapMeshRef: MapMesh | null = null
   /** Hexágonos de atores fixos (povos livres, acampamentos, encantados) onde a mata abre espaço */
   private staticClearKeys = new Set<string>()
+  private poseTmp: Pose = { off: 0, y: 0, rx: 0, ry: 0, rz: 0, sy: 1 }
   private clearKeysTmp = new Set<string>()
   private clearingsDirty = false
   private pendingPaths = new Map<string, AxialCoord[]>()
@@ -302,8 +291,10 @@ export class EntityRenderer {
       return Promise.resolve()
     }
     return new Promise<void>(resolve => {
-      const duration =
-        anim === 'attack' ? ATTACK_TOTAL_S : anim === 'shoot' ? SHOOT_TOTAL_S : anim === 'hit' ? HIT_TOTAL_S : DEATH_S
+      const gesture = anim === 'cheer' ? 'comemora' : (opts.gesture ?? 'estocada')
+      const duration = anim === 'hit' ? HIT_S : anim === 'die' ? DEATH_S : gestureDuration(gesture)
+      // Comemoração nunca atrasa a próxima ordem
+      this.dropCheer(v)
       v.actions.push({
         kind: anim,
         t: 0,
@@ -311,6 +302,8 @@ export class EntityRenderer {
         dirX: 0,
         dirZ: 1,
         hasDir: false,
+        gesture,
+        fall: opts.fall ?? 'humano',
         started: false,
         impactFired: false,
         toward: opts.toward ? opts.toward.clone() : null,
@@ -346,6 +339,12 @@ export class EntityRenderer {
     }
     v.pendingDeath = true
     v.pendingDeathAge = Math.min(v.pendingDeathAge, -Math.max(0, seconds))
+  }
+
+  private dropCheer(v: VisualEntity): void {
+    if (v.actions[0]?.kind !== 'cheer') return
+    v.actions.shift()!.resolve()
+    this.resetBodyPose(v)
   }
 
   /** Compatibilidade com chamadas antigas: dispara a animação sem esperar o fim. */
@@ -419,11 +418,10 @@ export class EntityRenderer {
     }
   }
 
-  /** Recolhe os materiais próprios da unidade (disco, estandarte, miniatura procedural) para flash e fade. */
-  private collectUnitMaterials(bodyGroup: THREE.Group): Pick<UnitBuild, 'flashMats' | 'fadeMats'> {
-    const flashMats: FlashMaterial[] = []
-    const fadeMats: Array<{ mat: THREE.Material; opacity: number; transparent: boolean }> = []
-    const seenMats = new Set<THREE.Material>()
+  /** Recolhe os materiais só desta unidade (disco de base) para o esmaecimento na morte. */
+  private collectFadeMaterials(bodyGroup: THREE.Group): UnitBuild['fadeMats'] {
+    const fadeMats: UnitBuild['fadeMats'] = []
+    const seen = new Set<THREE.Material>()
     bodyGroup.traverse(obj => {
       if (!(obj instanceof THREE.Mesh)) return
       obj.castShadow = true
@@ -431,14 +429,11 @@ export class EntityRenderer {
       obj.raycast = () => {}
       if (obj.userData.sharedAsset) return
       const mat = obj.material as THREE.Material
-      if (seenMats.has(mat)) return
-      seenMats.add(mat)
+      if (seen.has(mat)) return
+      seen.add(mat)
       fadeMats.push({ mat, opacity: mat.opacity, transparent: mat.transparent })
-      if (mat instanceof THREE.MeshStandardMaterial) {
-        flashMats.push({ mat, emissive: mat.emissive.clone(), intensity: mat.emissiveIntensity })
-      }
     })
-    return { flashMats, fadeMats }
+    return fadeMats
   }
 
   /** Põe a miniatura GLB no grupo do modelo e devolve a montagem. */
@@ -468,7 +463,7 @@ export class EntityRenderer {
       v.glb = this.mountGlbModel(v.modelGroup, template)
       v.pendingGlb = false
       v.modelTop = MODEL_BASE_Y + template.height
-      this.collectUnitMaterials(v.bodyGroup)
+      this.collectFadeMaterials(v.bodyGroup)
       this.layoutUnitIndicators(v)
       // Se a troca cai no meio de um golpe ou de uma morte, o efeito em curso continua
       this.setFlash(v, v.flashK)
@@ -522,14 +517,14 @@ export class EntityRenderer {
     v.bodyGroup.rotation.x = 0
     v.bodyGroup.rotation.z = 0
     v.bodyGroup.scale.setScalar(1)
+    v.modelGroup.position.set(0, MODEL_BASE_Y, 0)
+    v.modelGroup.rotation.set(0, 0, 0)
+    v.modelGroup.scale.setScalar(1)
     this.setFlash(v, 0)
   }
 
+  /** Vermelho do golpe só na miniatura: o disco guarda a cor do estado */
   private setFlash(v: VisualEntity, k: number): void {
-    for (const f of v.flashMats) {
-      f.mat.emissive.copy(f.emissive).lerp(FLASH_COLOR, k)
-      f.mat.emissiveIntensity = f.intensity + (FLASH_INTENSITY - f.intensity) * k
-    }
     v.flashK = k
     this.applyGlbOverride(v)
   }
@@ -579,38 +574,18 @@ export class EntityRenderer {
     }
     a.t += step
     const t = a.t
-    // Deslocamento em espaço do grupo (bodyGroup.position não gira com o corpo)
-    let offset = 0
-    if (a.kind === 'attack') {
-      const lungeReach = 0.44
-      if (t < ANTICIPATION_S) {
-        const p = easeOutCubic(t / ANTICIPATION_S)
-        offset = -0.12 * p
-        v.bodyGroup.scale.set(1 + 0.05 * p, 1 - 0.07 * p, 1 + 0.05 * p)
-      } else if (t < ANTICIPATION_S + LUNGE_S) {
-        const p = easeInCubic((t - ANTICIPATION_S) / LUNGE_S)
-        offset = -0.12 + (lungeReach + 0.12) * p
-        v.bodyGroup.scale.set(1 - 0.04 * p, 1 + 0.06 * p, 1 - 0.04 * p)
-      } else if (t < ANTICIPATION_S + LUNGE_S + HITSTOP_S) {
-        offset = lungeReach
-      } else {
-        const p = easeOutCubic((t - ANTICIPATION_S - LUNGE_S - HITSTOP_S) / RETURN_S)
-        offset = lungeReach * (1 - p)
-        v.bodyGroup.scale.setScalar(1)
-      }
-      if (!a.impactFired && t >= ANTICIPATION_S + LUNGE_S) {
-        a.impactFired = true
-        a.onImpact?.()
-      }
-    } else if (a.kind === 'shoot') {
-      if (t < ANTICIPATION_S) {
-        offset = -0.09 * easeOutCubic(t / ANTICIPATION_S)
-      } else if (t < 0.18) {
-        offset = -0.09 + 0.2 * easeInCubic((t - ANTICIPATION_S) / 0.06)
-      } else {
-        offset = 0.11 * (1 - easeOutCubic((t - 0.18) / (SHOOT_TOTAL_S - 0.18)))
-      }
-      if (!a.impactFired && t >= 0.16) {
+    const model = v.modelGroup
+    if (a.kind === 'attack' || a.kind === 'cheer') {
+      const gesture = GESTURES[a.gesture]
+      const pose = samplePose(gesture, t, this.poseTmp)
+      // O corpo avança em espaço do mundo; giros e achatamento são só da miniatura
+      v.bodyGroup.position.x = a.dirX * pose.off
+      v.bodyGroup.position.z = a.dirZ * pose.off
+      model.position.y = MODEL_BASE_Y + pose.y
+      model.rotation.set(pose.rx, pose.ry, pose.rz)
+      const wide = 1 / Math.sqrt(pose.sy)
+      model.scale.set(wide, pose.sy, wide)
+      if (!a.impactFired && t >= gesture.impact) {
         a.impactFired = true
         a.onImpact?.()
       }
@@ -618,25 +593,18 @@ export class EntityRenderer {
       // Hitstop de 60 ms congelado e aceso; depois recuo de 120 ms com o vermelho esmaecendo
       if (t < HITSTOP_S) {
         this.setFlash(v, 1)
+        model.scale.set(1.07, 0.9, 1.07)
       } else {
-        const p = Math.min(1, (t - HITSTOP_S) / RECOIL_S)
-        offset = -0.17 * Math.sin(p * Math.PI)
-        v.bodyGroup.rotation.x = -0.16 * Math.sin(p * Math.PI)
+        const p = Math.min(1, (t - HITSTOP_S) / (HIT_S - HITSTOP_S))
+        const k = Math.sin(p * Math.PI)
+        v.bodyGroup.position.x = a.dirX * -0.19 * k
+        v.bodyGroup.position.z = a.dirZ * -0.19 * k
+        model.rotation.x = -0.34 * k
+        model.scale.setScalar(1)
         this.setFlash(v, 1 - p)
       }
     } else {
-      // Morte: tomba de lado, afunda e esmaece
-      const p = Math.min(1, t / DEATH_S)
-      v.bodyGroup.rotation.z = (Math.PI / 2) * easeInCubic(Math.min(1, p / 0.7))
-      v.bodyGroup.position.y = -0.42 * p * p
-      this.setFade(v, 1 - easeInCubic(Math.max(0, (p - 0.25) / 0.75)))
-      this.setFlash(v, Math.max(0, 0.6 - p * 2))
-      const shadowMat = v.contactShadow.material as THREE.MeshBasicMaterial
-      shadowMat.opacity = 0.68 * (1 - p)
-    }
-    if (a.kind !== 'die') {
-      v.bodyGroup.position.x = a.dirX * offset
-      v.bodyGroup.position.z = a.dirZ * offset
+      this.poseDeath(v, a.fall, Math.min(1, t / DEATH_S))
     }
 
     if (a.t >= a.duration) {
@@ -650,6 +618,34 @@ export class EntityRenderer {
       a.resolve()
     }
     return true
+  }
+
+  /** Queda por tipo de peça: gente tomba para trás, cavaleiro cai de lado, navio aderna e afunda, máquina salta e quebra. */
+  private poseDeath(v: VisualEntity, fall: FallId, p: number): void {
+    const m = v.modelGroup
+    const drop = Math.min(1, p / 0.42)
+    const down = easeInCubic(drop)
+    // Quique curto depois de bater no chão
+    const bounce = p > 0.42 && p < 0.6 ? Math.sin(((p - 0.42) / 0.18) * Math.PI) * 0.1 : 0
+    if (fall === 'navio') {
+      const sink = p * p
+      m.rotation.set(-0.55 * sink, 0, 0.75 * easeInCubic(Math.min(1, p / 0.8)))
+      m.position.y = MODEL_BASE_Y - 0.62 * sink
+    } else if (fall === 'maquina') {
+      m.position.y = MODEL_BASE_Y + Math.sin(drop * Math.PI) * 0.26
+      m.rotation.set(0.12 * down, 0.5 * down, 0.42 * down - bounce)
+    } else if (fall === 'montado') {
+      m.rotation.set(0, 0, (Math.PI / 2) * down - bounce)
+      m.position.set(0.34 * down, MODEL_BASE_Y + 0.14 * down, 0)
+    } else {
+      m.rotation.set((-Math.PI / 2) * down + bounce, 0, 0)
+      m.position.set(0, MODEL_BASE_Y + 0.13 * down, 0.42 * down)
+    }
+    const gone = easeInCubic(Math.max(0, (p - 0.5) / 0.5))
+    this.setFlash(v, Math.max(0, 0.5 - p * 1.6))
+    this.setFade(v, 1 - gone)
+    if (p > 0.5) v.bodyGroup.scale.setScalar(1 - 0.22 * gone)
+    ;(v.contactShadow.material as THREE.MeshBasicMaterial).opacity = 0.68 * (1 - gone)
   }
 
   update(dt: number, elapsed: number, camera?: THREE.Camera): void {
@@ -666,6 +662,7 @@ export class EntityRenderer {
 
     let anyWalking = false
     for (const [id, v] of [...this.unitVisuals.entries()]) {
+      if (v.waypoints.length > 0) this.dropCheer(v)
       const acting = this.stepAction(id, v, step)
       if (!this.unitVisuals.has(id)) {
         this.clearingsDirty = true
@@ -1494,7 +1491,7 @@ export class EntityRenderer {
     const glb = this.mountGlbModel(modelGroup, template)
     const modelTop = MODEL_BASE_Y + template.height
 
-    const { flashMats, fadeMats } = this.collectUnitMaterials(bodyGroup)
+    const fadeMats = this.collectFadeMaterials(bodyGroup)
 
     // Status ring under unit (turquoise = ready to act, sky-blue = fortified)
     const statusRing = new THREE.Mesh(
@@ -1597,7 +1594,6 @@ export class EntityRenderer {
       hpBarFill,
       fortShield,
       contactShadow,
-      flashMats,
       fadeMats,
       modelTop,
       look,

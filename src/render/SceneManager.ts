@@ -1,9 +1,10 @@
 import * as THREE from 'three'
 import { axialToWorld, coordKey } from '../core/hex'
 import type { AxialCoord } from '../core/hex'
-import type { GameData, GameState } from '../core/types'
+import type { GameData, GameState, UnitDef } from '../core/types'
 import { CloudSystem } from './CloudSystem'
 import { EntityRenderer } from './EntityRenderer'
+import { resolveCombatStyle, resolveFall } from './combatStyle'
 import type { UnitAnimation } from './EntityRenderer'
 import { HEX_RADIUS, MapMesh } from './MapMesh'
 import type { HighlightSet, LensMode, LensYieldEntry } from './MapMesh'
@@ -50,7 +51,15 @@ export interface CombatPlayback {
 export interface CombatOptions {
   /** A cidade alvo já está com a aparência antiga presa (fila de golpes da IA) */
   readonly cityHeld?: boolean
+  /** Combate do próprio jogador: a câmera se inclina de leve para a cena e volta sozinha */
+  readonly frame?: boolean
 }
+
+/** Quanto a câmera cede ao combate do jogador: fração do caminho, teto em hexágonos e aproximação */
+const NUDGE_FRACTION = 0.35
+const NUDGE_MAX = 1.3
+const NUDGE_ZOOM = 0.07
+const NUDGE_S = 1.25
 
 const FOCUS_DEFAULT_MS = 450
 const ZOOM_MIN = 6
@@ -125,6 +134,7 @@ export class SceneManager {
 
   private target = new THREE.Vector3(10, 0, 10)
   private desiredTarget = new THREE.Vector3(10, 0, 10)
+  private eyeTmp = new THREE.Vector3()
   private focusTween: {
     from: THREE.Vector3
     to: THREE.Vector3
@@ -643,6 +653,38 @@ export class SceneManager {
     if (p.defenderDies && defId) er.markUnitDying(defId)
     if (p.attackerDies && atkId) er.markUnitDying(atkId)
 
+    // Arma, gesto e queda vêm da ficha de cada unidade no estado ANTIGO (o morto já saiu do novo)
+    const atkUnit = p.attackerId ? ctx.state.units[p.attackerId] : undefined
+    const defUnit = p.defenderId ? ctx.state.units[p.defenderId] : undefined
+    const defOf = (u: typeof atkUnit): UnitDef | null => (u && !u.isHero ? (ctx.data.units[u.defId] ?? null) : null)
+    const fromCity = !atkUnit && p.from ? Object.values(ctx.state.cities).find(c => coordKey(c.coord) === coordKey(p.from!)) : undefined
+    const style = resolveCombatStyle(defOf(atkUnit), {
+      ranged: Boolean(p.ranged),
+      hero: atkUnit?.isHero,
+      cityEra: fromCity ? (ctx.state.players.find(pl => pl.id === fromCity.ownerId)?.era ?? 1) : undefined,
+      projectile: p.projectile,
+    })
+    const dir = fromPos ? toPos.clone().sub(fromPos).setY(0).normalize() : null
+    if (opts.frame && !instant && fromPos) this.nudgeCamera(fromPos, toPos)
+
+    const die = (id: string, unit: typeof atkUnit, winner: string | null, winnerUnit: typeof atkUnit): Promise<void> =>
+      er.playUnitAnimation(id, 'die', {
+        fall: resolveFall(defOf(unit), unit?.isHero),
+        onStart: () => {
+          if (instant) return
+          vfx.combat.fall(resolveFall(defOf(unit), unit?.isHero), er.getUnitWorldPosition(id) ?? toPos)
+          if (!winner) return
+          // O vencedor comemora depois do tombo; não entra na Promise para não atrasar a fila
+          this.after(0.16, () => {
+            const at = er.getUnitWorldPosition(winner)
+            if (!at) return
+            const owner = ctx.state.players.find(pl => pl.id === winnerUnit?.ownerId)
+            vfx.combat.victory(at, (owner && ctx.data.tribes[owner.tribeId]?.primaryColor) || '#f0c14b')
+            void er.playUnitAnimation(winner, 'cheer')
+          })
+        },
+      })
+
     let resolveHit: () => void = () => {}
     const hitDone = new Promise<void>(resolve => {
       resolveHit = resolve
@@ -652,8 +694,9 @@ export class SceneManager {
       if (hitFired) return
       hitFired = true
       if (!instant) {
-        vfx.spawnImpactBurst(toPos, p.projectile === 'cannon' ? '#ff7b29' : '#ff7847', Boolean(p.defenderDies))
-        this.triggerScreenShake(p.defenderDies ? 0.28 : 0.15)
+        if (style.shot === null && fromPos) vfx.combat.muzzle(style.muzzle, fromPos, toPos)
+        vfx.combat.impact(style.impact, toPos, dir, Boolean(p.defenderDies))
+        this.triggerScreenShake((p.defenderDies ? 0.2 : 0.11) * style.weight)
       }
       if (cityHit) er.cities.hit(p.to)
       if (cityHit || opts.cityHeld) er.cities.release(p.to)
@@ -661,7 +704,7 @@ export class SceneManager {
       const chain: Promise<void>[] = []
       if (defId) {
         let d = er.playUnitAnimation(defId, 'hit', { toward: fromPos })
-        if (p.defenderDies) d = d.then(() => er.playUnitAnimation(defId, 'die'))
+        if (p.defenderDies) d = d.then(() => die(defId, defUnit, p.attackerDies ? null : atkId, atkUnit))
         chain.push(d)
       }
       if (atkId && (dmgAtk > 0 || p.attackerDies)) {
@@ -672,7 +715,7 @@ export class SceneManager {
             if (dmgAtk > 0) vfx.spawnDamageNumber(er.getUnitWorldPosition(atkId) ?? fromPos ?? toPos, dmgAtk, 'attacker')
           },
         })
-        if (p.attackerDies) a = a.then(() => er.playUnitAnimation(atkId, 'die'))
+        if (p.attackerDies) a = a.then(() => die(atkId, atkUnit, p.defenderDies ? null : defId, defUnit))
         chain.push(a)
       } else if (dmgAtk > 0 && fromPos) {
         vfx.spawnDamageNumber(fromPos, dmgAtk, 'attacker')
@@ -680,19 +723,49 @@ export class SceneManager {
       void Promise.all(chain).then(() => resolveHit())
     }
     const fire = (): void => {
-      if (instant || !fromPos) {
+      if (instant || !fromPos || !style.shot) {
         onHit()
         return
       }
-      vfx.spawnProjectile(fromPos, toPos, p.projectile ?? 'arrow', onHit)
+      vfx.combat.muzzle(style.muzzle, fromPos, toPos)
+      vfx.combat.shoot(style.shot, fromPos, toPos, onHit)
     }
 
     const attackDone = atkId
-      ? er.playUnitAnimation(atkId, p.ranged ? 'shoot' : 'attack', { toward: toPos, onImpact: p.ranged ? fire : onHit })
-      : Promise.resolve().then(() => (p.ranged ? fire() : onHit()))
+      ? er.playUnitAnimation(atkId, 'attack', { gesture: style.gesture, toward: toPos, onImpact: fire })
+      : Promise.resolve().then(fire)
     // Rede de segurança: nunca deixa a UI esperando um impacto que não veio
     this.after(4, onHit)
     return Promise.all([attackDone, hitDone]).then(() => undefined)
+  }
+
+  private nudge: { x: number; z: number; t: number } | null = null
+
+  /** Enquadra de leve o combate do jogador: um desvio que vai e volta, sem mexer no alvo real da câmera. */
+  private nudgeCamera(a: THREE.Vector3, b: THREE.Vector3): void {
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return
+    const x = ((a.x + b.x) / 2 - this.target.x) * NUDGE_FRACTION
+    const z = ((a.z + b.z) / 2 - this.target.z) * NUDGE_FRACTION
+    const k = Math.min(1, NUDGE_MAX / Math.max(1e-4, Math.hypot(x, z)))
+    this.nudge = { x: x * k, z: z * k, t: 0 }
+  }
+
+  /** Força atual do enquadramento (0 a 1): sobe rápido, segura e volta. */
+  private nudgeAmount(): number {
+    if (!this.nudge) return 0
+    const t = this.nudge.t
+    return t < 0.25 ? easeInOutCubic(t / 0.25) : t < 0.6 ? 1 : easeInOutCubic(1 - (t - 0.6) / 0.4)
+  }
+
+  /** Qualquer gesto do jogador na câmera tem prioridade: o enquadramento só termina de voltar. */
+  private releaseNudge(): void {
+    if (!this.nudge) return
+    const k = this.nudgeAmount()
+    if (this.nudge.t < 0.6) {
+      this.nudge.x *= k
+      this.nudge.z *= k
+      this.nudge.t = 0.6
+    }
   }
 
   /** Agenda `fn` para daqui a `seconds` no relógio de animação (respeita a velocidade; 0 roda na hora). */
@@ -766,6 +839,11 @@ export class SceneManager {
         this.clampTarget()
         cameraDirty = true
         if (tw.t >= 1) this.cancelFocusTween()
+      }
+      if (this.nudge) {
+        this.nudge.t += (dt * Math.max(0.5, this.animationSpeed || 1)) / NUDGE_S
+        if (this.nudge.t >= 1) this.nudge = null
+        cameraDirty = true
       }
       if (this.shakeIntensity > 0.002) {
         this.shakeIntensity = Math.max(0, this.shakeIntensity - dt * 1.4)
@@ -896,6 +974,7 @@ export class SceneManager {
     }
     if (moved) {
       this.cancelFocusTween()
+      this.releaseNudge()
       this.clampTarget()
       this.updateCameraTransform()
     }
@@ -912,17 +991,20 @@ export class SceneManager {
   }
 
   private updateCameraTransform(): void {
-    const horiz = Math.cos(this.pitch) * this.distance
-    const vert = Math.sin(this.pitch) * this.distance
+    const lean = this.nudgeAmount()
+    const dist = this.distance * (1 - NUDGE_ZOOM * lean)
+    const eye = this.eyeTmp.copy(this.target)
+    if (this.nudge) {
+      eye.x += this.nudge.x * lean
+      eye.z += this.nudge.z * lean
+    }
+    const horiz = Math.cos(this.pitch) * dist
+    const vert = Math.sin(this.pitch) * dist
     const sx = this.shakeIntensity > 0.002 ? (Math.random() - 0.5) * this.shakeIntensity : 0
     const sz = this.shakeIntensity > 0.002 ? (Math.random() - 0.5) * this.shakeIntensity : 0
 
-    this.camera.position.set(
-      this.target.x + Math.sin(this.yaw) * horiz + sx,
-      this.target.y + vert,
-      this.target.z + Math.cos(this.yaw) * horiz + sz,
-    )
-    this.camera.lookAt(this.target)
+    this.camera.position.set(eye.x + Math.sin(this.yaw) * horiz + sx, eye.y + vert, eye.z + Math.cos(this.yaw) * horiz + sz)
+    this.camera.lookAt(eye)
     this.skyDome.position.copy(this.camera.position)
     this.fillLight.position.set(
       this.target.x - SUN_OFFSET.x * 0.85,
@@ -1044,11 +1126,13 @@ export class SceneManager {
       // Só gira a câmera se realmente arrastou > 6px (clique direito curto move unidade sem tremer a câmera!)
       if (this.isRotating && this.dragMoved) {
         this.cancelFocusTween()
+        this.releaseNudge()
         this.yaw = Math.max(-0.9, Math.min(0.9, this.yaw - dx * 0.005))
         this.pitch = Math.max(0.52, Math.min(1.22, this.pitch + dy * 0.004))
         this.updateCameraTransform()
       } else if (this.isDragging && this.dragMoved) {
         this.cancelFocusTween()
+        this.releaseNudge()
         const panScale = this.distance * 0.0018
         const right = new THREE.Vector3(Math.cos(this.yaw), 0, -Math.sin(this.yaw))
         const forward = new THREE.Vector3(-Math.sin(this.yaw), 0, -Math.cos(this.yaw))
@@ -1090,6 +1174,7 @@ export class SceneManager {
     this.canvas.addEventListener('wheel', e => {
       e.preventDefault()
       // Impulso na velocidade do zoom; o deslocamento total continua sendo deltaY * 0.014
+      this.releaseNudge()
       if (this.focusTween && this.focusTween.toDist !== this.focusTween.fromDist) this.cancelFocusTween()
       const impulse = e.deltaY * 0.014 * ZOOM_DAMPING
       this.zoomVelocity = Math.max(-70, Math.min(70, this.zoomVelocity + impulse))

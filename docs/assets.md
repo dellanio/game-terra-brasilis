@@ -364,6 +364,29 @@ Cada unidade tem uma linha em `src/render/unitLooks.ts` (`UNIT_LOOKS`). O visual
 | Tropeiro dos Pinhais (`tropeiro_pr`) | 2 | Paraná | cavaleiro | tropeiro de poncho verde | não | 1564 |
 | Lanchão Juliano (`lanchao_juliano`) | 2 | Santa Catarina | caravela | lanchão corsário de dois mastros | não | 606 |
 
+### Como cada unidade luta
+
+`src/render/combatStyle.ts` diz, para cada unidade, o gesto do corpo, o projétil, o clarão, o impacto e a força do tremor. `CombatVfx.ts` desenha. Nada usa esqueleto: são chaves de pose (avanço, inclinação, giro, achatamento) aplicadas à miniatura, com o disco plantado.
+
+| Golpe | Gesto | O que se vê |
+|---|---|---|
+| Borduna | pancada de cima para baixo | anel de poeira e lascas |
+| Lança | recuo e estocada longa | faísca de corte |
+| Lâmina | giro de talho | faísca de corte |
+| Baioneta | corrida curta e estocada | faísca de corte |
+| Cavalaria | empina, galopa, atropela | poeira grossa |
+| Aríete | duas batidas, a segunda forte | poeira grossa |
+| Blindado | avança e dispara à queima-roupa | clarão, bola de fogo |
+| Flecha, azagaia, besta | puxa e solta | arco alto na flecha, rasante no virote |
+| Mosquete | coice forte | clarão e nuvem branca de pólvora |
+| Fuzil | três disparos | três traçantes |
+| Canhão, obus, morteiro | recuo da carreta | bala em arco baixo, alto e muito alto; explosão |
+| Navio à vela | mostra o costado | quatro tiros em sequência |
+| Couraçado, corveta, destróier | recuo da torre | salva de dois |
+| Submarino, porta-aviões | mergulha a proa / lança aviões | esteira de torpedo / três aviões que bombardeiam |
+
+Quedas: gente tomba para trás, cavaleiro cai de lado, navio aderna e afunda, máquina salta e explode. Quem vence dá dois pulos com um aro na cor do estado. O teste `tests/combat-style.test.ts` limita o golpe com morte a 1,25 s.
+
 ### As 12 GLB (Meshy)
 
 - `UNIT_MODEL_SPECS` guarda, por modelo, a altura alvo (em raios de hexágono) e o giro que põe a frente de ação em +Z. A pose de descanso fica em `UNIT_LOOKS`. A normalização (pés no disco, centro, altura, raio máximo de 0,8 R) é feita por matriz em tempo de execução; o arquivo não precisa vir normalizado.

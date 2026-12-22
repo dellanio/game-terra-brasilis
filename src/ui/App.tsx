@@ -897,7 +897,7 @@ export function App({ scene, onExposeDebug }: AppProps) {
             attackerDies: diesHere(attackerId, pl?.attackerKilled),
           }
           if (fromOwnCmd) {
-            void scene.playCombat(playback)
+            void scene.playCombat(playback, { frame: true })
             playCombatSound(playback)
           } else if (seesCoord(toCoord) || seesCoord(fromCoord)) aiCombatQueue.push(playback)
         }
