@@ -1,0 +1,95 @@
+{
+  "stage": "etapa1",
+  "captures": [
+    {
+      "viewport": "1920x1080",
+      "cityVisible": true,
+      "diag": {
+        "tbResProd": "#eaa15a",
+        "tbFocusRing": "0 0 0 2px #140c07, 0 0 0 5px #ecc468",
+        "prodColor": "rgb(236, 196, 104)",
+        "goldColor": "rgb(246, 220, 146)",
+        "hasCityFolio": true,
+        "renderInfo": {
+          "drawCalls": 104,
+          "triangles": 45036,
+          "geometries": 115,
+          "textures": 9
+        }
+      },
+      "files": {
+        "title": "D:\\projetos-pessoal\\game-tribes-brazil\\docs\\ui\\tokens-aaa\\etapa1\\title-1920x1080.png",
+        "hud": "D:\\projetos-pessoal\\game-tribes-brazil\\docs\\ui\\tokens-aaa\\etapa1\\hud-1920x1080.png",
+        "city": "D:\\projetos-pessoal\\game-tribes-brazil\\docs\\ui\\tokens-aaa\\etapa1\\city-1920x1080.png"
+      }
+    },
+    {
+      "viewport": "1440x900",
+      "cityVisible": true,
+      "diag": {
+        "tbResProd": "#eaa15a",
+        "tbFocusRing": "0 0 0 2px #140c07, 0 0 0 5px #ecc468",
+        "prodColor": "rgb(236, 196, 104)",
+        "goldColor": "rgb(246, 220, 146)",
+        "hasCityFolio": true,
+        "renderInfo": {
+          "drawCalls": 130,
+          "triangles": 47248,
+          "geometries": 127,
+          "textures": 9
+        }
+      },
+      "files": {
+        "title": "D:\\projetos-pessoal\\game-tribes-brazil\\docs\\ui\\tokens-aaa\\etapa1\\title-1440x900.png",
+        "hud": "D:\\projetos-pessoal\\game-tribes-brazil\\docs\\ui\\tokens-aaa\\etapa1\\hud-1440x900.png",
+        "city": "D:\\projetos-pessoal\\game-tribes-brazil\\docs\\ui\\tokens-aaa\\etapa1\\city-1440x900.png"
+      }
+    },
+    {
+      "viewport": "1280x720",
+      "cityVisible": true,
+      "diag": {
+        "tbResProd": "#eaa15a",
+        "tbFocusRing": "0 0 0 2px #140c07, 0 0 0 5px #ecc468",
+        "prodColor": "rgb(236, 196, 104)",
+        "goldColor": "rgb(246, 220, 146)",
+        "hasCityFolio": true,
+        "renderInfo": {
+          "drawCalls": 168,
+          "triangles": 59994,
+          "geometries": 144,
+          "textures": 10
+        }
+      },
+      "files": {
+        "title": "D:\\projetos-pessoal\\game-tribes-brazil\\docs\\ui\\tokens-aaa\\etapa1\\title-1280x720.png",
+        "hud": "D:\\projetos-pessoal\\game-tribes-brazil\\docs\\ui\\tokens-aaa\\etapa1\\hud-1280x720.png",
+        "city": "D:\\projetos-pessoal\\game-tribes-brazil\\docs\\ui\\tokens-aaa\\etapa1\\city-1280x720.png"
+      }
+    },
+    {
+      "viewport": "1024x660",
+      "cityVisible": true,
+      "diag": {
+        "tbResProd": "#eaa15a",
+        "tbFocusRing": "0 0 0 2px #140c07, 0 0 0 5px #ecc468",
+        "prodColor": "rgb(236, 196, 104)",
+        "goldColor": "rgb(246, 220, 146)",
+        "hasCityFolio": true,
+        "renderInfo": {
+          "drawCalls": 116,
+          "triangles": 44802,
+          "geometries": 117,
+          "textures": 9
+        }
+      },
+      "files": {
+        "title": "D:\\projetos-pessoal\\game-tribes-brazil\\docs\\ui\\tokens-aaa\\etapa1\\title-1024x660.png",
+        "hud": "D:\\projetos-pessoal\\game-tribes-brazil\\docs\\ui\\tokens-aaa\\etapa1\\hud-1024x660.png",
+        "city": "D:\\projetos-pessoal\\game-tribes-brazil\\docs\\ui\\tokens-aaa\\etapa1\\city-1024x660.png"
+      }
+    }
+  ],
+  "consoleErrors": [],
+  "pageErrors": []
+}

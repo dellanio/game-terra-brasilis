@@ -26,6 +26,8 @@ interface BurstParticle {
   startScale: number
   endScale: number
   spin: number
+  /** Opacidade máxima (1 = padrão) */
+  opacityScale: number
 }
 
 interface ProjectileVfx {
@@ -55,6 +57,13 @@ interface FloatingLabel {
   age: number
   maxAge: number
   riseSpeed: number
+  /** Escala base do sprite e "estalo" de entrada (números de dano) */
+  baseX?: number
+  baseY?: number
+  pop?: boolean
+  /** Onde o número nasceu (para empilhar números do mesmo hexágono sem sobrepor) */
+  originX?: number
+  originZ?: number
 }
 
 interface SmokeSource {
@@ -242,39 +251,42 @@ export class VfxSystem {
 
   /** Explosão de impacto de combate com choque e faíscas */
   spawnImpactBurst(pos: THREE.Vector3, color = '#ff8c42', heavy = false): void {
-    this.addRing(pos.x, pos.y + 0.08, pos.z, color, 0.25, heavy ? 1.55 : 1.1, 0.42, 0.92, false, 0.12)
-    this.addRing(pos.x, pos.y + 0.1, pos.z, '#fff7d6', 0.15, heavy ? 0.95 : 0.7, 0.26, 0.95, false, 0.2)
+    // O anel externo termina em ~0,6 R (raio da malha 0,56): o golpe não cobre o hexágono nem o número de dano.
+    // Nada aqui é branco puro: com o bloom ligado, branco opaco virava uma mancha que apagava a cena.
+    this.addRing(pos.x, pos.y + 0.08, pos.z, color, 0.22, heavy ? 1.05 : 0.85, 0.36, 0.7, false, 0.1)
+    this.addRing(pos.x, pos.y + 0.1, pos.z, '#ffcf8a', 0.12, heavy ? 0.62 : 0.5, 0.22, 0.6, false, 0.16)
 
-    const sparkCount = this.quality === 'baixa' ? 6 : heavy ? 18 : 11
+    const sparkCount = this.quality === 'baixa' ? 5 : heavy ? 12 : 8
     for (let i = 0; i < sparkCount; i += 1) {
       const ang = Math.random() * Math.PI * 2
-      const speed = (heavy ? 2.4 : 1.6) + Math.random() * 1.8
-      const sparkCol = i % 3 === 0 ? '#fff4b8' : i % 3 === 1 ? color : '#ff4d4d'
+      const speed = (heavy ? 1.1 : 0.85) + Math.random() * 0.7
+      const sparkCol = i % 3 === 0 ? '#ffd27a' : i % 3 === 1 ? color : '#ff4d4d'
       this.addParticle(
         new THREE.Vector3(pos.x, pos.y + 0.35, pos.z),
-        new THREE.Vector3(Math.cos(ang) * speed, 1.5 + Math.random() * 1.8, Math.sin(ang) * speed),
+        new THREE.Vector3(Math.cos(ang) * speed, 1.3 + Math.random() * 1.2, Math.sin(ang) * speed),
         sparkCol,
-        0.42 + Math.random() * 0.28,
-        heavy ? 1.25 : 0.95,
-        0.08,
+        0.3 + Math.random() * 0.18,
+        heavy ? 0.8 : 0.65,
+        0.06,
         5.5,
         false,
       )
     }
 
-    // Smoke puff on heavy strikes / unit defeat
+    // Poeira na morte: poucos tufos cinza-terra, translúcidos, perto do chão
     if (heavy) {
-      for (let i = 0; i < 5; i += 1) {
-        const ang = (i / 5) * Math.PI * 2
+      for (let i = 0; i < 4; i += 1) {
+        const ang = (i / 4) * Math.PI * 2 + 0.4
         this.addParticle(
-          new THREE.Vector3(pos.x + Math.cos(ang) * 0.18, pos.y + 0.3, pos.z + Math.sin(ang) * 0.18),
-          new THREE.Vector3(Math.cos(ang) * 0.7, 0.9 + Math.random() * 0.6, Math.sin(ang) * 0.7),
-          '#e3ddd2',
-          0.75,
-          1.3,
-          2.2,
-          -0.25,
+          new THREE.Vector3(pos.x + Math.cos(ang) * 0.16, pos.y + 0.18, pos.z + Math.sin(ang) * 0.16),
+          new THREE.Vector3(Math.cos(ang) * 0.42, 0.45 + Math.random() * 0.3, Math.sin(ang) * 0.42),
+          '#a89a88',
+          0.6,
+          0.8,
+          1.35,
+          -0.15,
           true,
+          0.5,
         )
       }
     }
@@ -285,7 +297,7 @@ export class VfxSystem {
     const mat = new THREE.MeshBasicMaterial({
       color,
       transparent: true,
-      opacity: 0.55,
+      opacity: 0,
       side: THREE.DoubleSide,
       depthWrite: false,
       blending: THREE.AdditiveBlending,
@@ -296,16 +308,16 @@ export class VfxSystem {
     this.dynamicGroup.add(mesh)
     this.beams.push({ mesh, mat, age: 0, maxAge: 1.05 })
 
-    this.addRing(pos.x, pos.y + 0.08, pos.z, color, 0.35, 1.7, 0.85, 0.95, true, 0.12)
+    this.addRing(pos.x, pos.y + 0.08, pos.z, color, 0.35, 1.2, 0.85, 0.7, true, 0.12)
     const count = this.quality === 'baixa' ? 8 : 16
     for (let i = 0; i < count; i += 1) {
       const ang = (i / count) * Math.PI * 2
       this.addParticle(
         new THREE.Vector3(pos.x + Math.cos(ang) * 0.36, pos.y + 0.25, pos.z + Math.sin(ang) * 0.36),
         new THREE.Vector3(Math.cos(ang) * 0.9, 1.8 + Math.random() * 1.4, Math.sin(ang) * 0.9),
-        i % 2 === 0 ? color : '#fff8dc',
+        i % 2 === 0 ? color : '#ffe9a8',
         0.95 + Math.random() * 0.3,
-        1.15,
+        0.9,
         0.1,
         1.2,
         false,
@@ -340,6 +352,50 @@ export class VfxSystem {
     sprite.renderOrder = 20
     this.dynamicGroup.add(sprite)
     this.labels.push({ sprite, mat, tex, age: 0, maxAge: 1.25, riseSpeed: 0.95 })
+  }
+
+  /**
+   * Número de dano flutuante. 'defender' (golpe recebido) sai em vermelho vivo; 'attacker' (contra-ataque)
+   * sai em âmbar e deslocado para o lado, para os dois números não se sobreporem em hexágonos vizinhos.
+   */
+  spawnDamageNumber(pos: THREE.Vector3, amount: number, side: 'defender' | 'attacker' = 'defender'): void {
+    if (this.labels.length > 20 || !(amount > 0)) return
+    const canvas = document.createElement('canvas')
+    canvas.width = 192
+    canvas.height = 96
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return
+    const text = `-${Math.round(amount)}`
+    ctx.font = '900 64px "Trebuchet MS", "Segoe UI", sans-serif'
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    ctx.lineJoin = 'round'
+    ctx.lineWidth = 12
+    ctx.strokeStyle = 'rgba(24, 10, 6, 0.95)'
+    ctx.strokeText(text, 96, 50)
+    ctx.fillStyle = side === 'defender' ? '#ff5d4d' : '#ffb347'
+    ctx.fillText(text, 96, 50)
+
+    const tex = new THREE.CanvasTexture(canvas)
+    tex.colorSpace = THREE.SRGBColorSpace
+    tex.needsUpdate = true
+    const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false, toneMapped: false })
+    const sprite = new THREE.Sprite(mat)
+    // Outro número ainda na tela no mesmo hexágono: o novo sobe um degrau e vai para o outro lado
+    let stacked = 0
+    for (const l of this.labels) {
+      if (!l.pop || l.originX === undefined || l.originZ === undefined) continue
+      if (Math.abs(l.originX - pos.x) < 0.9 && Math.abs(l.originZ - pos.z) < 0.9) stacked += 1
+    }
+    const sideSign = side === 'attacker' ? -1 : 1
+    const stackX = stacked === 0 ? 0.18 * sideSign : (stacked % 2 === 1 ? -0.55 : 0.55) * sideSign
+    sprite.position.set(pos.x + stackX, pos.y + 1.5 + stacked * 0.5, pos.z)
+    const baseX = 1.15
+    const baseY = 0.575
+    sprite.scale.set(baseX * 1.6, baseY * 1.6, 1)
+    sprite.renderOrder = 21
+    this.dynamicGroup.add(sprite)
+    this.labels.push({ sprite, mat, tex, age: 0, maxAge: 1.05, riseSpeed: 0.7, baseX, baseY, pop: true, originX: pos.x, originZ: pos.z })
   }
 
   /** Sincroniza partículas ambientais por bioma e emissores de fumaça/auras das cidades e encantados */
@@ -747,7 +803,7 @@ export class VfxSystem {
       p.mesh.rotation.y += p.spin * dt
       p.mesh.rotation.x += p.spin * 0.6 * dt
       p.mesh.scale.setScalar(THREE.MathUtils.lerp(p.startScale, p.endScale, t))
-      p.mat.opacity = (1 - t) * (1 - t * 0.35) * 0.9
+      p.mat.opacity = (1 - t) * (1 - t * 0.35) * 0.9 * p.opacityScale
     }
 
     // Update parabolic projectiles
@@ -793,10 +849,11 @@ export class VfxSystem {
         this.beams.splice(i, 1)
         continue
       }
-      const scaleXZ = 1 + t * 0.65
+      // Pilar fino e translúcido: é aditivo e de dois lados, então opacidade alta estourava em branco no bloom
+      const scaleXZ = 0.55 + t * 0.4
       b.mesh.scale.set(scaleXZ, 1 + t * 0.35, scaleXZ)
       b.mesh.rotation.y += dt * 1.4
-      b.mat.opacity = Math.sin(t * Math.PI) * 0.52
+      b.mat.opacity = Math.sin(t * Math.PI) * 0.2
     }
 
     // Update floating text sprites
@@ -812,6 +869,13 @@ export class VfxSystem {
         continue
       }
       l.sprite.position.y += l.riseSpeed * dt * (1 - t * 0.5)
+      if (l.pop && l.baseX !== undefined && l.baseY !== undefined) {
+        // Estalo: entra 60% maior e assenta em ~140 ms; fica opaco e só esmaece no terço final
+        const k = 1 + 0.6 * Math.max(0, 1 - l.age / 0.14)
+        l.sprite.scale.set(l.baseX * k, l.baseY * k, 1)
+        l.mat.opacity = t < 0.65 ? 1 : 1 - (t - 0.65) / 0.35
+        continue
+      }
       l.mat.opacity = t < 0.2 ? t / 0.2 : 1 - (t - 0.2) / 0.8
     }
   }
@@ -879,12 +943,13 @@ export class VfxSystem {
     endScale: number,
     gravity: number,
     isDust: boolean,
+    opacityScale = 1,
   ): void {
     if (this.particles.length > 160) return
     const mat = new THREE.MeshBasicMaterial({
       color,
       transparent: true,
-      opacity: 0.85,
+      opacity: 0.85 * opacityScale,
       depthWrite: false,
     })
     const mesh = new THREE.Mesh(isDust ? this.sharedDustGeo : this.sharedParticleGeo, mat)
@@ -902,6 +967,7 @@ export class VfxSystem {
       startScale,
       endScale,
       spin: (Math.random() - 0.5) * 6,
+      opacityScale,
     })
   }
 }

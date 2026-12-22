@@ -12,14 +12,19 @@ import {
   coordKey,
   createDailyScenario,
   createGameFromScenario,
+  evaluateProposal,
   generateEndgameChronicle,
   getAvailablePromotionsForUnit,
   getAvailableTechsForPlayer,
   getCityAt,
   getCityGarrisonMilitaryUnit,
+  REGIONAL_DOCTRINES,
+  getEndTurnBlockers,
   getMapGiftAt,
   getProductionName,
+  getRelationBreakdown,
   getTechCostForPlayer,
+  getTileYieldsForPlayer,
   getUnitReachableMap,
   hexDistance,
   hexNeighbors,
@@ -34,7 +39,7 @@ import {
 import type { AxialCoord, Command, DifficultyLevel, GameData, GameState, ImprovementType, UnitClass, UnitState } from '../core'
 import type { ComponentChildren } from 'preact'
 import type { ScenarioDef } from '../core'
-import type { SceneManager } from '../render/SceneManager'
+import type { LensMode, LensYieldEntry, SceneManager } from '../render/SceneManager'
 import { createOnlineServices } from '../services'
 import type { PlayerProfile, RoomStateSnapshot, SeasonLeaderboard } from '../services'
 import { deleteSaveSlot, listSaveSlots, loadGameSlot, saveGameSlot } from '../storage/saveDb'
@@ -250,6 +255,8 @@ export function App({ scene, onExposeDebug }: AppProps) {
 
   const [showTechModal, setShowTechModal] = useState(false)
   const [showDiplomacyModal, setShowDiplomacyModal] = useState(false)
+  const [lensMode, setLensMode] = useState<LensMode>('none')
+  const [skippedUnits, setSkippedUnits] = useState<{ turn: number; ids: string[] }>({ turn: 0, ids: [] })
   const [showSaveModal, setShowSaveModal] = useState(false)
   const [showCultureModal, setShowCultureModal] = useState(false)
   const [showReplayModal, setShowReplayModal] = useState(false)
@@ -684,6 +691,8 @@ export function App({ scene, onExposeDebug }: AppProps) {
   const dispatchCommand = (cmd: Command): { ok: boolean; error?: string } => {
     if (!state) return { ok: false, error: 'Nenhuma partida ativa.' }
     const prevState = state
+    // Uma ordem nova encerra a reprodução em fila do turno da IA
+    scene.cancelCombatSequence()
     const res = applyCommand(state, cmd, data)
     if (res.error) {
       pushToast(res.error)
@@ -702,46 +711,34 @@ export function App({ scene, onExposeDebug }: AppProps) {
         const fromPos = scene.getCoordWorldPos(prevState, prevUnit.coord)
         const isWater = destTile?.biome === 'agua' || Boolean(destTile?.navigableRiver)
         scene.vfxSystem.spawnMoveDust(fromPos, toPos, isWater)
+        // Caminho hexágono a hexágono para o render: segue os pais do mapa de alcance até a origem
+        const movedTo = next.units[cmd.unitId]?.coord ?? cmd.to
+        const reach = getUnitReachableMap(prevState, prevUnit, data)
+        const path: AxialCoord[] = []
+        let cursor: string | null = coordKey(movedTo)
+        while (cursor && path.length < 64) {
+          const node = reach.get(cursor)
+          if (!node) break
+          path.unshift(node.coord)
+          cursor = node.parent
+        }
+        const startsAtOrigin = path[0] && coordKey(path[0]) === coordKey(prevUnit.coord)
+        if (!startsAtOrigin) path.unshift(prevUnit.coord)
+        if (path.length >= 2) void scene.moveUnitAlongPath(cmd.unitId, path)
       }
     } else if (cmd.type === 'ATTACK_UNIT' || cmd.type === 'ATTACK_CITY' || cmd.type === 'CITY_BOMBARD') {
       audio.playSfx('attack')
       if (humanPlayer) speakForHuman(humanPlayer.tribeId, next.turn)
-      const attacker = cmd.type === 'CITY_BOMBARD' ? null : prevState.units[cmd.attackerId]
-      const fromCoord = cmd.type === 'CITY_BOMBARD' ? prevState.cities[cmd.cityId]?.coord : attacker?.coord
       const toCoord =
         cmd.type === 'ATTACK_CITY'
           ? prevState.cities[cmd.cityId]?.coord
           : cmd.type === 'ATTACK_UNIT'
             ? prevState.units[cmd.defenderId]?.coord
             : prevState.units[cmd.targetUnitId]?.coord
-      if (fromCoord && toCoord) {
-        const fromPos = scene.getCoordWorldPos(prevState, fromCoord)
+      if (toCoord) {
+        // Projétil, impacto, recuo, números de dano e morte são tocados pelo render em COMBAT_RESOLVED
         const toPos = scene.getCoordWorldPos(prevState, toCoord)
         scene.vfxSystem.spawnAttackOrderRipple(toPos.x, toPos.y, toPos.z)
-        const def = attacker ? data.units[attacker.defId] : undefined
-        const dist = hexDistance(fromCoord, toCoord)
-        const isRanged = cmd.type === 'CITY_BOMBARD' || (def && def.range > 1) || dist > 1
-        const kind: 'arrow' | 'cannon' | 'magic' =
-          cmd.type === 'CITY_BOMBARD' || def?.unitClass === 'cerco' || def?.unitClass === 'naval'
-            ? 'cannon'
-            : attacker?.isHero
-              ? 'magic'
-              : 'arrow'
-        const targetDestroyed =
-          cmd.type === 'ATTACK_UNIT'
-            ? !next.units[cmd.defenderId]
-            : cmd.type === 'CITY_BOMBARD'
-              ? !next.units[cmd.targetUnitId]
-              : next.cities[cmd.cityId]?.ownerId === cmd.playerId
-        if (isRanged) {
-          scene.vfxSystem.spawnProjectile(fromPos, toPos, kind, () => {
-            scene.vfxSystem.spawnImpactBurst(toPos, kind === 'cannon' ? '#ff7b29' : '#ff9f43', Boolean(targetDestroyed))
-            scene.triggerScreenShake(targetDestroyed ? 0.3 : 0.16)
-          })
-        } else {
-          scene.vfxSystem.spawnImpactBurst(toPos, '#ff7847', Boolean(targetDestroyed))
-          scene.triggerScreenShake(targetDestroyed ? 0.28 : 0.15)
-        }
       }
     } else if (cmd.type === 'FORTIFY_UNIT') {
       audio.playSfx('click')
@@ -814,16 +811,101 @@ export function App({ scene, onExposeDebug }: AppProps) {
         .catch(() => {})
     }
 
-    for (const evt of collectedEvents) {
+    // Unidades que não chegam ao estado final morrem no ÚLTIMO golpe do lote em que aparecem
+    const lastCombatIndexOf = new Map<string, number>()
+    collectedEvents.forEach((evt, idx) => {
+      if (evt.type !== 'COMBAT_RESOLVED') return
+      for (const id of [evt.payload?.attackerId, evt.payload?.defenderId]) {
+        if (typeof id === 'string') lastCombatIndexOf.set(id, idx)
+      }
+    })
+    const isOwnAttackCmd = cmd.type === 'ATTACK_UNIT' || cmd.type === 'ATTACK_CITY' || cmd.type === 'CITY_BOMBARD'
+    // Golpes dos turnos da IA que o jogador enxerga: tocados em fila, com foco de câmera (no máximo 6)
+    const aiCombatQueue: Parameters<SceneManager['playCombat']>[0][] = []
+    // Som do golpe no instante em que ele aparece: impacto ou disparo e, se alguém cai, o toque de baixa
+    const playCombatSound = (p: Parameters<SceneManager['playCombat']>[0]): void => {
+      audio.playSfx(p.ranged ? 'ranged' : 'hit')
+      if (p.defenderDies || p.attackerDies) window.setTimeout(() => audio.playSfx('death'), 380)
+    }
+    const viewerFog = (humanPlayer ?? next.players[0])?.fog ?? {}
+    const seesCoord = (c?: AxialCoord | null): boolean => Boolean(c) && (viewerFog[coordKey(c!)] ?? 0) >= 2
+
+    for (const [evtIndex, evt] of collectedEvents.entries()) {
       if (evt.type === 'COMBAT_RESOLVED') {
-        const pid = evt.payload?.attackerId as string | undefined
-        if (pid) scene.entityRenderer.triggerUnitAnim(pid, 'attack')
-        const dmg = evt.payload?.damageToDefender as number | undefined
-        if (evt.coord && typeof dmg === 'number' && dmg > 0) {
-          const pos = scene.getCoordWorldPos(next, evt.coord)
-          scene.vfxSystem.spawnFloatingText(pos, `-${dmg} HP`, '#ff6b6b')
+        // O primeiro golpe do lote é o do próprio comando; os demais vêm dos turnos da IA
+        const fromOwnCmd = isOwnAttackCmd && evtIndex < res.events.length
+        const pl = evt.payload
+        const attackerId =
+          typeof pl?.attackerId === 'string'
+            ? pl.attackerId
+            : fromOwnCmd && cmd.type !== 'CITY_BOMBARD'
+              ? cmd.attackerId
+              : null
+        const defenderId =
+          typeof pl?.defenderId === 'string'
+            ? pl.defenderId
+            : fromOwnCmd && cmd.type === 'CITY_BOMBARD'
+              ? cmd.targetUnitId
+              : fromOwnCmd && cmd.type === 'ATTACK_UNIT'
+                ? cmd.defenderId
+                : null
+        const atkBefore = attackerId ? prevState.units[attackerId] : undefined
+        const defBefore = defenderId ? prevState.units[defenderId] : undefined
+        const fromCoord =
+          atkBefore?.coord ?? (fromOwnCmd && cmd.type === 'CITY_BOMBARD' ? prevState.cities[cmd.cityId]?.coord : undefined)
+        const toCoord = evt.coord ?? defBefore?.coord
+        if (toCoord) {
+          const atkDef = atkBefore && !atkBefore.isHero ? data.units[atkBefore.defId] : undefined
+          const dist = fromCoord ? hexDistance(fromCoord, toCoord) : 1
+          const isBombard = fromOwnCmd && cmd.type === 'CITY_BOMBARD'
+          const ranged = isBombard || (atkDef ? atkDef.range > 1 : false) || dist > 1
+          const projectile: 'arrow' | 'cannon' | 'magic' =
+            isBombard || atkDef?.unitClass === 'cerco' || atkDef?.unitClass === 'naval'
+              ? 'cannon'
+              : atkBefore?.isHero
+                ? 'magic'
+                : 'arrow'
+          // Dano: usa o que o evento informa; sem carga útil, deduz da vida antes/depois do próprio comando
+          let damageToDefender = typeof pl?.defenderDamage === 'number' ? pl.defenderDamage : 0
+          let damageToAttacker = typeof pl?.attackerDamage === 'number' ? pl.attackerDamage : 0
+          if (fromOwnCmd && damageToDefender <= 0) {
+            if (cmd.type === 'ATTACK_CITY') {
+              const before = prevState.cities[cmd.cityId]?.hp ?? 0
+              const after = next.cities[cmd.cityId]?.hp ?? before
+              damageToDefender = Math.max(0, before - after)
+            } else if (defBefore) {
+              damageToDefender = Math.max(0, defBefore.hp - (res.state.units[defBefore.id]?.hp ?? 0))
+            }
+          }
+          if (fromOwnCmd && damageToAttacker <= 0 && atkBefore) {
+            damageToAttacker = Math.max(0, atkBefore.hp - (res.state.units[atkBefore.id]?.hp ?? 0))
+          }
+          const diesHere = (id: string | null, flag: unknown): boolean =>
+            Boolean(id) &&
+            (flag === true || (!next.units[id!] && Boolean(prevState.units[id!]) && lastCombatIndexOf.get(id!) === evtIndex)) &&
+            !next.units[id!]
+          const playback = {
+            attackerId,
+            defenderId,
+            from: fromCoord ?? null,
+            to: toCoord,
+            ranged,
+            projectile,
+            damageToDefender,
+            damageToAttacker,
+            defenderDies: diesHere(defenderId, pl?.defenderKilled) || (fromOwnCmd && Boolean(defenderId) && !res.state.units[defenderId!]),
+            attackerDies: diesHere(attackerId, pl?.attackerKilled),
+          }
+          if (fromOwnCmd) {
+            void scene.playCombat(playback)
+            playCombatSound(playback)
+          } else if (seesCoord(toCoord) || seesCoord(fromCoord)) aiCombatQueue.push(playback)
         }
       }
+      if (evt.type === 'CITY_CAPTURED') audio.playSfx('capture')
+      if (evt.type === 'CYCLE_SHIFTED') audio.playSfx('cycle')
+      if (evt.type === 'COALITION_FORMED' || evt.type === 'INVASION_WARNING' || evt.type === 'INVASION_LANDED' || evt.type === 'VICTORY_WARNING') audio.playSfx('alert')
+      if (evt.type === 'PROPOSAL_RECEIVED') audio.playSfx('proposal')
       if (evt.type === 'CITY_CAPTURED' && evt.coord) {
         const pos = scene.getCoordWorldPos(next, evt.coord)
         scene.vfxSystem.spawnCelebrationBeam(pos, '#ffd166')
@@ -880,6 +962,23 @@ export function App({ scene, onExposeDebug }: AppProps) {
                 : classifyChronicleKind(undefined, evt.message)
         pushToast(evt.message, next.turn, evKind)
       }
+    }
+
+    if (aiCombatQueue.length > 0) {
+      // Prioriza os golpes que envolvem o jogador; o excedente toca junto, sem foco
+      const humanId = humanPlayer?.id
+      const mine = aiCombatQueue.filter(
+        p =>
+          (p.attackerId && prevState.units[p.attackerId]?.ownerId === humanId) ||
+          (p.defenderId && prevState.units[p.defenderId]?.ownerId === humanId) ||
+          getCityAt(prevState, p.to)?.ownerId === humanId,
+      )
+      const others = aiCombatQueue.filter(p => !mine.includes(p))
+      const chosen = [...mine, ...others].slice(0, 6)
+      // Mantém a ordem em que os golpes aconteceram
+      const shown = aiCombatQueue.filter(p => chosen.includes(p))
+      for (const p of aiCombatQueue) if (!shown.includes(p)) void scene.playCombat(p)
+      void scene.playCombatSequence(shown, { focus: true, onStep: playCombatSound })
     }
 
     setState(next)
@@ -1037,6 +1136,20 @@ export function App({ scene, onExposeDebug }: AppProps) {
     return { ok: true }
   }
 
+  const resolveEndTurnBlocker = (blocker: { kind: string; cityId?: string; coord?: AxialCoord }) => {
+    audio.playSfx('page')
+    if (blocker.kind === 'pesquisa') {
+      setShowTechModal(true)
+      return
+    }
+    if (blocker.coord) {
+      setSelectedUnitId(null)
+      setSelectedCoord(blocker.coord)
+      setFolioTab('city')
+      void scene.focusOnCoord(blocker.coord)
+    }
+  }
+
   const highlights = useMemo(() => {
     const reachable = new Set<string>()
     const attackable = new Set<string>()
@@ -1072,6 +1185,66 @@ export function App({ scene, onExposeDebug }: AppProps) {
     scene.syncState(state, humanPlayer.id, data, highlights)
     setCameraBounds(scene.getCameraViewBounds())
   }, [state, humanPlayer, data, scene, highlights, screen])
+
+  // Ambiente sonoro: a cama do bioma natal toca só durante a partida
+  const ambienceBiome = screen === 'hud' && humanPlayer ? (data.tribes[humanPlayer.tribeId]?.primaryBiome ?? null) : null
+  useEffect(() => {
+    audio.setAmbience(ambienceBiome)
+  }, [audio, ambienceBiome])
+
+  // Aviso sonoro discreto quando surge uma decisão pendente (produção ou pesquisa) no turno do jogador
+  const pendingBlockerCount =
+    state && humanPlayer && screen === 'hud' && state.phase === 'playing' ? getEndTurnBlockers(state, humanPlayer.id, data).blockers.length : 0
+  const prevPendingRef = useRef(0)
+  useEffect(() => {
+    if (pendingBlockerCount > prevPendingRef.current) audio.playSfx('pending')
+    prevPendingRef.current = pendingBlockerCount
+  }, [audio, pendingBlockerCount])
+
+  // Lentes de mapa (Y rendimentos, R recursos, P político)
+  useEffect(() => {
+    if (!state || !humanPlayer || screen !== 'hud') {
+      scene.setLens('none')
+      return
+    }
+    if (lensMode !== 'yields') {
+      scene.setLens(lensMode)
+      return
+    }
+    const entries: LensYieldEntry[] = []
+    for (const tile of Object.values(state.tiles)) {
+      const y = getTileYieldsForPlayer(state, humanPlayer.id, { q: tile.q, r: tile.r }, data)
+      if (!y) continue
+      if (y.food + y.production + y.gold + y.science <= 0) continue
+      entries.push({ q: tile.q, r: tile.r, food: y.food, production: y.production, gold: y.gold, science: y.science })
+    }
+    scene.setLens('yields', entries)
+  }, [state, humanPlayer, data, scene, lensMode, screen])
+
+  // Prévia do caminho da unidade selecionada até o hexágono sob o cursor
+  useEffect(() => {
+    if (!state || !humanPlayer || screen !== 'hud') {
+      scene.setPathPreview(null)
+      return
+    }
+    const unit = selectedUnitId ? state.units[selectedUnitId] : undefined
+    const hk = hoveredCoord ? coordKey(hoveredCoord) : null
+    if (!unit || unit.ownerId !== humanPlayer.id || !hk || !highlights.reachable.has(hk) || hk === coordKey(unit.coord)) {
+      scene.setPathPreview(null)
+      return
+    }
+    const reach = getUnitReachableMap(state, unit, data)
+    const path: AxialCoord[] = []
+    let cursor: string | null = hk
+    while (cursor && path.length < 64) {
+      const node = reach.get(cursor)
+      if (!node) break
+      path.unshift(node.coord)
+      cursor = node.parent
+    }
+    if (!path[0] || coordKey(path[0]) !== coordKey(unit.coord)) path.unshift(unit.coord)
+    scene.setPathPreview(path.length >= 2 ? path : null, 1)
+  }, [state, humanPlayer, data, scene, screen, selectedUnitId, hoveredCoord, highlights])
 
   useEffect(() => {
     const executeUnitOrderAt = (coord: AxialCoord): boolean => {
@@ -1392,6 +1565,42 @@ export function App({ scene, onExposeDebug }: AppProps) {
       } else if (e.code === 'KeyK') {
         e.preventDefault()
         setShowCultureModal(true)
+      } else if (e.code === 'KeyY' || e.code === 'KeyR' || e.code === 'KeyP') {
+        e.preventDefault()
+        const wanted: LensMode = e.code === 'KeyY' ? 'yields' : e.code === 'KeyR' ? 'resources' : 'political'
+        setLensMode(prev => (prev === wanted ? 'none' : wanted))
+        audio.playSfx('click')
+      } else if (
+        (e.code === 'KeyF' || e.code === 'KeyB' || e.code === 'KeyU' || e.code === 'KeyX') &&
+        !e.ctrlKey && !e.metaKey && !e.altKey
+      ) {
+        const unit = selectedUnitId ? state.units[selectedUnitId] : undefined
+        if (!unit || unit.ownerId !== humanPlayer.id || !activePlayer?.isHuman) return
+        e.preventDefault()
+        if (e.code === 'KeyF') {
+          dispatchCommand({ type: 'FORTIFY_UNIT', playerId: humanPlayer.id, unitId: unit.id })
+        } else if (e.code === 'KeyB') {
+          dispatchCommand({ type: 'FOUND_CITY', playerId: humanPlayer.id, unitId: unit.id })
+        } else if (e.code === 'KeyU') {
+          dispatchCommand({ type: 'UPGRADE_UNIT', playerId: humanPlayer.id, unitId: unit.id })
+        } else {
+          // X: pula a unidade neste turno (sai da contagem de "aguardando ordens") e vai para a próxima
+          const already = skippedUnits.turn === state.turn ? skippedUnits.ids : []
+          const ids = already.includes(unit.id) ? already : [...already, unit.id]
+          setSkippedUnits({ turn: state.turn, ids })
+          const rest = Object.values(state.units).filter(
+            u => u.ownerId === humanPlayer.id && u.movement > 0 && !ids.includes(u.id),
+          )
+          audio.playSfx('click')
+          if (rest[0]) {
+            setSelectedUnitId(rest[0].id)
+            setSelectedCoord(rest[0].coord)
+            setFolioTab('unit')
+            scene.focusOnCoord(rest[0].coord)
+          } else {
+            setSelectedUnitId(null)
+          }
+        }
       } else if (e.code === 'KeyC') {
         const cap = Object.values(state.cities).find(c => c.ownerId === humanPlayer.id && c.isCapital)
           ?? Object.values(state.cities).find(c => c.ownerId === humanPlayer.id)
@@ -1416,7 +1625,10 @@ export function App({ scene, onExposeDebug }: AppProps) {
           scene.focusOnCoord(next.coord)
         }
       } else {
-        const myIdleUnits = Object.values(state.units).filter(u => u.ownerId === humanPlayer.id && u.movement > 0)
+        const skippedNow = skippedUnits.turn === state.turn ? skippedUnits.ids : []
+        const myIdleUnits = Object.values(state.units).filter(
+          u => u.ownerId === humanPlayer.id && u.movement > 0 && !skippedNow.includes(u.id),
+        )
         const isInteractive =
           target?.tagName === 'BUTTON' ||
           target?.tagName === 'A' ||
@@ -1439,7 +1651,9 @@ export function App({ scene, onExposeDebug }: AppProps) {
           scene.focusOnCoord(next.coord)
         } else if (action === 'end_turn') {
           e.preventDefault()
-          dispatchCommand({ type: 'END_TURN', playerId: humanPlayer.id })
+          const blocker = e.shiftKey ? undefined : getEndTurnBlockers(state, humanPlayer.id, data).blockers[0]
+          if (blocker) resolveEndTurnBlocker(blocker)
+          else dispatchCommand({ type: 'END_TURN', playerId: humanPlayer.id })
         }
       }
     }
@@ -1984,6 +2198,7 @@ export function App({ scene, onExposeDebug }: AppProps) {
             ) : (
               <div class="setup-fallback-box">
                 <div><strong>Bônus de {previewTribe.name}:</strong> {previewTribe.bonus.description}</div>
+                <div><strong>Doutrina regional — {REGIONAL_DOCTRINES[previewTribe.region].name}:</strong> {REGIONAL_DOCTRINES[previewTribe.region].rule}</div>
                 {previewUnit && <div><strong>Unidade única:</strong> {previewUnit.name}</div>}
               </div>
             )
@@ -2056,7 +2271,15 @@ export function App({ scene, onExposeDebug }: AppProps) {
     if (!nextMuted) audio.startRegionalMusic(humanTribe.region)
   }
 
-  const idleUnits = Object.values(state.units).filter(u => u.ownerId === humanPlayer.id && u.movement > 0)
+  const skippedThisTurn = skippedUnits.turn === state.turn ? skippedUnits.ids : []
+  const idleUnits = Object.values(state.units).filter(
+    u => u.ownerId === humanPlayer.id && u.movement > 0 && !skippedThisTurn.includes(u.id),
+  )
+  const endTurnBlockers = activePlayer?.isHuman && state.phase === 'playing'
+    ? getEndTurnBlockers(state, humanPlayer.id, data).blockers
+    : []
+  const firstBlocker = endTurnBlockers[0]
+  const incomingProposals = (state.pendingProposals ?? []).filter(pr => pr.toId === humanPlayer.id)
   const focusNextIdleUnit = () => {
     if (idleUnits.length > 0) {
       const idx = idleUnits.findIndex(u => u.id === selectedUnitId)
@@ -2227,8 +2450,10 @@ export function App({ scene, onExposeDebug }: AppProps) {
               class="hud-state-crest"
               data-hint={(() => {
                 const h = data.heroes[humanTribe.heroId]
-                if (!h) return humanTribe.name
-                return `Líder: ${h.name} (${humanTribe.name})|Economia: ${h.economyTrait?.name ?? ''} (${h.economyTrait?.description ?? ''}) · Estratégia: ${h.strategyTrait?.name ?? ''} (${h.strategyTrait?.description ?? ''})`
+                const doctrine = REGIONAL_DOCTRINES[humanTribe.region]
+                const doctrineText = `Doutrina ${doctrine.name}: ${doctrine.rule}`
+                if (!h) return `${humanTribe.name}|${doctrineText}`
+                return `Líder: ${h.name} (${humanTribe.name})|${doctrineText} · Bônus: ${humanTribe.bonus.description} · Economia: ${h.economyTrait?.name ?? ''} (${h.economyTrait?.description ?? ''}) · Estratégia: ${h.strategyTrait?.name ?? ''} (${h.strategyTrait?.description ?? ''})`
               })()}
             >
               <StateFlag uf={humanTribe.code} width={28} height={20} />
@@ -2338,11 +2563,18 @@ export function App({ scene, onExposeDebug }: AppProps) {
             </span>
             <span
               class="hud-economy-chip"
-              data-hint="Ciclo Econômico & Rotas|Recursos em alta rendem ouro dobrado neste ciclo. Controlar maioria dos recursos estratégicos gera Monopólios e Hegemonia Econômica."
+              data-hint="Ciclos do Brasil|No auge, o recurso em alta rende o triplo de ouro. Quando o ciclo vira, ele entra em ressaca por 8 turnos: rende metade e tira 2 de estabilidade das cidades que trabalham 2 ou mais hexágonos dele. Diversifique antes da virada."
             >
               {myTradeRoutes.length > 0 && `Rotas ${myTradeRoutes.length} · `}
               Em alta: {state.economicCycle.activeResources.map(id => data.resources[id]?.name ?? id).join(', ')}
-              {state.economicCycle.announced && ` (Próx. ${Math.max(1, state.economicCycle.nextShiftTurn - state.turn)}t)`}
+              {state.economicCycle.announced && ` (vira em ${Math.max(1, state.economicCycle.nextShiftTurn - state.turn)}t)`}
+              {(state.economicCycle.hangoverResources?.length ?? 0) > 0 && state.turn < (state.economicCycle.hangoverUntilTurn ?? 0) && (
+                <span class="hud-cycle-hangover">
+                  {' · Ressaca: '}
+                  {state.economicCycle.hangoverResources!.map(id => data.resources[id]?.name ?? id).join(', ')}
+                  {` (${(state.economicCycle.hangoverUntilTurn ?? 0) - state.turn}t)`}
+                </span>
+              )}
               {monopolies.length > 0 && ` · Monop. ${monopolies.length}`}
               {humanPlayer.hegemonyTurns > 0 && ` · Hegem. ${humanPlayer.hegemonyTurns}/${hegemonyNeeded}`}
             </span>
@@ -2373,6 +2605,42 @@ export function App({ scene, onExposeDebug }: AppProps) {
                 </button>
               ))}
             </div>
+            <div
+              class="hud-quality-toggle hud-lens-toggle"
+              role="group"
+              aria-label="Lentes do mapa"
+              data-control="lens-toggle"
+              data-hint="Lentes do Mapa|Rendimentos (Y) mostra comida, produção, ouro e ciência de cada hexágono. Recursos (R) destaca os recursos. Político (P) pinta o território de cada Estado."
+            >
+              <span class="hud-quality-label" aria-hidden="true">Lente</span>
+              {(
+                [
+                  ['yields', 'Rend.', 'Y'],
+                  ['resources', 'Recursos', 'R'],
+                  ['political', 'Político', 'P'],
+                ] as const
+              ).map(([lVal, lLabel, lKey]) => (
+                <button
+                  key={lVal}
+                  type="button"
+                  class={`hud-quality-btn${lensMode === lVal ? ' is-active' : ''}`}
+                  data-lens={lVal}
+                  aria-pressed={lensMode === lVal}
+                  aria-keyshortcuts={lKey}
+                  onClick={() => setLensMode(lensMode === lVal ? 'none' : lVal)}
+                >
+                  {lLabel}
+                </button>
+              ))}
+            </div>
+            {lensMode === 'yields' && (
+              <span class="hud-lens-legend" aria-label="Legenda da lente de rendimentos">
+                <i class="lens-pip is-food" /> Comida
+                <i class="lens-pip is-production" /> Produção
+                <i class="lens-pip is-gold" /> Ouro
+                <i class="lens-pip is-science" /> Ciência
+              </span>
+            )}
           </div>
         </div>
 
@@ -2468,6 +2736,11 @@ export function App({ scene, onExposeDebug }: AppProps) {
             onClick={() => openDrawer(setShowDiplomacyModal)}
           >
             <DiplomacyIcon />
+            {incomingProposals.length > 0 && (
+              <span class="hud-icon-pip num-tabular" aria-label={`${incomingProposals.length} propostas recebidas`}>
+                {incomingProposals.length}
+              </span>
+            )}
           </button>
           <button
             type="button"
@@ -3393,6 +3666,9 @@ export function App({ scene, onExposeDebug }: AppProps) {
             isProcessing={Boolean(activePlayer && !activePlayer.isHuman && state.phase === 'playing')}
             onEndTurn={() => dispatchCommand({ type: 'END_TURN', playerId: humanPlayer.id })}
             onFocusNextUnit={focusNextIdleUnit}
+            pendingLabel={firstBlocker ? (firstBlocker.kind === 'pesquisa' ? 'pesquisa' : 'produção') : undefined}
+            pendingCount={endTurnBlockers.length}
+            onResolvePending={firstBlocker ? () => resolveEndTurnBlocker(firstBlocker) : undefined}
           />
         </div>
       </div>
@@ -3449,11 +3725,59 @@ export function App({ scene, onExposeDebug }: AppProps) {
               <h2 id="modal-diplomacy-title" class="context-title">Diplomacia entre Estados</h2>
               <button type="button" class="btn btn-close-x" aria-label="Fechar" onClick={() => setShowDiplomacyModal(false)}>✕</button>
             </div>
+            {incomingProposals.length > 0 && (
+              <div class="diplomacy-incoming" role="region" aria-label="Propostas recebidas">
+                <h3 class="diplomacy-incoming-title">Propostas recebidas</h3>
+                {incomingProposals.map(pr => {
+                  const from = state.players.find(p => p.id === pr.fromId)
+                  const what =
+                    pr.action === 'paz' ? 'paz' : pr.action === 'comercio' ? 'um acordo comercial' : pr.action === 'alianca' ? 'uma aliança' : 'fronteiras abertas'
+                  return (
+                    <div key={pr.id} class="diplomacy-incoming-row">
+                      <span>
+                        <strong>{from?.name ?? 'Um Estado'}</strong> propõe {what}
+                        <span class="modal-sub-muted"> · vale até o turno {pr.expiresTurn}</span>
+                      </span>
+                      <span class="modal-actions-inline">
+                        <button
+                          class="btn btn-positive btn-compact"
+                          onClick={() => dispatchCommand({ type: 'RESPOND_PROPOSAL', playerId: humanPlayer.id, proposalId: pr.id, accept: true })}
+                        >
+                          Aceitar
+                        </button>
+                        <button
+                          class="btn btn-compact"
+                          onClick={() => dispatchCommand({ type: 'RESPOND_PROPOSAL', playerId: humanPlayer.id, proposalId: pr.id, accept: false })}
+                        >
+                          Recusar
+                        </button>
+                      </span>
+                    </div>
+                  )
+                })}
+              </div>
+            )}
             <div class="prod-list">
               {state.players
                 .filter(p => p.id !== humanPlayer.id)
                 .map(other => {
                   const rel = humanPlayer.diplomacy[other.id]?.status ?? 'paz'
+                  const relInfo = getRelationBreakdown(state, humanPlayer.id, other.id, data)
+                  const relTone = relInfo.total >= 20 ? 'is-good' : relInfo.total <= -20 ? 'is-bad' : 'is-neutral'
+                  const fmtSigned = (n: number) => (n > 0 ? `+${Math.round(n)}` : `${Math.round(n)}`)
+                  const proposalHint = (action: 'paz' | 'fronteiras' | 'comercio' | 'alianca', title: string) => {
+                    if (other.isHuman) return { ok: true, hint: `${title}|${other.name} é um jogador humano e responde no próprio turno.` }
+                    const ev = evaluateProposal(state, humanPlayer.id, other.id, action, data)
+                    const lines = ev.reasons.map(r => `${r.label} ${fmtSigned(r.value)}`).join(' · ')
+                    return {
+                      ok: ev.accepted,
+                      hint: `${title}: ${ev.accepted ? 'aceitaria' : 'recusaria'}|${other.name} ${ev.accepted ? 'aceita' : 'recusa'} hoje (nota ${fmtSigned(ev.score)}; precisa de 0 ou mais). ${lines}`,
+                    }
+                  }
+                  const hPaz = proposalHint('paz', 'Paz')
+                  const hFront = proposalHint('fronteiras', 'Fronteiras abertas')
+                  const hCom = proposalHint('comercio', 'Acordo comercial')
+                  const hAli = proposalHint('alianca', 'Aliança')
                   const badgeClass =
                     rel === 'guerra' ? 'badge-war' : rel === 'alianca' || rel === 'paz' || rel === 'acordo_comercial' ? 'badge-peace' : 'badge-neutral'
                   return (
@@ -3473,7 +3797,25 @@ export function App({ scene, onExposeDebug }: AppProps) {
                               Trégua ({humanPlayer.diplomacy[other.id]!.peaceCooldown}t)
                             </span>
                           )}
+                          {other.alive && (
+                            <span
+                              class={`diplomacy-relation ${relTone}`}
+                              data-hint={`Relação com ${other.name}: ${fmtSigned(relInfo.total)}|Vai de -100 a +100 e decide o que este Estado aceita. ${relInfo.reasons.length > 0 ? relInfo.reasons.map(r => `${r.label} ${fmtSigned(r.value)}`).join(' · ') : 'Sem histórico entre vocês ainda.'}`}
+                            >
+                              Relação <strong class="num-tabular">{fmtSigned(relInfo.total)}</strong>
+                            </span>
+                          )}
                         </div>
+                        {other.alive && relInfo.reasons.length > 0 && (
+                          <ul class="diplomacy-reasons">
+                            {relInfo.reasons.map((r, i) => (
+                              <li key={i} class={r.value >= 0 ? 'is-good' : 'is-bad'}>
+                                <span>{r.label}</span>
+                                <strong class="num-tabular">{fmtSigned(r.value)}</strong>
+                              </li>
+                            ))}
+                          </ul>
+                        )}
                       </div>
                       {other.alive && (
                         <div class="modal-actions-inline">
@@ -3487,7 +3829,8 @@ export function App({ scene, onExposeDebug }: AppProps) {
                             </button>
                           ) : (
                             <button
-                              class="btn btn-positive btn-compact"
+                              class={`btn btn-positive btn-compact${hPaz.ok ? '' : ' is-unlikely'}`}
+                              data-hint={hPaz.hint}
                               onClick={() => dispatchCommand({ type: 'DIPLOMACY_ACTION', playerId: humanPlayer.id, targetPlayerId: other.id, action: 'paz' })}
                             >
                               Propor Paz
@@ -3495,7 +3838,8 @@ export function App({ scene, onExposeDebug }: AppProps) {
                           )}
                           {rel !== 'guerra' && rel !== 'fronteiras_abertas' && rel !== 'alianca' && (
                             <button
-                              class="btn btn-compact"
+                              class={`btn btn-compact${hFront.ok ? '' : ' is-unlikely'}`}
+                              data-hint={hFront.hint}
                               onClick={() => dispatchCommand({ type: 'DIPLOMACY_ACTION', playerId: humanPlayer.id, targetPlayerId: other.id, action: 'fronteiras' })}
                             >
                               Fronteiras
@@ -3503,7 +3847,8 @@ export function App({ scene, onExposeDebug }: AppProps) {
                           )}
                           {rel !== 'guerra' && rel !== 'acordo_comercial' && rel !== 'alianca' && (
                             <button
-                              class="btn btn-compact"
+                              class={`btn btn-compact${hCom.ok ? '' : ' is-unlikely'}`}
+                              data-hint={hCom.hint}
                               onClick={() => dispatchCommand({ type: 'DIPLOMACY_ACTION', playerId: humanPlayer.id, targetPlayerId: other.id, action: 'comercio' })}
                             >
                               Comércio (+2o)
@@ -3511,7 +3856,8 @@ export function App({ scene, onExposeDebug }: AppProps) {
                           )}
                           {rel !== 'guerra' && rel !== 'alianca' && (
                             <button
-                              class="btn btn-gold btn-compact"
+                              class={`btn btn-gold btn-compact${hAli.ok ? '' : ' is-unlikely'}`}
+                              data-hint={hAli.hint}
                               onClick={() => dispatchCommand({ type: 'DIPLOMACY_ACTION', playerId: humanPlayer.id, targetPlayerId: other.id, action: 'alianca' })}
                             >
                               Aliança

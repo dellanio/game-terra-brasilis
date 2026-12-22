@@ -102,7 +102,8 @@ const VOLUMETRIC_MIST_FRAGMENT = /* glsl */ `
     float alpha = radialMask * wisp;
 
     // Camada superior mais leve e translúcida; fronteira mais suave para misturar com floresta/pedra
-    float layerAlpha = mix(0.76, 0.62, vLayer);
+    // Reforma 4X: névoa discreta e sépia sobre o papel de mapa escuro (o desconhecido não pode ser a área mais clara)
+    float layerAlpha = mix(0.46, 0.34, vLayer);
     alpha *= mix(layerAlpha, layerAlpha * 0.92, vFrontier);
     if (alpha < 0.015) discard;
 
@@ -113,7 +114,7 @@ const VOLUMETRIC_MIST_FRAGMENT = /* glsl */ `
 
     vec3 col = mix(uMistShadowColor, uMistWarmColor, smoothstep(0.18, 0.88, sunLit));
     // Realce quente nas cristas de névoa iluminadas pelo sol baixo
-    col += vec3(0.18, 0.14, 0.07) * smoothstep(0.56, 0.96, sunLit) * (0.45 + 0.55 * vLayer);
+    col += vec3(0.05, 0.038, 0.02) * smoothstep(0.56, 0.96, sunLit) * (0.45 + 0.55 * vLayer);
 
     gl_FragColor = vec4(col, alpha);
     #include <tonemapping_fragment>
@@ -163,7 +164,7 @@ const SKY_CLOUD_FRAGMENT = /* glsl */ `
     float n = sNoise(vUv * 3.8 + vec2(uTime * 0.04, 0.0)) * 0.65 + sNoise(vUv * 7.5) * 0.35;
     float alpha = mask * smoothstep(0.32, 0.85, n) * uOpacity;
     if (alpha < 0.01) discard;
-    vec3 col = mix(vec3(0.68, 0.62, 0.54), vec3(0.98, 0.91, 0.78), smoothstep(0.35, 0.9, n));
+    vec3 col = mix(vec3(0.2, 0.16, 0.1), vec3(0.42, 0.34, 0.23), smoothstep(0.35, 0.9, n));
     gl_FragColor = vec4(col, alpha);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
@@ -233,8 +234,8 @@ export class CloudSystem {
     uTime: { value: 0 },
     uSunDir: { value: SUN_DIR.clone() },
     // Cores em espaço linear para névoa quente sob sol baixo ACESFilmic
-    uMistWarmColor: { value: new THREE.Color(1.06, 1.00, 0.90) },
-    uMistShadowColor: { value: new THREE.Color(0.62, 0.58, 0.52) },
+    uMistWarmColor: { value: new THREE.Color(0.4, 0.32, 0.21) },
+    uMistShadowColor: { value: new THREE.Color(0.17, 0.13, 0.08) },
   }
   private skyUniforms = {
     uTime: { value: 0 },

@@ -8,15 +8,18 @@ import type { GltfPreloadSpec } from './assets/GltfLibrary'
 import {
   BIOME_ORGANIC_COLORS,
   createBeveledHexTileGeometry,
-  createLimestoneTileMaterial,
+  createMapPaperTileMaterial,
   createMountainRockMaterial,
   createTerrainTileMaterial,
 } from './TileGeometry'
 import {
   buildVegetationMeshes,
   collectTileVegetation,
+  writeVegetationInstance,
+  type VegetationInstanceRef,
   type VegetationPlacement,
 } from './VegetationBuilder'
+import { createHexFrame, createOverlayMaterial, displayColor, OverlayBuilder } from './HexOverlay'
 import {
   buildCoastDistanceTexture,
   WATER_FRAGMENT_SHADER,
@@ -30,8 +33,97 @@ export type MapMeshQuality = 'baixa' | 'media' | 'alta'
 
 const SHALLOW_WATER_COLOR = new THREE.Color('#46b8c4')
 const DEEP_WATER_COLOR = new THREE.Color('#135869')
-const EXPLORED_FOG_TINT = new THREE.Color('#6b5340')
-const EXPLORED_ATLAS_TINT = new THREE.Color('#b5a694')
+/** Névoa "já visto": escurecer 25% (multiplicador para malhas texturizadas, que não passam pelo HSL) */
+const EXPLORED_ATLAS_TINT = new THREE.Color().setHSL(0, 0, 0.75)
+/** Névoa "nunca visto": papel de mapa antigo escuro */
+const UNSEEN_PAPER_A = new THREE.Color('#7d6b4e')
+const UNSEEN_PAPER_B = new THREE.Color('#6f5e44')
+/** Nível da lâmina d'água: sobreposições em hexágonos de água ficam acima dela */
+const WATER_SURFACE_Y = 0.165
+
+const REACH_COLOR = new THREE.Color('#42e0c8')
+const ATTACK_COLOR = new THREE.Color('#ff4d5a')
+const SELECT_COLOR = new THREE.Color('#ffe97d')
+// Cores compensadas para o tone mapping: na tela saem exatamente estes valores (ver `displayColor`)
+const PIP_BACKING = displayColor('#140C07')
+const YIELD_COLORS = {
+  food: displayColor('#5BC486'),
+  production: displayColor('#C98A4B'),
+  gold: displayColor('#ECC468'),
+  science: displayColor('#5BA4DA'),
+} as const
+/** Pips da lente de rendimentos: pequeno vale 1, grande vale 5 */
+const PIP_RADIUS_SMALL = 0.092
+const PIP_RADIUS_BIG = 0.147
+const PIP_OUTLINE = 0.03
+const PIP_GAP = 0.05
+const PIP_ROW_GAP = 0.27
+/**
+ * Véu do alcance de movimento: quem marca a região é o contorno do perímetro. A mistura acontece em luz linear
+ * ANTES do tone mapping, onde o terreno vale pouco: 5% de verde-água aqui equivale na tela a um véu de ~16%
+ * (com 16% de alfa o terreno ficava leitoso).
+ */
+const REACH_FILL_ALPHA = 0.05
+const HEX_FRAME = createHexFrame(1.0)
+
+/** Altura máxima do topo de uma serra acima do chão do hexágono (a capital com castelo tem 1,5 R) */
+const MOUNTAIN_MAX_HEIGHT = 1.0
+/** Morro com ocupante: quanto sobra da altura (vira um calombo sob o disco) */
+const HILL_OCCUPIED_HEIGHT = 0.12
+/** Serra com ocupante ou recurso: escala e recuo para o fundo do hexágono */
+const MOUNTAIN_OCCUPIED_SCALE = 0.42
+const MOUNTAIN_OCCUPIED_PUSH = 0.5
+
+interface ReliefInstanceRef {
+  readonly mesh: THREE.InstancedMesh
+  readonly index: number
+  readonly kind: 'hill' | 'mountain'
+  readonly x: number
+  readonly y: number
+  readonly z: number
+  readonly rotY: number
+  readonly scaleXZ: number
+  readonly scaleY: number
+  /** Fator mínimo fixo (hexágono com recurso à vista: o relevo já nasce recuado) */
+  readonly baseFactor: number
+}
+
+const reliefDummy = new THREE.Object3D()
+
+/** Regrava a matriz do morro/serra com fator de ocupação `f` (0 = inteiro, 1 = abaixado ou recuado). */
+function writeReliefInstance(ref: ReliefInstanceRef, factor: number): void {
+  const f = Math.max(ref.baseFactor, factor)
+  if (ref.kind === 'hill') {
+    reliefDummy.position.set(ref.x, ref.y, ref.z)
+    reliefDummy.scale.set(ref.scaleXZ, ref.scaleY * (1 + (HILL_OCCUPIED_HEIGHT - 1) * f), ref.scaleXZ)
+  } else {
+    const k = 1 + (MOUNTAIN_OCCUPIED_SCALE - 1) * f
+    reliefDummy.position.set(ref.x, ref.y, ref.z - MOUNTAIN_OCCUPIED_PUSH * f)
+    reliefDummy.scale.set(ref.scaleXZ * k, ref.scaleY * k, ref.scaleXZ * k)
+  }
+  reliefDummy.rotation.set(0, ref.rotY, 0)
+  reliefDummy.updateMatrix()
+  ref.mesh.setMatrixAt(ref.index, reliefDummy.matrix)
+  ref.mesh.instanceMatrix.needsUpdate = true
+}
+
+export type LensMode = 'none' | 'yields' | 'resources' | 'political'
+
+export interface LensYieldEntry {
+  readonly q: number
+  readonly r: number
+  readonly food: number
+  readonly production: number
+  readonly gold: number
+  readonly science: number
+}
+
+/** Dessatura 60% e escurece 25% (tratamento do terreno já visto, fora da visão atual). */
+function applyExploredTreatment(c: THREE.Color): void {
+  const hsl = { h: 0, s: 0, l: 0 }
+  c.getHSL(hsl)
+  c.setHSL(hsl.h, hsl.s * 0.4, hsl.l * 0.75)
+}
 
 const PACK_A_BASE = './assets/packs/kaykit-medieval-hexagon'
 const LAND_ATLAS_BIOMES = ['amazonia', 'mata_atlantica', 'cerrado', 'caatinga', 'pantanal', 'pampa'] as const
@@ -104,6 +196,7 @@ export class MapMesh {
   private landTileMesh: THREE.InstancedMesh | null = null
   private fogStoneTileMesh: THREE.InstancedMesh | null = null
   private rimStoneDecoMesh: THREE.InstancedMesh | null = null
+  private fogUnderlayMesh: THREE.InstancedMesh | null = null
   private beveledHexGeo: THREE.BufferGeometry = createBeveledHexTileGeometry(HEX_RADIUS)
   private gltfLibrary: GltfLibrary
   private gltfInstancedMeshes: THREE.InstancedMesh[] = []
@@ -116,6 +209,16 @@ export class MapMesh {
   private phase1Ready = false
   private vegetationMeshes: THREE.InstancedMesh[] = []
   private vegetationMaterials: THREE.Material[] = []
+  /** Plantas de cada hexágono (para abrir clareira sem refazer a vegetação) */
+  private vegetationByTile = new Map<HexKey, VegetationInstanceRef[]>()
+  private frontKeysTmp = new Set<HexKey>()
+  /** Morro ou serra instanciado de cada hexágono (abaixa ou recua enquanto houver ocupante) */
+  private reliefByTile = new Map<HexKey, ReliefInstanceRef>()
+  /**
+   * Clareiras em vigor: fator atual e alvo do hexágono ocupado (`cur`/`target`, 1 = aberta) e do hexágono que
+   * fica entre a câmera e um ocupante (`front`/`frontTarget`). Sobrevive ao `rebuild`.
+   */
+  private vegetationClearings = new Map<HexKey, { cur: number; target: number; front: number; frontTarget: number }>()
   private hillConeMesh: THREE.InstancedMesh | null = null
   private coastDistTex: THREE.DataTexture | null = null
   private borderGroup = new THREE.Group()
@@ -123,6 +226,13 @@ export class MapMesh {
   private resourceGroup = new THREE.Group()
   private highlightGroup = new THREE.Group()
   private hoverPathGroup = new THREE.Group()
+  private lensGroup = new THREE.Group()
+  private pathPreviewGroup = new THREE.Group()
+  private attackPulseMaterial: THREE.MeshBasicMaterial | null = null
+  private lensMode: LensMode = 'none'
+  private lensYields: readonly LensYieldEntry[] = []
+  private ctx: { state: GameState; viewerPlayerId: string; data: GameData } | null = null
+  private pipGeo: THREE.BufferGeometry | null = null
   private animatedResources: Array<{ mesh: THREE.Object3D; baseY: number; phase: number }> = []
   private waterPlane: THREE.Mesh | null = null
   private waterUniforms = {
@@ -151,6 +261,8 @@ export class MapMesh {
       this.resourceGroup,
       this.highlightGroup,
       this.hoverPathGroup,
+      this.lensGroup,
+      this.pathPreviewGroup,
     )
   }
 
@@ -202,8 +314,19 @@ export class MapMesh {
     return this.getTileHeight(tile)
   }
 
+  /** Onde a base de uma unidade se apoia: no chão ou, em hexágono de água, boiando na linha d'água. */
+  getActorSurfaceY(tile: HexTile): number {
+    return Math.max(this.getTileSurfaceY(tile), WATER_SURFACE_Y - 0.015)
+  }
+
+  /** Altura em que uma sobreposição plana deve ficar sobre o hexágono (acima da água nos hexágonos de mar). */
+  private overlayY(tile: HexTile, lift: number): number {
+    return Math.max(this.getTileSurfaceY(tile), WATER_SURFACE_Y) + lift
+  }
+
   rebuild(state: GameState, viewerPlayerId: string, data: GameData): void {
     this.clearMeshes()
+    this.ctx = { state, viewerPlayerId, data }
     const viewer = state.players.find(p => p.id === viewerPlayerId) ?? state.players[0]
     const tiles = Object.values(state.tiles)
     this.tileKeys = tiles.map(t => hexKey(t.q, t.r))
@@ -309,11 +432,11 @@ export class MapMesh {
     const waterSeabedEntries: Array<{ key: HexKey; x: number; z: number; col: THREE.Color }> = []
     const gltfHillBuckets = new Map<
       string,
-      Array<{ x: number; y: number; z: number; rotY: number; scaleXZ: number; scaleY: number; tint: THREE.Color }>
+      Array<{ key: HexKey; x: number; y: number; z: number; rotY: number; scaleXZ: number; scaleY: number; tint: THREE.Color }>
     >()
     const gltfMountainBuckets = new Map<
       string,
-      Array<{ x: number; y: number; z: number; rotY: number; scale: number; tint: THREE.Color }>
+      Array<{ key: HexKey; x: number; y: number; z: number; rotY: number; scale: number; maxHeight: number; baseFactor: number; tint: THREE.Color }>
     >()
     const parchmentRockBuckets = new Map<
       string,
@@ -337,7 +460,7 @@ export class MapMesh {
 
       const fog = viewer ? (viewer.fog[hexKey(tile.q, tile.r)] ?? 0) : 2
       const tileKey = hexKey(tile.q, tile.r)
-      const h = fog === 0 ? 0.22 : this.getTileHeight(tile)
+      const h = fog === 0 ? 0.2 : this.getTileHeight(tile)
       const coastDist = tile.biome === 'agua' ? (waterDistToLand.get(tileKey) ?? 3) : 0
       let treeBaseY = h
 
@@ -361,7 +484,7 @@ export class MapMesh {
         this.tileSkirtMesh!.setMatrixAt(index, dummy.matrix)
 
         if (fog === 0) {
-          skirtCol.set('#d2bc95')
+          skirtCol.copy(UNSEEN_PAPER_B).multiplyScalar(0.7)
         } else if (tile.relief === 'serra') {
           skirtCol.set('#635445')
         } else if (tile.relief === 'colina') {
@@ -371,7 +494,7 @@ export class MapMesh {
         } else {
           skirtCol.copy(col).multiplyScalar(0.68)
         }
-        if (fog === 1) skirtCol.lerp(EXPLORED_FOG_TINT, 0.35)
+        if (fog === 1) applyExploredTreatment(skirtCol)
         this.tileSkirtMesh!.setColorAt(index, skirtCol)
       } else if (fog === 0) {
         // Fase 6: Tile de pedra clara chanfrada com variação de altura nas margens (substitui hexágonos lisos)
@@ -388,19 +511,13 @@ export class MapMesh {
 
         const hSeed = this.hashTile(tile.q, tile.r, 5)
         const hSeed2 = this.hashTile(tile.q, tile.r, 17)
-        // Margens externas e encontros com água ganham blocos mais altos e esculturais como moldura de pedra
-        const stoneTopY = isMapEdge
-          ? 0.36 + hSeed * 0.24
-          : isNearWater
-            ? 0.30 + hSeed * 0.16
-            : isFrontier
-              ? 0.27 + hSeed * 0.12
-              : 0.24 + hSeed * 0.11
+        // Papel de mapa antigo: folha plana e escura; só a margem externa sobe um pouco, como borda enrolada
+        void isNearWater
+        void isFrontier
+        const stoneTopY = isMapEdge ? 0.235 + hSeed * 0.05 : 0.2 + hSeed * 0.012
 
-        const stoneCol = new THREE.Color('#dcc8a4')
-        const lum = isMapEdge ? 0.96 + (hSeed2 - 0.5) * 0.12 : 0.91 + (hSeed2 - 0.5) * 0.10
-        stoneCol.multiplyScalar(lum)
-        if (isMapEdge) stoneCol.lerp(new THREE.Color('#e8d9bc'), 0.24)
+        const stoneCol = UNSEEN_PAPER_A.clone().lerp(UNSEEN_PAPER_B, hSeed2)
+        if (isMapEdge) stoneCol.multiplyScalar(0.92)
 
         fogStoneEntries.push({
           key: tileKey,
@@ -421,8 +538,8 @@ export class MapMesh {
             // Cria agrupamentos orgânicos de rochedos claros na margem (56% dos slots externos)
             if (rHash > 0.44) {
               const pos = axialToWorld(nb, HEX_RADIUS)
-              const rimY = 0.28 + this.hashTile(nb.q, nb.r, 31) * 0.36
-              const rimCol = new THREE.Color('#e2d0ae').multiplyScalar(0.92 + rHash * 0.14)
+              const rimY = 0.2 + this.hashTile(nb.q, nb.r, 31) * 0.1
+              const rimCol = UNSEEN_PAPER_B.clone().multiplyScalar(0.8 + rHash * 0.12)
               rimDecoStones.push({
                 x: pos.x,
                 y: rimY,
@@ -472,6 +589,7 @@ export class MapMesh {
           const hb = gltfHillBuckets.get(bKey) ?? []
           const rotStep = (Math.floor(this.hashTile(tile.q, tile.r, 13) * 6) * Math.PI) / 3
           hb.push({
+            key: tileKey,
             x,
             y: tileTopY - 0.02,
             z,
@@ -483,7 +601,7 @@ export class MapMesh {
           gltfHillBuckets.set(bKey, hb)
         }
 
-        if (tile.relief === 'serra' && hasGltfMountains) {
+        if (tile.relief === 'serra' && hasGltfMountains && !tile.cityId) {
           const mv = this.hashTile(tile.q, tile.r, 15)
           const mountainPool =
             this.quality === 'baixa'
@@ -498,11 +616,16 @@ export class MapMesh {
           const mtnTint = new THREE.Color('#ffffff').multiplyScalar(0.92 + (mv - 0.5) * 0.16)
           if (fog === 1) mtnTint.multiply(EXPLORED_ATLAS_TINT)
           mb.push({
+            key: tileKey,
             x,
             y: tileTopY - 0.015,
             z,
             rotY: rotStep,
             scale: 0.84 + (mv - 0.5) * 0.14,
+            // Serra é o relevo mais alto, mas fica abaixo do castelo da capital (hierarquia: cidade > relevo)
+            maxHeight: MOUNTAIN_MAX_HEIGHT - 0.16 + mv * 0.16,
+            // Recurso à vista numa serra: ela nasce menor e recuada, o marcador fica na frente
+            baseFactor: tile.resource && fog > 0 ? 0.4 : 0,
             tint: mtnTint,
           })
           gltfMountainBuckets.set(bKey, mb)
@@ -512,7 +635,14 @@ export class MapMesh {
       if (fog === 0) return
 
       // Vegetação multi-espécie (palmeira, árvore grande, arbusto, mata densa + variantes regionais)
+      const firstPlant = vegetationPlacements.length
       collectTileVegetation(tile, x, treeBaseY, z, fog, this.quality, vegetationPlacements)
+      for (let vi = firstPlant; vi < vegetationPlacements.length; vi += 1) {
+        const plant = vegetationPlacements[vi]!
+        plant.tileKey = tileKey
+        plant.cx = x
+        plant.cz = z
+      }
 
       // Serras com múltiplos picos rochosos em destaque de diorama
       if (tile.relief === 'serra' && !hasGltfMountains) {
@@ -568,8 +698,9 @@ export class MapMesh {
             flatShading: true,
           }),
         )
-        const baseY = h + 0.22
-        marker.position.set(x + 0.36, baseY, z - 0.28)
+        const onMountain = tile.relief === 'serra'
+        const baseY = h + (onMountain ? 0.36 : 0.22)
+        marker.position.set(x + (onMountain ? 0.3 : 0.36), baseY, z + (onMountain ? 0.5 : -0.28))
         marker.castShadow = true
         marker.raycast = () => {}
         this.resourceGroup.add(marker)
@@ -655,28 +786,9 @@ export class MapMesh {
         this.riverGroup.add(roadDisc)
       }
 
-      // Fronteira colorida luminosa na cor da tribo dona do hexágono
-      if (tile.ownerId && fog > 0) {
-        const owner = state.players.find(p => p.id === tile.ownerId)
-        const tribe = owner ? data.tribes[owner.tribeId] : undefined
-        if (tribe) {
-          const ringGeo = new THREE.RingGeometry(HEX_RADIUS * 0.83, HEX_RADIUS * 0.955, 6)
-          const ringMat = new THREE.MeshBasicMaterial({
-            color: tribe.primaryColor,
-            side: THREE.DoubleSide,
-            transparent: true,
-            opacity: fog === 2 ? 0.78 : 0.36,
-            toneMapped: false,
-          })
-          const ring = new THREE.Mesh(ringGeo, ringMat)
-          ring.rotation.x = -Math.PI / 2
-          ring.rotation.z = Math.PI / 6
-          ring.position.set(x, h + 0.026, z)
-          ring.raycast = () => {}
-          this.borderGroup.add(ring)
-        }
-      }
     })
+
+    this.rebuildBorders(state, viewer, data)
 
     if (!useGltfTiles && this.tileMesh && this.tileSkirtMesh) {
       this.tileMesh.instanceMatrix.needsUpdate = true
@@ -711,7 +823,7 @@ export class MapMesh {
 
       // 1a-pedra-clara. Tiles de pedra calcária clara chanfrados para fim do mapa / áreas inexploradas
       if (fogStoneEntries.length > 0) {
-        const limestoneMat = createLimestoneTileMaterial(this.quality)
+        const limestoneMat = createMapPaperTileMaterial(this.quality)
         this.fogStoneTileMesh = new THREE.InstancedMesh(this.beveledHexGeo, limestoneMat, fogStoneEntries.length)
         this.fogStoneTileMesh.receiveShadow = this.quality !== 'baixa'
         this.fogStoneTileMesh.castShadow = this.quality !== 'baixa'
@@ -731,6 +843,24 @@ export class MapMesh {
         this.group.add(this.fogStoneTileMesh)
         this.raycastTargets.push(this.fogStoneTileMesh)
         this.raycastKeysMap.set(this.fogStoneTileMesh, fKeys)
+
+        // Forro escuro sob a folha: fecha as frestas entre hexágonos (por onde vazava a espuma clara do mar)
+        // e faz as juntas lerem como linhas de grade discretas
+        const underGeo = new THREE.CircleGeometry(HEX_RADIUS * 1.03, 6)
+        underGeo.rotateX(-Math.PI / 2)
+        underGeo.rotateY(Math.PI / 6)
+        const underMat = new THREE.MeshBasicMaterial({ color: '#4f4230' })
+        this.fogUnderlayMesh = new THREE.InstancedMesh(underGeo, underMat, fogStoneEntries.length)
+        this.fogUnderlayMesh.raycast = () => {}
+        fogStoneEntries.forEach((e, idx) => {
+          dummy.position.set(e.x, 0.178, e.z)
+          dummy.rotation.set(0, 0, 0)
+          dummy.scale.set(1, 1, 1)
+          dummy.updateMatrix()
+          this.fogUnderlayMesh!.setMatrixAt(idx, dummy.matrix)
+        })
+        this.fogUnderlayMesh.instanceMatrix.needsUpdate = true
+        this.group.add(this.fogUnderlayMesh)
 
         if (rimDecoStones.length > 0) {
           this.rimStoneDecoMesh = new THREE.InstancedMesh(this.beveledHexGeo, limestoneMat, rimDecoStones.length)
@@ -834,11 +964,9 @@ export class MapMesh {
         inst.receiveShadow = this.quality !== 'baixa'
         inst.raycast = () => {}
         entries.forEach((e, idx) => {
-          dummy.position.set(e.x, e.y, e.z)
-          dummy.rotation.set(0, e.rotY, 0)
-          dummy.scale.set(e.scaleXZ, e.scaleY, e.scaleXZ)
-          dummy.updateMatrix()
-          inst.setMatrixAt(idx, dummy.matrix)
+          const ref: ReliefInstanceRef = { mesh: inst, index: idx, kind: 'hill', x: e.x, y: e.y, z: e.z, rotY: e.rotY, scaleXZ: e.scaleXZ, scaleY: e.scaleY, baseFactor: 0 }
+          this.reliefByTile.set(e.key, ref)
+          writeReliefInstance(ref, this.vegetationClearings.get(e.key)?.cur ?? 0)
           inst.setColorAt(idx, e.tint)
         })
         inst.instanceMatrix.needsUpdate = true
@@ -862,12 +990,14 @@ export class MapMesh {
         inst.castShadow = this.quality !== 'baixa'
         inst.receiveShadow = this.quality !== 'baixa'
         inst.raycast = () => {}
+        if (!tpl.geometry.boundingBox) tpl.geometry.computeBoundingBox()
+        const rawHeight = Math.max(0.01, tpl.geometry.boundingBox?.max.y ?? 1)
         entries.forEach((e, idx) => {
-          dummy.position.set(e.x, e.y, e.z)
-          dummy.rotation.set(0, e.rotY, 0)
-          dummy.scale.set(e.scale, e.scale, e.scale)
-          dummy.updateMatrix()
-          inst.setMatrixAt(idx, dummy.matrix)
+          // Só a altura é limitada: a base continua enchendo o hexágono
+          const scaleY = Math.min(e.scale, e.maxHeight / rawHeight)
+          const ref: ReliefInstanceRef = { mesh: inst, index: idx, kind: 'mountain', x: e.x, y: e.y, z: e.z, rotY: e.rotY, scaleXZ: e.scale, scaleY, baseFactor: e.baseFactor }
+          this.reliefByTile.set(e.key, ref)
+          writeReliefInstance(ref, this.vegetationClearings.get(e.key)?.cur ?? 0)
           inst.setColorAt(idx, e.tint)
         })
         inst.instanceMatrix.needsUpdate = true
@@ -905,6 +1035,17 @@ export class MapMesh {
       this.vegetationMaterials = built.materials
       for (const m of built.meshes) {
         this.group.add(m)
+      }
+      for (const ref of built.instances) {
+        const key = ref.placement.tileKey
+        if (!key) continue
+        const list = this.vegetationByTile.get(key)
+        if (list) list.push(ref)
+        else this.vegetationByTile.set(key, [ref])
+      }
+      // A vegetação acabou de ser refeita inteira: as clareiras já abertas voltam no mesmo quadro
+      for (const [key, clearing] of this.vegetationClearings) {
+        if (clearing.cur > 0 || clearing.front > 0) this.writeTileVegetation(key, clearing.cur, clearing.front)
       }
     }
 
@@ -965,46 +1106,397 @@ export class MapMesh {
     this.waterPlane.position.set((minX + maxX) / 2, 0.165, (minZ + maxZ) / 2)
     this.waterPlane.raycast = () => {}
     this.group.add(this.waterPlane)
+
+    this.rebuildLens()
   }
 
-  updateHighlights(state: GameState, highlights: HighlightSet): void {
-    while (this.highlightGroup.children.length > 0) {
-      const child = this.highlightGroup.children[0]!
-      this.highlightGroup.remove(child)
-      if (child instanceof THREE.Mesh) {
-        child.geometry.dispose()
-        ;(child.material as THREE.Material).dispose()
+  /**
+   * Fronteira como contorno do território: só nas arestas cujo vizinho tem outro dono (ou nenhum), com
+   * 0,07 R na cor do estado e uma faixa interna a 22%. Uma única malha para todos os jogadores.
+   */
+  private rebuildBorders(
+    state: GameState,
+    viewer: GameState['players'][number] | undefined,
+    data: GameData,
+  ): void {
+    const builder = new OverlayBuilder(HEX_FRAME)
+    const colorByOwner = new Map<string, THREE.Color | null>()
+    const ownerColor = (ownerId: string): THREE.Color | null => {
+      const cached = colorByOwner.get(ownerId)
+      if (cached !== undefined) return cached
+      const owner = state.players.find(p => p.id === ownerId)
+      const tribe = owner ? data.tribes[owner.tribeId] : undefined
+      const c = tribe ? new THREE.Color(tribe.primaryColor) : null
+      colorByOwner.set(ownerId, c)
+      return c
+    }
+    for (const tile of Object.values(state.tiles)) {
+      if (!tile.ownerId) continue
+      const fog = viewer ? (viewer.fog[hexKey(tile.q, tile.r)] ?? 0) : 2
+      if (fog === 0) continue
+      const color = ownerColor(tile.ownerId)
+      if (!color) continue
+      const neighbors = hexNeighbors(tile)
+      const isBorder = neighbors.map(nb => state.tiles[hexKey(nb.q, nb.r)]?.ownerId !== tile.ownerId)
+      if (!isBorder.some(Boolean)) continue
+      const { x, z } = axialToWorld(tile, HEX_RADIUS)
+      const y = this.overlayY(tile, 0.028)
+      const dim = fog === 2 ? 1 : 0.5
+      const active = (j: number): boolean => isBorder[j] === true
+      for (let i = 0; i < 6; i += 1) {
+        if (!isBorder[i]) continue
+        builder.addEdgeStrip(x, y, z, i, 0.01, 0.08, active, color, 0.95 * dim)
+        builder.addEdgeStrip(x, y, z, i, 0.08, 0.3, active, color, 0.22 * dim)
       }
     }
+    if (builder.isEmpty) return
+    const mesh = new THREE.Mesh(builder.build(), createOverlayMaterial({ offset: -1 }))
+    mesh.raycast = () => {}
+    mesh.renderOrder = 2
+    this.borderGroup.add(mesh)
+  }
 
-    const addHexRing = (coord: AxialCoord, color: string, opacity: number, inner = 0.68, outer = 0.94, pulse = false) => {
-      const tile = state.tiles[coordKey(coord)]
-      if (!tile) return
-      const { x, z } = axialToWorld(coord, HEX_RADIUS)
-      const h = this.getTileSurfaceY(tile)
-      const ring = new THREE.Mesh(
-        new THREE.RingGeometry(HEX_RADIUS * inner, HEX_RADIUS * outer, 6),
-        new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide, transparent: true, opacity, depthWrite: false, toneMapped: false }),
-      )
-      ring.rotation.x = -Math.PI / 2
-      ring.rotation.z = Math.PI / 6
-      ring.position.set(x, h + 0.052, z)
-      ring.userData.pulse = pulse
-      ring.userData.baseOpacity = opacity
-      ring.raycast = () => {}
-      this.highlightGroup.add(ring)
+  /** Ativa uma lente de mapa; em 'yields' recebe os rendimentos por hexágono. */
+  /**
+   * Hexágonos onde há unidade ou ator em cena: a vegetação deles encolhe e vai para a borda (e volta quando
+   * o hexágono esvazia). Só as instâncias desses hexágonos são regravadas, com transição curta.
+   */
+  setVegetationClearings(keys: ReadonlySet<HexKey>): void {
+    // Os 2 vizinhos do lado da câmera padrão (+Z): as copas deles tapariam a base do ocupante
+    const frontKeys = this.frontKeysTmp
+    frontKeys.clear()
+    for (const key of keys) {
+      const sep = key.indexOf(',')
+      const q = Number(key.slice(0, sep))
+      const r = Number(key.slice(sep + 1))
+      const a = hexKey(q, r + 1)
+      const b = hexKey(q - 1, r + 1)
+      if (!keys.has(a)) frontKeys.add(a)
+      if (!keys.has(b)) frontKeys.add(b)
+    }
+    const track = (key: HexKey): { cur: number; target: number; front: number; frontTarget: number } | null => {
+      let clearing = this.vegetationClearings.get(key)
+      if (!clearing && (this.vegetationByTile.has(key) || this.reliefByTile.has(key))) {
+        clearing = { cur: 0, target: 0, front: 0, frontTarget: 0 }
+        this.vegetationClearings.set(key, clearing)
+      }
+      return clearing ?? null
+    }
+    for (const key of keys) {
+      const clearing = track(key)
+      if (clearing) clearing.target = 1
+    }
+    for (const key of frontKeys) {
+      if (!this.vegetationByTile.has(key)) continue
+      const clearing = track(key)
+      if (clearing) clearing.frontTarget = 1
+    }
+    for (const [key, clearing] of this.vegetationClearings) {
+      if (!keys.has(key)) clearing.target = 0
+      if (!frontKeys.has(key)) clearing.frontTarget = 0
+    }
+  }
+
+  private writeTileVegetation(key: HexKey, factor: number, front: number): void {
+    // Suaviza a entrada e a saída da clareira
+    const eased = factor * factor * (3 - 2 * factor)
+    const easedFront = front * front * (3 - 2 * front)
+    const refs = this.vegetationByTile.get(key)
+    if (refs) {
+      for (const ref of refs) {
+        writeVegetationInstance(ref, eased, easedFront)
+        for (const mesh of ref.meshes) mesh.instanceMatrix.needsUpdate = true
+      }
+    }
+    const relief = this.reliefByTile.get(key)
+    if (relief) writeReliefInstance(relief, eased)
+  }
+
+  private stepVegetationClearings(dt: number): void {
+    if (this.vegetationClearings.size === 0) return
+    const step = this.reducedMotion ? 1 : dt / 0.24
+    const approach = (cur: number, target: number): number =>
+      cur < target ? Math.min(target, cur + step) : Math.max(target, cur - step)
+    for (const [key, clearing] of this.vegetationClearings) {
+      if (clearing.cur === clearing.target && clearing.front === clearing.frontTarget) {
+        if (clearing.target === 0 && clearing.frontTarget === 0) this.vegetationClearings.delete(key)
+        continue
+      }
+      clearing.cur = approach(clearing.cur, clearing.target)
+      clearing.front = approach(clearing.front, clearing.frontTarget)
+      this.writeTileVegetation(key, clearing.cur, clearing.front)
+    }
+  }
+
+  setLens(mode: LensMode, data?: readonly LensYieldEntry[]): void {
+    this.lensMode = mode
+    if (data) this.lensYields = data
+    else if (mode !== 'yields') this.lensYields = []
+    this.rebuildLens()
+  }
+
+  private clearGroup(grp: THREE.Group): void {
+    while (grp.children.length > 0) {
+      const c = grp.children[0]!
+      grp.remove(c)
+      if (c instanceof THREE.Mesh) {
+        if (c.geometry !== this.pipGeo) c.geometry.dispose()
+        ;(c.material as THREE.Material).dispose()
+      } else if (c instanceof THREE.Sprite) {
+        c.material.map?.dispose()
+        c.material.dispose()
+      }
+    }
+  }
+
+  private getPipGeometry(): THREE.BufferGeometry {
+    if (!this.pipGeo) {
+      this.pipGeo = new THREE.CircleGeometry(1, 14)
+      this.pipGeo.rotateX(-Math.PI / 2)
+    }
+    return this.pipGeo
+  }
+
+  /** Discos planos instanciados (pips de rendimento e pontos de rota): 1 chamada de desenho para todos. */
+  private buildDiscInstances(
+    discs: ReadonlyArray<{ x: number; y: number; z: number; radius: number; color: THREE.Color }>,
+    renderOrder: number,
+  ): THREE.InstancedMesh {
+    // Sem neblina (ela puxava tudo para o creme) e com tone mapping no material: as cores já vêm compensadas
+    const mat = new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, depthTest: false, toneMapped: true, fog: false })
+    const inst = new THREE.InstancedMesh(this.getPipGeometry(), mat, discs.length)
+    const dummy = new THREE.Object3D()
+    discs.forEach((d, i) => {
+      dummy.position.set(d.x, d.y, d.z)
+      dummy.scale.set(d.radius, 1, d.radius)
+      dummy.updateMatrix()
+      inst.setMatrixAt(i, dummy.matrix)
+      inst.setColorAt(i, d.color)
+    })
+    inst.instanceMatrix.needsUpdate = true
+    if (inst.instanceColor) inst.instanceColor.needsUpdate = true
+    inst.renderOrder = renderOrder
+    inst.frustumCulled = false
+    inst.raycast = () => {}
+    return inst
+  }
+
+  private rebuildLens(): void {
+    this.clearGroup(this.lensGroup)
+    const ctx = this.ctx
+    if (!ctx || this.lensMode === 'none') return
+    const { state, data } = ctx
+    const viewer = state.players.find(p => p.id === ctx.viewerPlayerId) ?? state.players[0]
+    const fogOf = (k: HexKey): number => (viewer ? (viewer.fog[k] ?? 0) : 2)
+
+    if (this.lensMode === 'yields') {
+      const discs: Array<{ x: number; y: number; z: number; radius: number; color: THREE.Color }> = []
+      const pips: Array<{ x: number; y: number; z: number; radius: number; color: THREE.Color }> = []
+      for (const entry of this.lensYields) {
+        const k = hexKey(entry.q, entry.r)
+        const tile = state.tiles[k]
+        if (!tile || fogOf(k) === 0) continue
+        const { x, z } = axialToWorld(entry, HEX_RADIUS)
+        const y = this.overlayY(tile, 0.1)
+        const rows = (
+          [
+            ['food', entry.food],
+            ['production', entry.production],
+            ['gold', entry.gold],
+            ['science', entry.science],
+          ] as const
+        ).filter(([, v]) => v > 0)
+        const rowGap = PIP_ROW_GAP
+        rows.forEach(([kind, raw], rowIdx) => {
+          // Pip grande vale 5; no máximo 5 marcas por linha
+          const value = Math.max(0, Math.round(raw))
+          const big = Math.min(5, Math.floor(value / 5))
+          const small = Math.min(5 - big, value % 5)
+          const marks: number[] = [...Array<number>(big).fill(PIP_RADIUS_BIG), ...Array<number>(small).fill(PIP_RADIUS_SMALL)]
+          if (marks.length === 0) return
+          const gap = PIP_GAP
+          const width = marks.reduce((acc, r) => acc + r * 2, 0) + gap * (marks.length - 1)
+          let cursor = -width / 2
+          const rz = z + (rowIdx - (rows.length - 1) / 2) * rowGap
+          for (const r of marks) {
+            const px = x + cursor + r
+            discs.push({ x: px, y, z: rz, radius: r + PIP_OUTLINE, color: PIP_BACKING })
+            pips.push({ x: px, y: y + 0.004, z: rz, radius: r, color: YIELD_COLORS[kind] })
+            cursor += r * 2 + gap
+          }
+        })
+      }
+      // Fundo escuro primeiro, cor por cima (mesma malha: a ordem das instâncias é a ordem de desenho)
+      const all = [...discs, ...pips]
+      if (all.length > 0) this.lensGroup.add(this.buildDiscInstances(all, 8))
+      return
     }
 
-    if (highlights.selected) {
-      addHexRing(highlights.selected, '#ffe97d', 0.96, 0.72, 0.98, true)
+    const builder = new OverlayBuilder(HEX_FRAME)
+    if (this.lensMode === 'political') {
+      const colorByOwner = new Map<string, THREE.Color>()
+      for (const tile of Object.values(state.tiles)) {
+        if (!tile.ownerId) continue
+        if (fogOf(hexKey(tile.q, tile.r)) === 0) continue
+        let color = colorByOwner.get(tile.ownerId)
+        if (!color) {
+          const owner = state.players.find(p => p.id === tile.ownerId)
+          const tribe = owner ? data.tribes[owner.tribeId] : undefined
+          if (!tribe) continue
+          color = new THREE.Color(tribe.primaryColor)
+          colorByOwner.set(tile.ownerId, color)
+        }
+        const { x, z } = axialToWorld(tile, HEX_RADIUS)
+        builder.addHexFill(x, this.overlayY(tile, 0.04), z, color, 0.45, 0)
+      }
+    } else {
+      const catColors = {
+        luxo: new THREE.Color('#ffd147'),
+        estrategico: new THREE.Color('#f06449'),
+        outro: new THREE.Color('#7ae56e'),
+      }
+      for (const tile of Object.values(state.tiles)) {
+        if (!tile.resource) continue
+        if (fogOf(hexKey(tile.q, tile.r)) === 0) continue
+        const cat = data.resources[tile.resource]?.category
+        const color = cat === 'luxo' ? catColors.luxo : cat === 'estrategico' ? catColors.estrategico : catColors.outro
+        const { x, z } = axialToWorld(tile, HEX_RADIUS)
+        const y = this.overlayY(tile, 0.04)
+        builder.addHexFill(x, y, z, color, 0.3, 0.03)
+        builder.addHexOutline(x, y + 0.002, z, 0.03, 0.09, color, 0.95)
+      }
     }
-    for (const k of highlights.reachable) {
+    if (builder.isEmpty) return
+    const mesh = new THREE.Mesh(builder.build(), createOverlayMaterial({ offset: -3 }))
+    mesh.raycast = () => {}
+    mesh.renderOrder = 4
+    this.lensGroup.add(mesh)
+  }
+
+  /**
+   * Prévia de rota: um ponto em cada hexágono do caminho e um menor entre eles, com marca maior no destino.
+   * `turns`, se informado, aparece num selo sobre o destino.
+   */
+  setPathPreview(state: GameState | null, path: readonly AxialCoord[] | null, turns?: number): void {
+    this.clearGroup(this.pathPreviewGroup)
+    const st = state ?? this.ctx?.state ?? null
+    if (!st || !path || path.length < 2) return
+    const pts: THREE.Vector3[] = []
+    for (const c of path) {
+      const tile = st.tiles[coordKey(c)]
+      if (!tile) continue
+      const { x, z } = axialToWorld(c, HEX_RADIUS)
+      pts.push(new THREE.Vector3(x, this.overlayY(tile, 0.12), z))
+    }
+    if (pts.length < 2) return
+    const dotColor = new THREE.Color('#fff1c9')
+    const backs: Array<{ x: number; y: number; z: number; radius: number; color: THREE.Color }> = []
+    const dots: Array<{ x: number; y: number; z: number; radius: number; color: THREE.Color }> = []
+    const push = (p: THREE.Vector3, radius: number): void => {
+      backs.push({ x: p.x, y: p.y, z: p.z, radius: radius + 0.028, color: PIP_BACKING })
+      dots.push({ x: p.x, y: p.y + 0.004, z: p.z, radius, color: dotColor })
+    }
+    const mid = new THREE.Vector3()
+    for (let i = 1; i < pts.length; i += 1) {
+      const prev = pts[i - 1]!
+      const cur = pts[i]!
+      push(mid.clone().lerpVectors(prev, cur, 1 / 3), 0.045)
+      push(mid.clone().lerpVectors(prev, cur, 2 / 3), 0.045)
+      push(cur, i === pts.length - 1 ? 0.17 : 0.085)
+    }
+    this.pathPreviewGroup.add(this.buildDiscInstances([...backs, ...dots], 9))
+
+    if (turns !== undefined && Number.isFinite(turns)) {
+      const canvas = document.createElement('canvas')
+      canvas.width = 96
+      canvas.height = 96
+      const c2d = canvas.getContext('2d')
+      if (c2d) {
+        c2d.beginPath()
+        c2d.arc(48, 48, 40, 0, Math.PI * 2)
+        c2d.fillStyle = '#2a1b10'
+        c2d.fill()
+        c2d.lineWidth = 6
+        c2d.strokeStyle = '#F4E9D2'
+        c2d.stroke()
+        c2d.font = '800 50px "Trebuchet MS", "Segoe UI", sans-serif'
+        c2d.textAlign = 'center'
+        c2d.textBaseline = 'middle'
+        c2d.fillStyle = '#fff1c9'
+        c2d.fillText(String(Math.max(1, Math.round(turns))), 48, 51)
+        const tex = new THREE.CanvasTexture(canvas)
+        tex.colorSpace = THREE.SRGBColorSpace
+        const badge = new THREE.Sprite(
+          new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false, toneMapped: false }),
+        )
+        const end = pts[pts.length - 1]!
+        badge.position.set(end.x, end.y + 0.62, end.z)
+        badge.scale.set(0.5, 0.5, 1)
+        badge.renderOrder = 10
+        this.pathPreviewGroup.add(badge)
+      }
+    }
+  }
+
+  /**
+   * Seleção, alcance e alvos em geometria fundida (2 malhas no total, em vez de um anel por hexágono):
+   * alcance = véu leve (REACH_FILL_ALPHA) + contorno fino só no perímetro da região; alvo = contorno de 0,06 R
+   * pulsando a 1,2 Hz.
+   */
+  updateHighlights(state: GameState, highlights: HighlightSet): void {
+    this.clearGroup(this.highlightGroup)
+    this.attackPulseMaterial = null
+
+    const region = new Set<HexKey>(highlights.reachable)
+    const selectedKey = highlights.selected ? coordKey(highlights.selected) : null
+    // A casa de origem faz parte da região: sem isso o perímetro faria um furo em volta da unidade
+    if (selectedKey && region.size > 0) region.add(selectedKey)
+
+    const base = new OverlayBuilder(HEX_FRAME)
+    for (const k of region) {
       const tile = state.tiles[k]
-      if (tile) addHexRing(tile, '#42e0c8', 0.76, 0.58, 0.82, false)
+      if (!tile) continue
+      const { x, z } = axialToWorld(tile, HEX_RADIUS)
+      const y = this.overlayY(tile, 0.05)
+      if (k !== selectedKey) base.addHexFill(x, y, z, REACH_COLOR, REACH_FILL_ALPHA, 0)
+      const neighbors = hexNeighbors(tile)
+      const isRim = neighbors.map(nb => !region.has(hexKey(nb.q, nb.r)))
+      const active = (j: number): boolean => isRim[j] === true
+      for (let i = 0; i < 6; i += 1) {
+        if (isRim[i]) {
+          base.addEdgeStrip(x, y + 0.002, z, i, 0.012, 0.062, active, REACH_COLOR, 0.96)
+          // Esfumado curto para dentro: reforça o perímetro sem pintar o miolo
+          base.addEdgeStrip(x, y + 0.001, z, i, 0.062, 0.2, active, REACH_COLOR, 0.14, 0)
+        }
+      }
     }
+    if (highlights.selected && selectedKey) {
+      const tile = state.tiles[selectedKey]
+      if (tile) {
+        const { x, z } = axialToWorld(tile, HEX_RADIUS)
+        base.addHexOutline(x, this.overlayY(tile, 0.056), z, 0.07, 0.13, SELECT_COLOR, 0.96)
+      }
+    }
+    if (!base.isEmpty) {
+      const mesh = new THREE.Mesh(base.build(), createOverlayMaterial({ offset: -3 }))
+      mesh.raycast = () => {}
+      mesh.renderOrder = 3
+      this.highlightGroup.add(mesh)
+    }
+
+    const attack = new OverlayBuilder(HEX_FRAME)
     for (const k of highlights.attackable) {
       const tile = state.tiles[k]
-      if (tile) addHexRing(tile, '#ff4d5a', 0.92, 0.62, 0.93, true)
+      if (!tile) continue
+      const { x, z } = axialToWorld(tile, HEX_RADIUS)
+      attack.addHexOutline(x, this.overlayY(tile, 0.058), z, 0.025, 0.085, ATTACK_COLOR, 1)
+    }
+    if (!attack.isEmpty) {
+      this.attackPulseMaterial = createOverlayMaterial({ offset: -4 })
+      const mesh = new THREE.Mesh(attack.build(), this.attackPulseMaterial)
+      mesh.raycast = () => {}
+      mesh.renderOrder = 4
+      this.highlightGroup.add(mesh)
     }
   }
 
@@ -1102,6 +1594,7 @@ export class MapMesh {
       this.waterUniforms.uTime.value += dt
     }
     this.animTime += dt
+    this.stepVegetationClearings(dt)
 
     // Subtle floating spin on resource crystals
     for (const item of this.animatedResources) {
@@ -1109,12 +1602,10 @@ export class MapMesh {
       item.mesh.position.y = item.baseY + Math.sin(this.animTime * 2.2 + item.phase) * 0.045
     }
 
-    // Pulse selected/attackable rings
-    for (const child of this.highlightGroup.children) {
-      if (child instanceof THREE.Mesh && child.userData.pulse) {
-        const s = 1 + Math.sin(this.animTime * 4.5) * 0.035
-        child.scale.set(s, s, 1)
-      }
+    // Alvos atacáveis pulsam a 1,2 Hz (opacidade entre 45% e 100%)
+    if (this.attackPulseMaterial) {
+      const pulse = this.reducedMotion ? 1 : 0.5 + 0.5 * Math.sin(this.animTime * Math.PI * 2 * 1.2)
+      this.attackPulseMaterial.opacity = 0.45 + 0.55 * pulse
     }
 
     // Bounce hover target chevron
@@ -1134,8 +1625,8 @@ export class MapMesh {
     coastDist = 0,
   ): void {
     if (fog === 0) {
-      // Cartografia em pergaminho para hexágonos ainda não explorados
-      target.set('#e6d4b1')
+      // Papel de mapa antigo escuro para hexágonos ainda não explorados
+      target.copy(UNSEEN_PAPER_A)
       return
     }
 
@@ -1174,8 +1665,8 @@ export class MapMesh {
     }
 
     if (fog === 1) {
-      // Névoa quente de território já explorado (sépia em vez de cinza frio)
-      target.lerp(EXPLORED_FOG_TINT, 0.35)
+      // Já visto, fora da visão: dessaturar 60% e escurecer 25%
+      applyExploredTreatment(target)
     }
     if (this.colorblindMode !== 'nenhum') {
       target.getHSL(hsl)
@@ -1196,6 +1687,8 @@ export class MapMesh {
     }
     disposeMesh(this.tileMesh)
     disposeMesh(this.tileSkirtMesh)
+    disposeMesh(this.fogUnderlayMesh)
+    this.fogUnderlayMesh = null
     if (this.landTileMesh) {
       this.group.remove(this.landTileMesh)
       // beveledHexGeo é reutilizada entre rebuilds; descartar só o material
@@ -1219,6 +1712,8 @@ export class MapMesh {
       // Geometrias são reutilizadas no cache de VegetationBuilder
     }
     this.vegetationMeshes = []
+    this.vegetationByTile.clear()
+    this.reliefByTile.clear()
     for (const vmat of this.vegetationMaterials) {
       vmat.dispose()
     }
@@ -1246,6 +1741,7 @@ export class MapMesh {
     this.waterPlane = null
     this.animatedResources = []
 
+    this.attackPulseMaterial = null
     for (const grp of [this.borderGroup, this.riverGroup, this.resourceGroup, this.highlightGroup, this.hoverPathGroup]) {
       while (grp.children.length > 0) {
         const c = grp.children[0]!

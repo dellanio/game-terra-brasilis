@@ -58,8 +58,10 @@ describe('Marco M2 — MVP (6 biomas, 6 tribos, Eras 1-3, comércio, povos livre
     p0.gold = 300
 
     // Desconto de 20% em cavalaria para Mato Grosso do Sul
-    const cavCost = getProductionCost(p0, 'unit', 'batedor_montado', data)!
-    expect(cavCost).toBeLessThan(data.units.batedor_montado!.cost)
+    // (Reforma 4X) a unidade única do MS substitui o Batedor Montado, que some da lista
+    expect(getProductionCost(p0, 'unit', 'batedor_montado', data)).toBeNull()
+    const cavCost = getProductionCost(p0, 'unit', 'cavaleiro_guaicuru', data)!
+    expect(cavCost).toBeLessThan(data.units.cavaleiro_guaicuru!.cost)
 
     const cap = Object.values(state.cities).find(c => c.ownerId === p0.id)!
     // Constrói Muralha de Taipa (Fortificação nv.2)

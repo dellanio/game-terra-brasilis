@@ -1,13 +1,94 @@
 import { coordKey, hexDistance, hexInRadius, hexNeighbors } from './hex'
+import type { AxialCoord } from './hex'
+import { loadGameData } from './data/registry'
+import {
+  CENTRO_OESTE_EXTRA_FREE_CITIES,
+  NORDESTE_STABILITY_BONUS_CAP,
+  NORDESTE_STABILITY_BONUS_PER_POINT,
+  NORTE_FOREST_FOOD,
+  NORTE_FOREST_SCIENCE,
+  playerHasDoctrine,
+} from './regions'
 import type {
+  CityFocus,
   CityState,
   DistrictType,
   GameData,
   GameState,
   HexTile,
+  ImprovementType,
   PlayerState,
+  UnitState,
   Yields,
 } from './types'
+
+// ============================================================
+// Números da economia (Reforma 4X, seção 3.1)
+// ============================================================
+
+/** Cada habitante come 1 de comida por turno. */
+export const FOOD_PER_POP = 1
+/**
+ * Custo de crescimento: base + porPop × população + porPopAoQuadrado × população².
+ * A curva é barata no começo (a capital chega a 4 habitantes por volta do turno 12) e cara no fim,
+ * para a população do turno 60 ficar perto da de antes da reforma (D20).
+ */
+export const GROWTH_COST_BASE = 10
+export const GROWTH_COST_PER_POP = 6
+export const GROWTH_COST_PER_POP_SQUARED = 2
+/** Turnos seguidos de saldo negativo com estoque zerado até a cidade perder 1 habitante. */
+export const STARVATION_TURNS = 3
+/** Peso do rendimento escolhido pelo foco da cidade na escolha dos hexágonos. */
+export const CITY_FOCUS_WEIGHT = 2.5
+/** Estabilidade acima de 4 rende +3% de produção e ouro por ponto, até +24%. */
+export const STABILITY_BONUS_PER_POINT = 0.03
+export const STABILITY_BONUS_CAP = 0.24
+/** Ciclos do Brasil: no auge o recurso rende o triplo de ouro; na ressaca rende metade por 8 turnos. */
+export const CYCLE_BOOM_GOLD_MULT = 3
+export const CYCLE_HANGOVER_TURNS = 8
+/** Cidade que trabalha 2 ou mais hexágonos do recurso em ressaca perde 2 de estabilidade. */
+export const CYCLE_HANGOVER_STABILITY = 2
+export const CYCLE_HANGOVER_DEPENDENCY_TILES = 2
+
+/** Recursos em ressaca neste turno (vazio fora da ressaca). */
+export function getHangoverResources(state: GameState): readonly string[] {
+  const cycle = state.economicCycle
+  if (!cycle.hangoverResources?.length || cycle.hangoverUntilTurn === undefined) return []
+  return state.turn < cycle.hangoverUntilTurn ? cycle.hangoverResources : []
+}
+
+/** Quantos hexágonos trabalhados pela cidade têm recurso em ressaca. */
+export function countCityHangoverTiles(city: CityState, state: GameState): number {
+  const hangover = getHangoverResources(state)
+  if (hangover.length === 0) return 0
+  let n = 0
+  for (const tk of city.workedTiles) {
+    const res = state.tiles[tk]?.resource
+    if (res && hangover.includes(res)) n += 1
+  }
+  return n
+}
+
+/** Revolta: começa com estabilidade ≤ -3 e termina quando volta a ≥ -2. */
+export const REVOLT_START_STABILITY = -3
+export const REVOLT_END_STABILITY = -2
+/** Ouro que a Vitória Guardião pede: Partida Padrão (subiu de 450 na Reforma 4X, D20) e partidas de 120 turnos ou mais. */
+export const GUARDIAN_GOLD_GOAL_STANDARD = 1300
+export const GUARDIAN_GOLD_GOAL_LONG = 2600
+/** Multiplicador de rendimento da IA por dificuldade (a diferença maior é de comportamento). */
+export const AI_YIELD_MULTIPLIER = { facil: 0.9, normal: 1.0, dificil: 1.12 } as const
+
+export const CITY_FOCUS_LABELS: Record<CityFocus, string> = {
+  equilibrado: 'Equilibrado',
+  comida: 'Comida',
+  producao: 'Produção',
+  ouro: 'Ouro',
+  ciencia: 'Ciência',
+}
+
+export function getGrowthCost(population: number): number {
+  return GROWTH_COST_BASE + GROWTH_COST_PER_POP * population + GROWTH_COST_PER_POP_SQUARED * population * population
+}
 
 export function emptyYields(): Yields {
   return { food: 0, production: 0, gold: 0, science: 0 }
@@ -55,9 +136,11 @@ export function computeTileYields(
       y.gold += res.bonusYields.gold
       y.science += res.bonusYields.science
 
-      // Ciclo econômico em alta: ouro em dobro para o recurso ativo!
+      // Ciclos do Brasil: no auge o recurso rende o triplo de ouro (mínimo +2); na ressaca, metade (mínimo -1)
       if (state.economicCycle.activeResources.includes(res.id)) {
-        y.gold += Math.max(2, res.bonusYields.gold)
+        y.gold += Math.max(2, res.bonusYields.gold * (CYCLE_BOOM_GOLD_MULT - 1))
+      } else if (getHangoverResources(state).includes(res.id)) {
+        y.gold = Math.max(0, y.gold - Math.max(1, Math.ceil(res.bonusYields.gold / 2)))
       }
     }
   }
@@ -111,6 +194,11 @@ export function computeTileYields(
   // Floresta em pé rende ouro crescente nas eras avançadas (M5 Guardião)
   if (tile.nativeForest && !tile.deforested && owner && owner.era >= 3) {
     y.gold += owner.era - 2
+  }
+  // Doutrina do Norte (Mata em Pé): floresta nativa em pé alimenta e ensina
+  if (tile.nativeForest && !tile.deforested && playerHasDoctrine(owner, data, 'norte')) {
+    y.food += NORTE_FOREST_FOOD
+    y.science += NORTE_FOREST_SCIENCE
   }
 
   // Fenômenos naturais sazonais
@@ -217,15 +305,39 @@ export function computeDistrictAdjacency(
   return y
 }
 
-export function autoAssignWorkedTiles(city: CityState, state: GameState, owner: PlayerState, data: GameData): void {
+const BASE_TILE_WEIGHTS: Yields = { food: 2.2, production: 2.0, gold: 1.1, science: 1.5 }
+const FOCUS_YIELD: Record<CityFocus, keyof Yields | null> = {
+  equilibrado: null,
+  comida: 'food',
+  producao: 'production',
+  ouro: 'gold',
+  ciencia: 'science',
+}
+
+/** Pesos usados na escolha dos hexágonos trabalhados: o foco multiplica por 2,5 o rendimento escolhido. */
+export function getCityTileWeights(focus: CityFocus | undefined): Yields {
+  const w: Yields = { ...BASE_TILE_WEIGHTS }
+  const key = FOCUS_YIELD[focus ?? 'equilibrado']
+  if (key) w[key] *= CITY_FOCUS_WEIGHT
+  return w
+}
+
+export function autoAssignWorkedTiles(
+  city: CityState,
+  state: GameState,
+  owner: PlayerState,
+  data: GameData,
+  focusOverride?: CityFocus,
+): void {
   const centerKey = coordKey(city.coord)
+  const w = getCityTileWeights(focusOverride ?? city.focus)
   const candidates = city.territory
     .filter(k => k !== centerKey)
     .map(k => {
       const tile = state.tiles[k]
       if (!tile) return null
       const y = computeTileYields(tile, state, owner, data)
-      const score = y.food * 2.2 + y.production * 2.0 + y.gold * 1.1 + y.science * 1.5
+      const score = y.food * w.food + y.production * w.production + y.gold * w.gold + y.science * w.science
       return { key: k, score }
     })
     .filter((x): x is { key: string; score: number } => x !== null)
@@ -246,7 +358,9 @@ export function computeCityStability(city: CityState, state: GameState, owner: P
     }
   }
 
-  let stability = 4 + luxuries.size * 2 - Math.max(0, ownedCities.length - 2) * 2
+  // Doutrina do Centro-Oeste (Marcha para o Oeste): 2 cidades a mais antes de a expansão pesar
+  const freeCities = 2 + (playerHasDoctrine(owner, data, 'centro_oeste') ? CENTRO_OESTE_EXTRA_FREE_CITIES : 0)
+  let stability = 4 + luxuries.size * 2 - Math.max(0, ownedCities.length - freeCities) * 2
 
   for (const bId of city.buildings) {
     stability += data.buildings[bId]?.stabilityBonus ?? 0
@@ -285,9 +399,16 @@ export function computeCityStability(city: CityState, state: GameState, owner: P
     stability += leaderEcoStab.value
   }
 
+  // Ressaca do ciclo: quem dependia do recurso que saiu de moda sente o baque
+  if (countCityHangoverTiles(city, state) >= CYCLE_HANGOVER_DEPENDENCY_TILES) stability -= CYCLE_HANGOVER_STABILITY
+
   return Math.max(-5, Math.min(12, stability))
 }
 
+/**
+ * Rendimento bruto da cidade (a comida ainda não desconta o consumo; veja `getCityFoodBalance`).
+ * Se o foco escolhido deixaria a cidade passando fome, os hexágonos são redistribuídos para comida.
+ */
 export function computeCityYields(city: CityState, state: GameState, owner: PlayerState, data: GameData): Yields {
   // Cidade vassala entrega apenas ouro (60% do ouro base) e não exige gestão
   if (city.isVassal) {
@@ -295,6 +416,29 @@ export function computeCityYields(city: CityState, state: GameState, owner: Play
   }
 
   autoAssignWorkedTiles(city, state, owner, data)
+  let total = computeCityYieldsForAssignment(city, state, owner, data)
+  if (total.food < city.population * FOOD_PER_POP && (city.focus ?? 'equilibrado') !== 'comida') {
+    // Ninguém escolhe morrer de fome: a cidade troca hexágonos por comida até fechar a conta
+    autoAssignWorkedTiles(city, state, owner, data, 'comida')
+    total = computeCityYieldsForAssignment(city, state, owner, data)
+  }
+  return total
+}
+
+/** Saldo de comida da cidade: bruto, consumo (1 por habitante) e líquido. */
+export function getCityFoodBalance(
+  city: CityState,
+  state: GameState,
+  owner: PlayerState,
+  data: GameData,
+): { gross: number; consumption: number; net: number } {
+  if (city.isVassal) return { gross: 0, consumption: 0, net: 0 }
+  const gross = computeCityYields(city, state, owner, data).food
+  const consumption = city.population * FOOD_PER_POP
+  return { gross, consumption, net: gross - consumption }
+}
+
+function computeCityYieldsForAssignment(city: CityState, state: GameState, owner: PlayerState, data: GameData): Yields {
   let total = emptyYields()
   // Rendimento base do centro urbano
   total.food += 2
@@ -436,22 +580,180 @@ export function computeCityYields(city: CityState, state: GameState, owner: Play
 
   // Dificuldade da IA (apenas bônus de rendimento, nunca trapaça de visão)
   if (!owner.isHuman) {
-    const aiMult = owner.difficulty === 'dificil' ? 1.22 : owner.difficulty === 'facil' ? 0.85 : 1.0
+    const aiMult = AI_YIELD_MULTIPLIER[owner.difficulty] ?? 1.0
     total.food = Math.max(1, Math.round(total.food * aiMult))
     total.production = Math.max(1, Math.round(total.production * aiMult))
     total.gold = Math.max(1, Math.round(total.gold * aiMult))
     total.science = Math.max(1, Math.round(total.science * aiMult))
   }
 
-  // Penalidade de estabilidade negativa
+  // Estabilidade: negativa multa, acima de 4 rende +3% de produção e ouro por ponto (teto +24%)
   city.stability = computeCityStability(city, state, owner, data)
   if (city.stability < 0) {
     const penalty = Math.max(0.5, 1 + city.stability * 0.12)
     total.production = Math.max(1, Math.floor(total.production * penalty))
     total.gold = Math.max(0, Math.floor(total.gold * penalty))
+  } else {
+    const bonus = getStabilityYieldBonus(city.stability, playerHasDoctrine(owner, data, 'nordeste'))
+    if (bonus > 0) {
+      total.production = Math.round(total.production * (1 + bonus))
+      total.gold = Math.round(total.gold * (1 + bonus))
+    }
   }
 
+  // Cidade em revolta não produz nada
+  if (city.inRevolt) total.production = 0
+
+  // A doutrina do Norte rende meio ponto de ciência por hexágono de mata: a cidade arredonda para baixo
+  total.science = Math.floor(total.science)
+
   return total
+}
+
+/** Bônus de produção e ouro da estabilidade positiva: 3% por ponto acima de 4, teto de 24%. */
+export function getStabilityYieldBonus(stability: number, festaEResistencia = false): number {
+  if (stability <= 4) return 0
+  // Doutrina do Nordeste (Festa e Resistência): taxa e teto próprios (constantes em regions.ts)
+  const perPoint = festaEResistencia ? NORDESTE_STABILITY_BONUS_PER_POINT : STABILITY_BONUS_PER_POINT
+  const cap = festaEResistencia ? NORDESTE_STABILITY_BONUS_CAP : STABILITY_BONUS_CAP
+  return Math.min(cap, Math.round((stability - 4) * perPoint * 100) / 100)
+}
+
+/** Manutenção em ouro das construções de todas as cidades do jogador. */
+export function computeBuildingUpkeep(state: GameState, playerId: string, data: GameData): number {
+  let upkeep = 0
+  for (const city of Object.values(state.cities)) {
+    if (city.ownerId !== playerId || city.isVassal) continue
+    for (const bId of city.buildings) upkeep += data.buildings[bId]?.upkeep ?? 0
+  }
+  return upkeep
+}
+
+/**
+ * Rendimento de um hexágono do ponto de vista de um jogador, para a lente de rendimentos.
+ * Respeita a névoa: devolve `null` para hexágono que o jogador nunca viu.
+ * Usa as regras do dono do hexágono quando ele tem dono, senão as do próprio jogador.
+ */
+export function getTileYieldsForPlayer(
+  state: GameState,
+  playerId: string,
+  coord: AxialCoord,
+  data: GameData = loadGameData(),
+): Yields | null {
+  const k = coordKey(coord)
+  const tile = state.tiles[k]
+  const viewer = state.players.find(p => p.id === playerId)
+  if (!tile || !viewer) return null
+  if ((viewer.fog[k] ?? 0) === 0) return null
+  const owner = tile.ownerId ? (state.players.find(p => p.id === tile.ownerId) ?? viewer) : viewer
+  return computeTileYields(tile, state, owner, data)
+}
+
+// ============================================================
+// Melhorias de terreno: hexágono próprio, tecnologia e bioma ou recurso compatível
+// ============================================================
+
+export interface ImprovementRule {
+  readonly name: string
+  readonly requiredTech?: string
+  /** Biomas onde a melhoria cabe mesmo sem recurso. Vazio = só com recurso ou relevo. */
+  readonly biomes: readonly string[]
+  /** Recursos que aceitam a melhoria (além dos que a pedem em `improvementRequired`). */
+  readonly resources: readonly string[]
+  readonly allowHills?: boolean
+  readonly requiresCoast?: boolean
+}
+
+const LAND_BIOMES = ['amazonia', 'mata_atlantica', 'cerrado', 'caatinga', 'pantanal', 'pampa'] as const
+
+export const IMPROVEMENT_RULES: Record<ImprovementType, ImprovementRule> = {
+  roca: { name: 'Roça', requiredTech: 'roca_mandioca', biomes: LAND_BIOMES, resources: ['mandioca', 'milho', 'feijao'] },
+  fazenda: {
+    name: 'Fazenda',
+    requiredTech: 'engenho_acucar',
+    biomes: ['cerrado', 'pampa', 'mata_atlantica'],
+    resources: ['milho', 'feijao', 'soja'],
+  },
+  curral: { name: 'Curral', biomes: ['pampa', 'cerrado', 'caatinga', 'pantanal'], resources: ['gado', 'cavalos'] },
+  engenho: { name: 'Engenho', requiredTech: 'engenho_acucar', biomes: [], resources: ['acucar'] },
+  mina: { name: 'Mina', requiredTech: 'mineracao', biomes: [], resources: ['ouro', 'ferro', 'salitre', 'carvao', 'niobio'], allowHills: true },
+  garimpo: { name: 'Garimpo', requiredTech: 'mineracao', biomes: [], resources: ['ouro', 'diamante'] },
+  seringal: { name: 'Seringal', requiredTech: 'extrativismo', biomes: ['amazonia'], resources: ['borracha'] },
+  serraria: {
+    name: 'Serraria',
+    requiredTech: 'extrativismo',
+    biomes: ['amazonia', 'mata_atlantica'],
+    resources: ['madeira', 'pau_brasil'],
+  },
+  salina: { name: 'Salina', biomes: [], resources: ['sal'], requiresCoast: true },
+  poco_petroleo: { name: 'Poço de Petróleo', requiredTech: 'petroleo_tech', biomes: [], resources: ['petroleo'] },
+  forte_isolado: { name: 'Forte Isolado', requiredTech: 'fortificacao_pedra', biomes: LAND_BIOMES, resources: [] },
+}
+
+/**
+ * Valida uma melhoria: hexágono do próprio jogador, tecnologia pesquisada e bioma ou recurso compatível.
+ * O Engenheiro dispensa a tecnologia do Forte Isolado.
+ */
+export function canBuildImprovementAt(
+  state: GameState,
+  player: PlayerState,
+  coord: AxialCoord,
+  improvement: ImprovementType,
+  data: GameData,
+  unit?: UnitState,
+): { ok: boolean; reason?: string } {
+  const rule = IMPROVEMENT_RULES[improvement]
+  const tile = state.tiles[coordKey(coord)]
+  if (!rule) return { ok: false, reason: 'Melhoria desconhecida.' }
+  if (!tile || tile.biome === 'agua' || tile.relief === 'serra') {
+    return { ok: false, reason: 'Terreno inválido para melhoria.' }
+  }
+  if (tile.ownerId !== player.id) {
+    return { ok: false, reason: 'Melhorias só podem ser feitas em hexágono do seu território.' }
+  }
+  if (tile.district) {
+    return { ok: false, reason: 'Este hexágono já abriga um distrito.' }
+  }
+  if (tile.improvement === improvement) {
+    return { ok: false, reason: `Este hexágono já tem ${rule.name}.` }
+  }
+  const techWaived = improvement === 'forte_isolado' && unit?.defId === 'engenheiro'
+  if (rule.requiredTech && !techWaived && !player.completedTechs.includes(rule.requiredTech)) {
+    const techName = data.technologies[rule.requiredTech]?.name ?? rule.requiredTech
+    return {
+      ok: false,
+      reason:
+        improvement === 'forte_isolado'
+          ? `Forte isolado requer ${techName} ou Engenheiro.`
+          : `${rule.name} requer a tecnologia ${techName}.`,
+    }
+  }
+  const res = tile.resource ? data.resources[tile.resource] : undefined
+  const resourceOk = Boolean(res && (res.improvementRequired === improvement || rule.resources.includes(res.id)))
+  const biomeOk = rule.biomes.includes(tile.biome)
+  const hillOk = Boolean(rule.allowHills && tile.relief === 'colina')
+  const coastOk = Boolean(
+    rule.requiresCoast && hexNeighbors(tile).some(nb => state.tiles[coordKey(nb)]?.biome === 'agua'),
+  )
+  if (!resourceOk && !biomeOk && !hillOk && !coastOk) {
+    return { ok: false, reason: `${rule.name} não combina com o bioma nem com o recurso deste hexágono.` }
+  }
+  return { ok: true }
+}
+
+/** Melhorias válidas para um hexágono (para a UI montar a lista do Trabalhador). */
+export function getValidImprovementsAt(
+  state: GameState,
+  playerId: string,
+  coord: AxialCoord,
+  data: GameData = loadGameData(),
+  unit?: UnitState,
+): ImprovementType[] {
+  const player = state.players.find(p => p.id === playerId)
+  if (!player) return []
+  return (Object.keys(IMPROVEMENT_RULES) as ImprovementType[]).filter(
+    imp => canBuildImprovementAt(state, player, coord, imp, data, unit).ok,
+  )
 }
 
 export function computeSupplyStatus(state: GameState, playerId: string, data: GameData): {
@@ -542,7 +844,27 @@ export function getPlayerAvailableResources(state: GameState, playerId: string):
       if (r) resSet.add(r)
     }
   }
+  // Acordo comercial ou aliança: acesso aos recursos do território do parceiro
+  const player = state.players.find(p => p.id === playerId)
+  if (player) {
+    const partners = new Set<string>()
+    for (const [otherId, rel] of Object.entries(player.diplomacy)) {
+      if ((rel.status === 'acordo_comercial' || rel.status === 'alianca') && state.players.some(p => p.id === otherId && p.alive)) {
+        partners.add(otherId)
+      }
+    }
+    if (partners.size > 0) {
+      for (const tile of Object.values(state.tiles)) {
+        if (tile.ownerId && tile.resource && partners.has(tile.ownerId)) resSet.add(tile.resource)
+      }
+    }
+  }
   return [...resSet].sort()
+}
+
+/** O jogador tem o recurso no território, por rota comercial ativa ou por acordo comercial? */
+export function playerHasResource(state: GameState, playerId: string, resourceId: string): boolean {
+  return getPlayerAvailableResources(state, playerId).includes(resourceId)
 }
 
 export interface GuardianMetrics {
@@ -582,7 +904,7 @@ export function computeGuardianMetrics(state: GameState, playerId: string): Guar
   const gold = player?.gold ?? 0
   const currentEra = player?.era ?? 1
   const minEra = 3
-  const goldGoal = state.maxTurns >= 120 ? 900 : 450
+  const goldGoal = state.maxTurns >= 120 ? GUARDIAN_GOLD_GOAL_LONG : GUARDIAN_GOLD_GOAL_STANDARD
   const preservedRatio = mine.totalNative > 0 ? mine.preserved / mine.totalNative : 0
   const isLeader = mine.preserved > 0 && mine.preserved >= maxPreserved
   const qualifies = currentEra >= minEra && mine.preserved >= 5 && preservedRatio >= 0.6 && isLeader && gold >= goldGoal

@@ -19,17 +19,30 @@ import {
   resolveUnitCombat,
 } from './combat'
 import {
+  FOOD_PER_POP,
+  REVOLT_END_STABILITY,
+  REVOLT_START_STABILITY,
+  CYCLE_HANGOVER_TURNS,
+  STARVATION_TURNS,
+  canBuildImprovementAt,
+  computeBuildingUpkeep,
+  computeCityStability,
   computeDistrictAdjacency,
   computeCityYields,
   computeGuardianMetrics,
   computeMonopolies,
   computeSupplyStatus,
   emptyYields,
+  CITY_FOCUS_LABELS,
   expandCityTerritory,
+  getGrowthCost,
   getPlayerAvailableResources,
+  playerHasResource,
 } from './economy'
+import { NORTE_DEFOREST_WRATH, SUDESTE_BUY_DISCOUNT, playerHasDoctrine } from './regions'
 import { countExploredTiles, recomputeAllFog, recomputeFogForPlayer } from './fog'
 import { generateMap } from './mapgen'
+import { loadGameData } from './data/registry'
 import {
   narrateCityCapture,
   narrateEnchanted,
@@ -54,6 +67,10 @@ import type {
   ScenarioDef,
   UnitState,
 } from './types'
+import { NEUTRAL_OWNER_ID } from './types'
+import type { DiplomacyProposal, DiplomacyProposalAction, DiplomacyStatus } from './types'
+import { PROPOSAL_LABELS, RELATION, adjustRelation, describeRefusal, evaluateProposal } from './diplomacy'
+import { processTensionOnNewTurn } from './tension'
 
 export const MAP_GIFT_INFO: Record<
   MapGiftKind,
@@ -115,8 +132,33 @@ const CYCLE_BY_ERA: Record<EraNumber, string[]> = {
   6: ['petroleo', 'soja', 'niobio'],
 }
 
+/**
+ * Cópia profunda de dados simples (objetos, vetores, números, textos, booleanos e null).
+ * Mesmo resultado de `JSON.parse(JSON.stringify(x))` para o estado do jogo — propriedade `undefined` some,
+ * posição `undefined` de vetor vira `null` — mas quase três vezes mais rápida, porque não passa por texto.
+ */
+function cloneJsonValue<T>(value: T): T {
+  if (value === null || typeof value !== 'object') return value
+  if (Array.isArray(value)) {
+    const n = value.length
+    const out = new Array<unknown>(n)
+    for (let i = 0; i < n; i += 1) {
+      const item: unknown = value[i]
+      out[i] = item === undefined ? null : cloneJsonValue(item)
+    }
+    return out as unknown as T
+  }
+  const out: Record<string, unknown> = {}
+  const src = value as Record<string, unknown>
+  for (const key of Object.keys(src)) {
+    const item = src[key]
+    if (item !== undefined) out[key] = cloneJsonValue(item)
+  }
+  return out as T
+}
+
 export function cloneState(state: GameState): GameState {
-  return JSON.parse(JSON.stringify(state)) as GameState
+  return cloneJsonValue(state)
 }
 
 export function createGameFromScenario(
@@ -281,11 +323,13 @@ export function createGameFromScenario(
     }
     // Define produção inicial padrão
     const warriorDef = data.units.guerreiro_borduna ?? data.unitList[0]!
+    // A unidade única da tribo toma o lugar da unidade base na fila inicial
+    const firstBuildDef = data.units[resolveUnitForTribe(player.tribeId, warriorDef.id, data)] ?? warriorDef
     city.currentProduction = {
       kind: 'unit',
-      id: warriorDef.id,
+      id: firstBuildDef.id,
       progress: 0,
-      totalCost: warriorDef.cost,
+      totalCost: firstBuildDef.cost,
     }
 
     // Unidade guerreiro na capital + batedor (ou segundo guerreiro) em vizinho livre
@@ -398,7 +442,7 @@ export function createCityInternal(
     isVassal: false,
     population: startPop,
     foodStored: 0,
-    foodNeeded: 15 + 8 * startPop,
+    foodNeeded: getGrowthCost(startPop),
     hp: 100,
     maxHp: 100,
     wallHp: 0,
@@ -526,6 +570,10 @@ export function getMovementStepCost(
   if (tribe?.bonus.kind === 'ignore_biome_move_cost' && tile.biome === tribe.bonus.target) {
     cost = 1
   }
+  // Batedor Nato: ignora o custo de movimento da floresta
+  if (unit.promotions.includes('batedor_nato') && tile.nativeForest && !tile.deforested && tile.relief !== 'colina') {
+    cost = Math.min(cost, 1)
+  }
   // RS: cavalaria +1 movimento no Pampa (traduzido como custo reduzido no Pampa)
   if (tribe?.bonus.kind === 'cavalry_biome_move' && def?.unitClass === 'cavalaria' && tile.biome === tribe.bonus.target) {
     cost = Math.max(0.67, cost * 0.67)
@@ -546,7 +594,7 @@ export function isInEnemyZoneOfControl(state: GameState, playerId: string, coord
   for (const nb of hexNeighbors(coord)) {
     const u = getMilitaryUnitAt(state, nb)
     if (!u || u.ownerId === playerId) continue
-    if (player.diplomacy[u.ownerId]?.status === 'guerra') return true
+    if (isHostileTo(player, u.ownerId)) return true
   }
   return false
 }
@@ -627,6 +675,37 @@ export function getAvailableTechsForPlayer(state: GameState, player: PlayerState
       return tech.prerequisites.every(p => player.completedTechs.includes(p))
     })
     .map(t => t.id)
+}
+
+export interface EndTurnBlocker {
+  readonly kind: 'producao' | 'pesquisa'
+  readonly cityId?: string
+  readonly coord?: AxialCoord
+  readonly label: string
+}
+
+/**
+ * Pendências que o selo de fim de turno deve mostrar antes de encerrar:
+ * cidades próprias sem produção e pesquisa vazia quando ainda há tecnologia disponível.
+ * Não bloqueia o comando `END_TURN`; a UI decide (Shift+Enter força).
+ */
+export function getEndTurnBlockers(
+  state: GameState,
+  playerId: string,
+  data: GameData = loadGameData(),
+): { citiesWithoutProduction: string[]; researchEmpty: boolean; blockers: EndTurnBlocker[] } {
+  const player = state.players.find(p => p.id === playerId)
+  if (!player || !player.alive) return { citiesWithoutProduction: [], researchEmpty: false, blockers: [] }
+  const blockers: EndTurnBlocker[] = []
+  const idle = Object.values(state.cities)
+    .filter(c => c.ownerId === playerId && !c.isVassal && !c.currentProduction)
+    .sort((a, b) => a.id.localeCompare(b.id))
+  for (const c of idle) {
+    blockers.push({ kind: 'producao', cityId: c.id, coord: { ...c.coord }, label: `Escolher produção em ${c.name}` })
+  }
+  const researchEmpty = !player.currentTechId && getAvailableTechsForPlayer(state, player, data).length > 0
+  if (researchEmpty) blockers.push({ kind: 'pesquisa', label: 'Escolher pesquisa' })
+  return { citiesWithoutProduction: idle.map(c => c.id), researchEmpty, blockers }
 }
 
 export function recomputeAllScores(state: GameState, data: GameData): void {
@@ -754,6 +833,11 @@ export function applyCommand(prevState: GameState, cmd: Command, data: GameData)
       if (!attacker || attacker.ownerId !== player.id || !defender || defender.ownerId === player.id) {
         return { state: prevState, events: [], error: 'Alvo de combate inválido.' }
       }
+      // Trégua vale: não se ataca quem está sob tratado de paz recém-firmado
+      const truceUnit = getTruceError(state, player, defender.ownerId)
+      if (truceUnit) {
+        return { state: prevState, events: [], error: truceUnit }
+      }
       // Garante estado de guerra ao atacar
       declareWarInternal(state, player.id, defender.ownerId, events)
 
@@ -763,6 +847,7 @@ export function applyCommand(prevState: GameState, cmd: Command, data: GameData)
       }
 
       const defCoord = { ...defender.coord }
+      const wasAdjacent = hexDistance(attacker.coord, defender.coord) === 1
       const res = resolveUnitCombat(state, attacker, defender, data)
 
       if (attacker.extraAttackAvailable && attacker.hasAttacked) {
@@ -787,7 +872,7 @@ export function applyCommand(prevState: GameState, cmd: Command, data: GameData)
         addJeitinhoFeatProgress(player, 1)
         // Avança para o hexágono se combate corpo a corpo e atacante sobreviveu
         const attDef = attacker.isHero ? null : data.units[attacker.defId]
-        if (!res.attackerKilled && (attacker.isHero || (attDef?.range ?? 1) === 1)) {
+        if (!res.attackerKilled && wasAdjacent && (attacker.isHero || (attDef?.range ?? 1) === 1)) {
           const destTile = state.tiles[coordKey(defCoord)]
           const cityAtDest = getCityAt(state, defCoord)
           const blockedByEnemyCity = Boolean(cityAtDest && cityAtDest.ownerId !== player.id)
@@ -806,6 +891,17 @@ export function applyCommand(prevState: GameState, cmd: Command, data: GameData)
       if (res.attackerKilled) {
         handleUnitDeath(state, attacker, data)
         msg += ` ${attName} caiu em combate.`
+      }
+      // Saraivada: dano de 40% em 1 inimigo adjacente ao alvo
+      if (res.splash) {
+        const splashUnit = state.units[res.splash.unitId]
+        if (splashUnit) {
+          msg += ` A saraivada atingiu também ${getUnitName(splashUnit, data)} (dano: ${res.splash.damage}).`
+          if (res.splash.killed) {
+            handleUnitDeath(state, splashUnit, data)
+            player.feats.battlesWon += 1
+          }
+        }
       }
 
       checkTechImpulses(state, player, data)
@@ -839,6 +935,7 @@ export function applyCommand(prevState: GameState, cmd: Command, data: GameData)
           defenderKilled: res.defenderKilled,
           attackerKilled: res.attackerKilled,
           isRivalBattle: res.isRivalBattle,
+          splash: res.splash,
         },
       }
       events.push(evt)
@@ -866,6 +963,10 @@ export function applyCommand(prevState: GameState, cmd: Command, data: GameData)
           },
           data,
         )
+      }
+      const truceCity = getTruceError(state, player, city.ownerId)
+      if (truceCity) {
+        return { state: prevState, events: [], error: truceCity }
       }
       declareWarInternal(state, player.id, city.ownerId, events)
 
@@ -927,6 +1028,9 @@ export function applyCommand(prevState: GameState, cmd: Command, data: GameData)
       if (hexDistance(city.coord, target.coord) > range) {
         return { state: prevState, events: [], error: 'Alvo fora do alcance da cidade.' }
       }
+      if (!isHostileTo(player, target.ownerId)) {
+        return { state: prevState, events: [], error: 'A cidade só bombardeia unidades de quem está em guerra com você.' }
+      }
       const cityStr = getCityDefenseStrength(state, city, data)
       const defStr = data.units[target.defId]?.strength ?? 15
       const dmg = Math.max(8, Math.round(24 * Math.exp(0.03 * (cityStr - defStr))))
@@ -984,7 +1088,7 @@ export function applyCommand(prevState: GameState, cmd: Command, data: GameData)
       unit.movement = 0
       events.push({
         type: 'UNIT_MOVED',
-        message: `${getUnitName(unit, data)} fortificou posição (+20% defesa e recupera HP ao fim do turno).`,
+        message: `${getUnitName(unit, data)} fortificou posição (+${unit.promotions.includes('trinchera') ? 40 : 20}% defesa e recupera HP ao fim do turno).`,
         coord: unit.coord,
       })
       break
@@ -996,14 +1100,15 @@ export function applyCommand(prevState: GameState, cmd: Command, data: GameData)
         return { state: prevState, events: [], error: 'Trabalhador sem cargas disponíveis.' }
       }
       const tile = state.tiles[coordKey(unit.coord)]
-      if (!tile || tile.biome === 'agua' || tile.relief === 'serra') {
-        return { state: prevState, events: [], error: 'Terreno inválido para melhoria.' }
+      // Hexágono próprio, tecnologia pesquisada e bioma ou recurso compatível
+      const impCheck = canBuildImprovementAt(state, player, unit.coord, cmd.improvement, data, unit)
+      if (!tile || !impCheck.ok) {
+        return { state: prevState, events: [], error: impCheck.reason ?? 'Terreno inválido para melhoria.' }
       }
       if (cmd.improvement === 'forte_isolado') {
-        if (!player.completedTechs.includes('fortificacao_pedra') && unit.defId !== 'engenheiro') {
-          return { state: prevState, events: [], error: 'Forte isolado requer Fortificação de Pedra ou Engenheiro.' }
-        }
         tile.fortLevel = 2
+      } else if (tile.improvement === 'forte_isolado') {
+        tile.fortLevel = 0
       }
       tile.improvement = cmd.improvement
       unit.buildCharges -= 1
@@ -1015,36 +1120,6 @@ export function applyCommand(prevState: GameState, cmd: Command, data: GameData)
       events.push({
         type: 'PRODUCTION_COMPLETED',
         message: `Melhoria "${cmd.improvement}" construída em (${tile.q}, ${tile.r}).`,
-        coord: tile,
-      })
-      break
-    }
-
-    case 'DEFOREST': {
-      const unit = state.units[cmd.unitId]
-      if (!unit || unit.ownerId !== player.id || unit.buildCharges <= 0) {
-        return { state: prevState, events: [], error: 'Unidade sem cargas.' }
-      }
-      const tile = state.tiles[coordKey(unit.coord)]
-      if (!tile || !tile.nativeForest || tile.deforested) {
-        return { state: prevState, events: [], error: 'Não há floresta nativa nesta casa.' }
-      }
-      tile.nativeForest = false
-      tile.deforested = true
-      unit.buildCharges -= 1
-      unit.movement = 0
-      if (unit.buildCharges <= 0) delete state.units[unit.id]
-
-      // Concede produção imediata à cidade mais próxima do jogador
-      const nearestCity = Object.values(state.cities)
-        .filter(c => c.ownerId === player.id)
-        .sort((a, b) => hexDistance(a.coord, tile) - hexDistance(b.coord, tile))[0]
-      if (nearestCity && nearestCity.currentProduction) {
-        nearestCity.currentProduction.progress += 20
-      }
-      events.push({
-        type: 'PRODUCTION_COMPLETED',
-        message: 'Floresta derrubada (+20 produção imediata; bônus defensivo removido).',
         coord: tile,
       })
       break
@@ -1091,6 +1166,12 @@ export function applyCommand(prevState: GameState, cmd: Command, data: GameData)
         return { state: prevState, events: [], error: 'Promoção indisponível para esta unidade.' }
       }
       unit.promotions.push(chosen.id)
+      if (chosen.id === 'marcha_rapida') {
+        unit.maxMovement += 1
+      }
+      if (chosen.id === 'batedor_nato') {
+        recomputeFogForPlayer(state, player, data)
+      }
       unit.hp = Math.min(unit.maxHp, unit.hp + 20)
       events.push({
         type: 'UNIT_MOVED',
@@ -1113,6 +1194,10 @@ export function applyCommand(prevState: GameState, cmd: Command, data: GameData)
       if (!nextDef || (nextDef.requiredTech && !player.completedTechs.includes(nextDef.requiredTech))) {
         return { state: prevState, events: [], error: 'Tecnologia necessária para modernizar ainda não pesquisada.' }
       }
+      if (nextDef.requiredResource && !playerHasResource(state, player.id, nextDef.requiredResource)) {
+        const resName = data.resources[nextDef.requiredResource]?.name ?? nextDef.requiredResource
+        return { state: prevState, events: [], error: `${nextDef.name} requer o recurso ${resName} (território, rota ou acordo comercial).` }
+      }
       const tile = state.tiles[coordKey(unit.coord)]
       if (tile?.ownerId !== player.id) {
         return { state: prevState, events: [], error: 'Modernize unidades dentro do próprio território.' }
@@ -1123,7 +1208,7 @@ export function applyCommand(prevState: GameState, cmd: Command, data: GameData)
       }
       player.gold -= goldCost
       unit.defId = nextDef.id
-      unit.maxMovement = nextDef.movement
+      unit.maxMovement = nextDef.movement + (unit.promotions.includes('marcha_rapida') ? 1 : 0)
       unit.movement = 0
       events.push({
         type: 'PRODUCTION_COMPLETED',
@@ -1161,6 +1246,10 @@ export function applyCommand(prevState: GameState, cmd: Command, data: GameData)
       const cost = getProductionCost(player, cmd.kind, cmd.itemId, data)
       if (cost === null) {
         return { state: prevState, events: [], error: 'Item de produção inválido ou não desbloqueado.' }
+      }
+      if (cmd.kind === 'unit') {
+        const blocker = getUnitProductionBlocker(state, player, cmd.itemId, data)
+        if (blocker) return { state: prevState, events: [], error: blocker }
       }
       let targetCoord = cmd.targetCoord
       if (cmd.kind === 'district') {
@@ -1211,8 +1300,7 @@ export function applyCommand(prevState: GameState, cmd: Command, data: GameData)
         return { state: prevState, events: [], error: 'Nada na fila de produção para comprar.' }
       }
       const remaining = Math.max(1, city.currentProduction.totalCost - city.currentProduction.progress)
-      const bankMult = player.completedTechs.includes('banco') ? 2.2 : 3.0
-      const goldCost = Math.ceil(remaining * bankMult)
+      const goldCost = getBuyProductionCost(player, remaining, data)
       if (player.gold < goldCost) {
         return { state: prevState, events: [], error: `Ouro insuficiente (necessário: ${goldCost}).` }
       }
@@ -1265,25 +1353,82 @@ export function applyCommand(prevState: GameState, cmd: Command, data: GameData)
       if (!target || target.id === player.id) {
         return { state: prevState, events: [], error: 'Tribo alvo inválida.' }
       }
+      const curStatus = player.diplomacy[target.id]?.status ?? 'paz'
       if (cmd.action === 'guerra') {
         const rel = player.diplomacy[target.id]
+        if (rel?.status === 'guerra') {
+          return { state: prevState, events: [], error: `Vocês já estão em guerra com ${target.name}.` }
+        }
         if (rel?.status === 'paz' && rel.peaceCooldown > 0) {
           return { state: prevState, events: [], error: `Trégua de paz ativa por mais ${rel.peaceCooldown} turnos.` }
         }
         declareWarInternal(state, player.id, target.id, events)
-      } else if (cmd.action === 'paz') {
-        setDiplomacyBoth(state, player.id, target.id, 'paz')
-        events.push({ type: 'DIPLOMACY_CHANGED', message: `Tratado de paz firmado entre ${player.name} e ${target.name}.` })
-      } else if (cmd.action === 'fronteiras') {
-        setDiplomacyBoth(state, player.id, target.id, 'fronteiras_abertas')
-        events.push({ type: 'DIPLOMACY_CHANGED', message: `Fronteiras abertas com ${target.name}.` })
-      } else if (cmd.action === 'comercio') {
-        setDiplomacyBoth(state, player.id, target.id, 'acordo_comercial')
-        events.push({ type: 'DIPLOMACY_CHANGED', message: `Acordo comercial firmado com ${target.name}.` })
-      } else if (cmd.action === 'alianca') {
-        setDiplomacyBoth(state, player.id, target.id, 'alianca')
-        events.push({ type: 'DIPLOMACY_CHANGED', message: `Aliança defensiva formada com ${target.name}!` })
+        break
       }
+      // Paz, comércio, fronteiras e aliança dependem do aceite do outro lado
+      if (cmd.action === 'paz' && curStatus !== 'guerra') {
+        return { state: prevState, events: [], error: `Não há guerra em curso com ${target.name}.` }
+      }
+      if (cmd.action !== 'paz' && curStatus === 'guerra') {
+        return { state: prevState, events: [], error: `Em guerra com ${target.name}: proponha a paz primeiro.` }
+      }
+      const sameStatus =
+        (cmd.action === 'comercio' && curStatus === 'acordo_comercial') ||
+        (cmd.action === 'fronteiras' && curStatus === 'fronteiras_abertas') ||
+        (cmd.action === 'alianca' && curStatus === 'alianca')
+      if (sameStatus) {
+        return { state: prevState, events: [], error: `Esse acordo com ${target.name} já está em vigor.` }
+      }
+      if (target.isHuman) {
+        // O jogador humano decide: a proposta fica pendente até ele responder (RESPOND_PROPOSAL)
+        const pending = state.pendingProposals ?? []
+        if (pending.some(pr => pr.fromId === player.id && pr.toId === target.id && pr.action === cmd.action)) {
+          return { state: prevState, events: [], error: 'Esta proposta já foi enviada e aguarda resposta.' }
+        }
+        const proposal: DiplomacyProposal = {
+          id: `prop_${state.nextEntityId++}`,
+          fromId: player.id,
+          toId: target.id,
+          action: cmd.action,
+          turn: state.turn,
+          expiresTurn: state.turn + PROPOSAL_LIFETIME_TURNS,
+        }
+        state.pendingProposals = [...pending, proposal]
+        const msg = `${player.name} propõe ${PROPOSAL_LABELS[cmd.action]} a ${target.name}.`
+        events.push({ type: 'PROPOSAL_RECEIVED', message: msg, payload: { proposal } })
+        state.log.push({ turn: state.turn, kind: 'diplomacy', tag: 'proposta', text: msg, playerId: player.id })
+        break
+      }
+      const evaluation = evaluateProposal(state, player.id, target.id, cmd.action, data)
+      if (!evaluation.accepted) {
+        return { state: prevState, events: [], error: describeRefusal(target.name, evaluation) }
+      }
+      applyAgreement(state, player, target, cmd.action, events)
+      break
+    }
+
+    case 'RESPOND_PROPOSAL': {
+      const pending = state.pendingProposals ?? []
+      const proposal = pending.find(pr => pr.id === cmd.proposalId && pr.toId === player.id)
+      if (!proposal) {
+        return { state: prevState, events: [], error: 'Proposta inexistente ou já expirada.' }
+      }
+      state.pendingProposals = pending.filter(pr => pr.id !== proposal.id)
+      const proposer = state.players.find(p => p.id === proposal.fromId && p.alive)
+      if (!proposer) {
+        return { state: prevState, events: [], error: 'Quem fez a proposta não está mais em jogo.' }
+      }
+      if (!cmd.accept) {
+        const msg = `${player.name} recusou ${PROPOSAL_LABELS[proposal.action]} de ${proposer.name}.`
+        events.push({ type: 'DIPLOMACY_CHANGED', message: msg })
+        state.log.push({ turn: state.turn, kind: 'diplomacy', tag: 'proposta', text: msg, playerId: player.id })
+        break
+      }
+      const statusNow = player.diplomacy[proposer.id]?.status ?? 'paz'
+      if ((proposal.action === 'paz') !== (statusNow === 'guerra')) {
+        return { state: prevState, events: [], error: 'A situação mudou e a proposta perdeu o sentido.' }
+      }
+      applyAgreement(state, proposer, player, proposal.action, events)
       break
     }
 
@@ -1615,34 +1760,44 @@ export function applyCommand(prevState: GameState, cmd: Command, data: GameData)
 
     case 'DEFOREST': {
       const unit = state.units[cmd.unitId]
-      if (!unit || unit.ownerId !== player.id) {
-        return { state: prevState, events: [], error: 'Unidade inválida.' }
+      if (!unit || unit.ownerId !== player.id || unit.buildCharges <= 0) {
+        return { state: prevState, events: [], error: 'Só um Trabalhador com cargas pode derrubar a mata.' }
       }
       const tile = state.tiles[coordKey(unit.coord)]
       if (!tile || !tile.nativeForest || tile.deforested) {
         return { state: prevState, events: [], error: 'Não há floresta nativa preservada neste hexágono.' }
       }
+      if (tile.ownerId !== null && tile.ownerId !== player.id) {
+        return { state: prevState, events: [], error: 'Não é possível desmatar o território de outro Estado.' }
+      }
+      const defCoord = { q: tile.q, r: tile.r }
+      // A floresta continua contando como nativa (perdida) para a Vitória Guardião
       tile.deforested = true
+      unit.buildCharges -= 1
       unit.movement = 0
+      if (unit.buildCharges <= 0) delete state.units[unit.id]
+
+      // Produção imediata na cidade dona do hexágono ou na mais próxima
       const targetCity =
         (tile.cityId ? state.cities[tile.cityId] : undefined) ??
         Object.values(state.cities)
           .filter(c => c.ownerId === player.id)
-          .sort((a, b) => hexDistance(a.coord, unit.coord) - hexDistance(b.coord, unit.coord))[0]
-      if (targetCity && targetCity.currentProduction) {
-        targetCity.currentProduction.progress += 20
+          .sort((a, b) => hexDistance(a.coord, defCoord) - hexDistance(b.coord, defCoord) || a.id.localeCompare(b.id))[0]
+      if (targetCity && targetCity.ownerId === player.id && targetCity.currentProduction) {
+        targetCity.currentProduction.progress += DEFOREST_PRODUCTION
         if (targetCity.currentProduction.progress >= targetCity.currentProduction.totalCost) {
           completeCityProduction(state, targetCity, player, data, events)
         }
       }
-      let msg = `${player.name} desmatou (${unit.coord.q}, ${unit.coord.r}) para +20 produção imediata.`
-      // Reação do Curupira e do Boitatá próximos ao desmatamento
+      let msg = `${player.name} desmatou (${defCoord.q}, ${defCoord.r}) para +${DEFOREST_PRODUCTION} de produção imediata.`
+
+      // Reação imediata do Curupira e do Boitatá que estejam por perto
       for (const enc of Object.values(state.enchanted)) {
         if (!enc.active) continue
-        if (enc.defId === 'curupira' && hexDistance(enc.coord, unit.coord) <= 4) {
+        if (enc.defId === 'curupira' && hexDistance(enc.coord, defCoord) <= 4) {
           if (enc.pactOwnerId === player.id) enc.pactOwnerId = null
           for (const u of Object.values(state.units)) {
-            if (u.ownerId === player.id && hexDistance(u.coord, unit.coord) <= 2) {
+            if (u.ownerId === player.id && hexDistance(u.coord, defCoord) <= 2) {
               u.confusedTurns = 2
             }
           }
@@ -1651,21 +1806,49 @@ export function applyCommand(prevState: GameState, cmd: Command, data: GameData)
           state.log.push({ turn: state.turn, kind: 'enchanted', text: cMsg, playerId: player.id, coord: enc.coord })
           msg += ' O Curupira desorientou as unidades próximas!'
         }
-        if (enc.defId === 'boitata' && hexDistance(enc.coord, unit.coord) <= 4) {
+        if (enc.defId === 'boitata' && hexDistance(enc.coord, defCoord) <= 4) {
           if (enc.pactOwnerId === player.id) enc.pactOwnerId = null
-          const burned = Object.values(state.tiles).find(
-            t => t.ownerId === player.id && t.improvement && hexDistance(t, unit.coord) <= 3,
-          )
+          const burned = Object.values(state.tiles)
+            .filter(t => t.ownerId === player.id && t.improvement && hexDistance(t, defCoord) <= 3)
+            .sort((a, b) => hexDistance(a, defCoord) - hexDistance(b, defCoord) || coordKey(a).localeCompare(coordKey(b)))[0]
           if (burned) {
-            burned.improvement = undefined
+            burnImprovement(burned)
             const bMsg = `Boitatá protegeu os campos e queimou a melhoria em (${burned.q}, ${burned.r})!`
             events.push({ type: 'ENCHANTED_TRIGGERED', message: bMsg, coord: burned })
             state.log.push({ turn: state.turn, kind: 'enchanted', text: bMsg, playerId: player.id, coord: burned })
           }
         }
       }
-      events.push({ type: 'SCENARIO_EVENT', message: msg, coord: unit.coord })
-      state.log.push({ turn: state.turn, kind: 'event', text: msg, playerId: player.id, coord: unit.coord })
+      events.push({ type: 'SCENARIO_EVENT', message: msg, coord: defCoord })
+      state.log.push({ turn: state.turn, kind: 'event', text: msg, playerId: player.id, coord: defCoord })
+
+      // A Mata Responde: a cada 3 pontos de Ira um Encantado age contra o jogador
+      // Doutrina do Norte (Mata em Pé): quem vive da floresta paga em dobro por derrubá-la
+      const wrathBefore = player.forestWrath ?? 0
+      player.forestWrath = wrathBefore + (playerHasDoctrine(player, data, 'norte') ? NORTE_DEFOREST_WRATH : 1)
+      if (Math.floor(player.forestWrath / FOREST_WRATH_STEP) > Math.floor(wrathBefore / FOREST_WRATH_STEP)) {
+        applyForestWrath(state, player, defCoord, data, events)
+      }
+      recomputeFogForPlayer(state, player, data)
+      break
+    }
+
+    case 'SET_CITY_FOCUS': {
+      const city = state.cities[cmd.cityId]
+      if (!city || city.ownerId !== player.id || city.isVassal) {
+        return { state: prevState, events: [], error: 'Cidade inválida para definir o foco.' }
+      }
+      if (!(cmd.focus in CITY_FOCUS_LABELS)) {
+        return { state: prevState, events: [], error: 'Foco de cidade desconhecido.' }
+      }
+      city.focus = cmd.focus
+      computeCityYields(city, state, player, data)
+      events.push({
+        type: 'PRODUCTION_COMPLETED',
+        message: `${city.name} agora tem foco em ${CITY_FOCUS_LABELS[cmd.focus]}.`,
+        coord: city.coord,
+        payload: { cityId: city.id, focus: cmd.focus },
+      })
       break
     }
 
@@ -1911,7 +2094,7 @@ export function applyCommand(prevState: GameState, cmd: Command, data: GameData)
   return { state, events }
 }
 
-function getUnitName(unit: UnitState, data: GameData): string {
+export function getUnitName(unit: UnitState, data: GameData): string {
   if (unit.isHero && unit.heroId) return data.heroes[unit.heroId]?.name ?? 'Herói'
   return data.units[unit.defId]?.name ?? unit.defId
 }
@@ -1935,6 +2118,13 @@ export function getProductionCost(
     const def = data.units[id]
     if (!def) return null
     if (def.uniqueToTribe && def.uniqueToTribe !== player.tribeId) return null
+    // A unidade base some da lista de quem já pode treinar a unidade única que a substitui
+    // (enquanto a tecnologia da única não chega, a base continua disponível: ninguém fica sem a classe)
+    const uniqueId = resolveUnitForTribe(player.tribeId, def.id, data)
+    if (uniqueId !== def.id) {
+      const uniqueTech = data.units[uniqueId]?.requiredTech
+      if (!uniqueTech || player.completedTechs.includes(uniqueTech)) return null
+    }
     if (def.requiredTech && !player.completedTechs.includes(def.requiredTech)) return null
     let cost = def.cost
     if (def.unitClass === 'cavalaria' && tribe?.bonus.kind === 'cavalry_cost_discount') {
@@ -1976,7 +2166,115 @@ export function getProductionCost(
   return null
 }
 
-function handleUnitDeath(state: GameState, unit: UnitState, data: GameData): void {
+/** Unidade que a tribo realmente treina no lugar de `unitId` (a única substitui a base). */
+export function resolveUnitForTribe(tribeId: string, unitId: string, data: GameData): string {
+  const replacement = data.unitList.find(u => u.uniqueToTribe === tribeId && u.replacesUnit === unitId)
+  return replacement?.id ?? unitId
+}
+
+/**
+ * Motivo que impede a unidade de entrar em produção, ou `null` se está liberada.
+ * Recurso estratégico: precisa estar no território, vir por rota comercial ou por acordo comercial.
+ */
+export function getUnitProductionBlocker(
+  state: GameState,
+  player: PlayerState,
+  unitId: string,
+  data: GameData,
+): string | null {
+  const def = data.units[unitId]
+  if (!def) return 'Unidade desconhecida.'
+  if (def.requiredResource && !playerHasResource(state, player.id, def.requiredResource)) {
+    const resName = data.resources[def.requiredResource]?.name ?? def.requiredResource
+    return `${def.name} requer o recurso ${resName} (no território, por rota ou por acordo comercial).`
+  }
+  return null
+}
+
+export const DEFOREST_PRODUCTION = 20
+export const FOREST_WRATH_STEP = 3
+
+/** Ouro para comprar o que falta da produção: ×3 (×2,2 com Banco); a doutrina do Sudeste dá 25% de desconto. */
+export function getBuyProductionCost(player: PlayerState, remaining: number, data: GameData): number {
+  const bankMult = player.completedTechs.includes('banco') ? 2.2 : 3.0
+  const discount = playerHasDoctrine(player, data, 'sudeste') ? 1 - SUDESTE_BUY_DISCOUNT : 1
+  return Math.ceil(Math.max(1, remaining) * bankMult * discount)
+}
+
+export function burnImprovement(tile: GameState['tiles'][string]): void {
+  if (tile.improvement === 'forte_isolado') tile.fortLevel = 0
+  tile.improvement = undefined
+}
+
+/** Ira da Mata: um Encantado age contra quem desmatou (Curupira desorienta, Boitatá queima melhoria). */
+function applyForestWrath(
+  state: GameState,
+  player: PlayerState,
+  origin: AxialCoord,
+  data: GameData,
+  events: GameEvent[],
+): void {
+  const myUnits = Object.values(state.units)
+    .filter(u => u.ownerId === player.id)
+    .sort((a, b) => hexDistance(a.coord, origin) - hexDistance(b.coord, origin) || a.id.localeCompare(b.id))
+  const myImprovements = Object.values(state.tiles)
+    .filter(t => t.ownerId === player.id && t.improvement)
+    .sort((a, b) => hexDistance(a, origin) - hexDistance(b, origin) || coordKey(a).localeCompare(coordKey(b)))
+  const roll = nextInt(state.rngState, 0, 1)
+  state.rngState = roll.nextState
+  let action: 'curupira' | 'boitata' | null = roll.value === 0 ? 'curupira' : 'boitata'
+  if (action === 'boitata' && myImprovements.length === 0) action = myUnits.length > 0 ? 'curupira' : null
+  if (action === 'curupira' && myUnits.length === 0) action = myImprovements.length > 0 ? 'boitata' : null
+  const wrath = player.forestWrath ?? 0
+  let msg: string
+  let coord: AxialCoord = origin
+  if (action === 'curupira') {
+    let victims = myUnits.filter(u => hexDistance(u.coord, origin) <= 3)
+    if (victims.length === 0) victims = myUnits.slice(0, 1)
+    for (const u of victims) u.confusedTurns = Math.max(u.confusedTurns ?? 0, 2)
+    coord = { ...victims[0]!.coord }
+    const curupiraName = data.enchanted.curupira?.name ?? 'Curupira'
+    msg = `Ira da Mata (${wrath}): o ${curupiraName} desorientou ${victims.length} unidade(s) de ${player.name} por 2 turnos!`
+  } else if (action === 'boitata') {
+    const burned = myImprovements[0]!
+    burnImprovement(burned)
+    coord = { q: burned.q, r: burned.r }
+    const boitataName = data.enchanted.boitata?.name ?? 'Boitatá'
+    msg = `Ira da Mata (${wrath}): o ${boitataName} queimou a melhoria de ${player.name} em (${burned.q}, ${burned.r})!`
+  } else {
+    msg = `Ira da Mata (${wrath}): a floresta se agita contra ${player.name}, mas não encontrou o que castigar.`
+  }
+  events.push({ type: 'FOREST_WRATH', message: msg, coord, payload: { playerId: player.id, wrath, action } })
+  state.log.push({ turn: state.turn, kind: 'enchanted', tag: 'ira_mata', text: msg, playerId: player.id, coord })
+}
+
+/** Revolta: com estabilidade ≤ -3, a cidade mais distante da capital para de produzir até voltar a ≥ -2. */
+function updateCityRevolts(state: GameState, player: PlayerState, data: GameData, events: GameEvent[]): void {
+  const cities = Object.values(state.cities).filter(c => c.ownerId === player.id && !c.isVassal)
+  if (cities.length === 0) return
+  for (const c of cities) c.stability = computeCityStability(c, state, player, data)
+  for (const c of cities) {
+    if (c.inRevolt && c.stability >= REVOLT_END_STABILITY) {
+      c.inRevolt = false
+      const msg = `A revolta em ${c.name} terminou: a cidade voltou a produzir.`
+      events.push({ type: 'CITY_REVOLT', message: msg, coord: c.coord, payload: { cityId: c.id, inRevolt: false } })
+      state.log.push({ turn: state.turn, kind: 'city', tag: 'revolta', text: msg, playerId: player.id, coord: c.coord })
+    }
+  }
+  if (cities.some(c => c.inRevolt)) return
+  const unstable = cities.filter(c => c.stability <= REVOLT_START_STABILITY)
+  if (unstable.length === 0) return
+  const capital = cities.find(c => c.isCapital) ?? cities[0]!
+  const target = [...unstable].sort(
+    (a, b) => hexDistance(b.coord, capital.coord) - hexDistance(a.coord, capital.coord) || a.id.localeCompare(b.id),
+  )[0]!
+  target.inRevolt = true
+  const msg = `${target.name} entrou em revolta (estabilidade ${target.stability}): produção zerada até a estabilidade voltar a ${REVOLT_END_STABILITY}.`
+  events.push({ type: 'CITY_REVOLT', message: msg, coord: target.coord, payload: { cityId: target.id, inRevolt: true } })
+  state.log.push({ turn: state.turn, kind: 'city', tag: 'revolta', text: msg, playerId: player.id, coord: target.coord })
+}
+
+export function handleUnitDeath(state: GameState, unit: UnitState, data: GameData): void {
   if (unit.isHero) {
     const owner = state.players.find(p => p.id === unit.ownerId)
     if (owner) {
@@ -2071,14 +2369,67 @@ function captureCityInternal(
   state.log.push({ turn: state.turn, kind: 'city', text: msg, narratorText, playerId: newOwner.id, coord: city.coord })
 }
 
+/** Jogador ou facção neutra contra quem se pode lutar sem declarar nada: guerra aberta ou unidade neutra. */
+export function isHostileTo(player: PlayerState, otherOwnerId: string): boolean {
+  if (otherOwnerId === NEUTRAL_OWNER_ID) return true
+  return player.diplomacy[otherOwnerId]?.status === 'guerra'
+}
+
+function getTruceError(state: GameState, player: PlayerState, otherOwnerId: string): string | null {
+  const rel = player.diplomacy[otherOwnerId]
+  if (rel && rel.status === 'paz' && rel.peaceCooldown > 0) {
+    const other = state.players.find(p => p.id === otherOwnerId)
+    return `Trégua em vigor com ${other?.name ?? 'esta tribo'} por mais ${rel.peaceCooldown} turnos: o ataque foi recusado.`
+  }
+  return null
+}
+
+/** Turnos que uma proposta de IA espera pela resposta do jogador humano. */
+export const PROPOSAL_LIFETIME_TURNS = 3
+
+const AGREEMENT_STATUS: Record<DiplomacyProposalAction, DiplomacyStatus> = {
+  paz: 'paz',
+  fronteiras: 'fronteiras_abertas',
+  comercio: 'acordo_comercial',
+  alianca: 'alianca',
+}
+
+/** Firma um acordo já aceito pelos dois lados. */
+function applyAgreement(
+  state: GameState,
+  proposer: PlayerState,
+  accepter: PlayerState,
+  action: DiplomacyProposalAction,
+  events: GameEvent[],
+): void {
+  setDiplomacyBoth(state, proposer.id, accepter.id, AGREEMENT_STATUS[action])
+  const msg =
+    action === 'paz'
+      ? `Tratado de paz firmado entre ${proposer.name} e ${accepter.name}.`
+      : action === 'fronteiras'
+        ? `${proposer.name} e ${accepter.name} abriram as fronteiras entre si.`
+        : action === 'comercio'
+          ? `Acordo comercial firmado entre ${proposer.name} e ${accepter.name}.`
+          : `Aliança defensiva formada entre ${proposer.name} e ${accepter.name}!`
+  events.push({ type: 'DIPLOMACY_CHANGED', message: msg, payload: { fromId: proposer.id, toId: accepter.id, action } })
+  state.log.push({ turn: state.turn, kind: 'diplomacy', text: msg, playerId: proposer.id })
+}
+
 function declareWarInternal(state: GameState, aId: string, bId: string, events: GameEvent[]): void {
   const a = state.players.find(p => p.id === aId)
   const b = state.players.find(p => p.id === bId)
   if (!a || !b) return
   if (a.diplomacy[bId]?.status === 'guerra') return
+  const previous = a.diplomacy[bId]?.status
   setDiplomacyBoth(state, aId, bId, 'guerra')
+  if (a.diplomacy[bId]) a.diplomacy[bId]!.aggressor = true
+  // Guerra declarada pesa na relação; romper um pacto pesa mais ainda
+  adjustRelation(state, aId, bId, RELATION.warDeclared)
+  if (previous === 'alianca' || previous === 'acordo_comercial' || previous === 'fronteiras_abertas') {
+    adjustRelation(state, aId, bId, RELATION.pactBroken)
+  }
   const msg = `Guerra declarada entre ${a.name} e ${b.name}!`
-  events.push({ type: 'DIPLOMACY_CHANGED', message: msg })
+  events.push({ type: 'DIPLOMACY_CHANGED', message: msg, payload: { fromId: aId, toId: bId, action: 'guerra' } })
   state.log.push({ turn: state.turn, kind: 'diplomacy', text: msg, playerId: aId })
 
   // Pacto de Aliança Defensiva: aliados de B entram em guerra contra o agressor A
@@ -2086,6 +2437,7 @@ function declareWarInternal(state: GameState, aId: string, bId: string, events: 
     if (!ally.alive || ally.id === aId || ally.id === bId) continue
     if (ally.diplomacy[bId]?.status === 'alianca' && ally.diplomacy[aId]?.status !== 'guerra') {
       setDiplomacyBoth(state, ally.id, aId, 'guerra')
+      adjustRelation(state, ally.id, aId, RELATION.warDeclared)
       const allyMsg = `${ally.name} honrou a Aliança Defensiva com ${b.name} e declarou guerra a ${a.name}!`
       events.push({ type: 'DIPLOMACY_CHANGED', message: allyMsg })
       state.log.push({ turn: state.turn, kind: 'diplomacy', text: allyMsg, playerId: ally.id })
@@ -2093,11 +2445,11 @@ function declareWarInternal(state: GameState, aId: string, bId: string, events: 
   }
 }
 
-function setDiplomacyBoth(
+export function setDiplomacyBoth(
   state: GameState,
   aId: string,
   bId: string,
-  status: PlayerState['diplomacy'][string]['status'],
+  status: DiplomacyStatus,
 ): void {
   const a = state.players.find(p => p.id === aId)
   const b = state.players.find(p => p.id === bId)
@@ -2215,21 +2567,41 @@ function advanceEndOfPlayerTurn(
   let totalGold = 0
   let totalSci = 0
 
+  // Revoltas entram e saem antes dos rendimentos do turno
+  updateCityRevolts(state, player, data, events)
+
   for (const city of Object.values(state.cities)) {
     if (city.ownerId !== player.id) continue
     const y = computeCityYields(city, state, player, data)
-    totalFood += y.food
     totalProd += y.production
     totalGold += y.gold
     totalSci += y.science
 
-    // Crescimento populacional
+    // Comida: cada habitante come 1 por turno; o saldo cresce a cidade ou a leva à fome
     if (!city.isVassal) {
-      city.foodStored += y.food
+      const netFood = y.food - city.population * FOOD_PER_POP
+      totalFood += netFood
+      city.foodStored += netFood
+      if (city.foodStored < 0) city.foodStored = 0
+      if (netFood < 0 && city.foodStored === 0) {
+        city.starvingTurns = (city.starvingTurns ?? 0) + 1
+        if (city.starvingTurns >= STARVATION_TURNS) {
+          city.starvingTurns = 0
+          if (city.population > 1) {
+            city.population -= 1
+            city.foodNeeded = getGrowthCost(city.population)
+            const msg = `${city.name} passou fome por ${STARVATION_TURNS} turnos seguidos e perdeu 1 habitante.`
+            events.push({ type: 'CITY_STARVED', message: msg, coord: city.coord, payload: { cityId: city.id } })
+            state.log.push({ turn: state.turn, kind: 'city', tag: 'fome', text: msg, playerId: player.id, coord: city.coord })
+          }
+        }
+      } else {
+        city.starvingTurns = 0
+      }
       if (city.foodStored >= city.foodNeeded) {
         city.foodStored -= city.foodNeeded
         city.population += 1
-        city.foodNeeded = 15 + 8 * city.population
+        city.foodNeeded = getGrowthCost(city.population)
       }
 
       // Expansão natural de fronteira
@@ -2290,7 +2662,7 @@ function advanceEndOfPlayerTurn(
     if (!fromCity || !toCity || fromCity.ownerId !== player.id) continue
     const atWar = toCity.ownerId !== player.id && player.diplomacy[toCity.ownerId]?.status === 'guerra'
     const enemyNearFrom = Object.values(state.units).some(
-      u => u.ownerId !== player.id && player.diplomacy[u.ownerId]?.status === 'guerra' && hexDistance(u.coord, fromCity.coord) <= 1,
+      u => u.ownerId !== player.id && isHostileTo(player, u.ownerId) && hexDistance(u.coord, fromCity.coord) <= 1,
     )
     route.blocked = atWar || enemyNearFrom
     if (!route.blocked) {
@@ -2335,7 +2707,9 @@ function advanceEndOfPlayerTurn(
     }
   }
 
-  const netGold = totalGold + tradeGold + monopolyGold + pactGold - supply.upkeep
+  // Manutenção das construções (antes só as unidades custavam ouro)
+  const buildingUpkeep = computeBuildingUpkeep(state, player.id, data)
+  const netGold = totalGold + tradeGold + monopolyGold + pactGold - supply.upkeep - buildingUpkeep
   // Saci capturado rende +5 ouro/turno de espionagem
   const saciBonusGold = Object.values(state.enchanted).some(e => e.defId === 'saci' && e.capturedBy === player.id) ? 5 : 0
   const finalNetGold = netGold + saciBonusGold
@@ -2413,6 +2787,10 @@ function advanceEndOfPlayerTurn(
         heal += leaderHeroForTurn.strategyTrait.value
       }
       unit.hp = Math.min(unit.maxHp, unit.hp + heal)
+    }
+    // Resistência de Campanha: cura +10 por turno, mesmo em marcha
+    if (unit.hp < unit.maxHp && unit.promotions.includes('resistencia')) {
+      unit.hp = Math.min(unit.maxHp, unit.hp + 10)
     }
     // Trem de Suprimentos cura unidades aliadas adjacentes (+10 HP/turno)
     if (unit.hp < unit.maxHp) {
@@ -2565,31 +2943,48 @@ function advanceEndOfPlayerTurn(
     ) {
       state.economicCycle.announced = true
       const turnsLeft = Math.max(1, state.economicCycle.nextShiftTurn - state.turn)
-      const warnMsg = `Aviso de Ciclo Econômico: em ${turnsLeft} turnos entra a Era ${state.economicCycle.nextEra} (${state.economicCycle.nextResources.join(', ')} em alta)!`
+      const fading = state.economicCycle.activeResources.filter(r => !state.economicCycle.nextResources.includes(r))
+      const warnMsg = `Aviso de Ciclo Econômico: em ${turnsLeft} turnos entra a Era ${state.economicCycle.nextEra} (${state.economicCycle.nextResources.join(', ')} em alta)!${fading.length ? ` ${fading.join(', ')} entram em ressaca por ${CYCLE_HANGOVER_TURNS} turnos.` : ''}`
       events.push({ type: 'PHENOMENON_ANNOUNCED', message: warnMsg })
       state.log.push({ turn: state.turn, kind: 'cycle', text: warnMsg })
     }
     if (state.turn >= state.economicCycle.nextShiftTurn && state.economicCycle.nextEra !== null) {
       const newEra = state.economicCycle.nextEra
+      const previousResources = state.economicCycle.activeResources
       state.economicCycle.activeEra = newEra
       state.economicCycle.activeResources = CYCLE_BY_ERA[newEra] ?? []
+      // Ressaca: o que estava em alta passa a render metade do ouro e pesa na estabilidade de quem dependia
+      state.economicCycle.hangoverResources = previousResources.filter(r => !state.economicCycle.activeResources.includes(r))
+      state.economicCycle.hangoverUntilTurn = state.turn + CYCLE_HANGOVER_TURNS
       const upcoming = newEra < state.maxEra ? ((newEra + 1) as EraNumber) : null
       state.economicCycle.nextEra = upcoming
       state.economicCycle.nextResources = upcoming ? (CYCLE_BY_ERA[upcoming] ?? []) : []
       state.economicCycle.nextShiftTurn = state.turn + 20
       state.economicCycle.announced = false
-      const msg = `Novo Ciclo Econômico (Era ${newEra}): ${state.economicCycle.activeResources.join(', ')} em alta!`
+      const hangoverList = state.economicCycle.hangoverResources
+      const msg = `Novo Ciclo Econômico (Era ${newEra}): ${state.economicCycle.activeResources.join(', ')} em alta!${hangoverList.length ? ` Ressaca de ${hangoverList.join(', ')} até o turno ${state.economicCycle.hangoverUntilTurn}.` : ''}`
       events.push({ type: 'CYCLE_SHIFTED', message: msg })
       state.log.push({ turn: state.turn, kind: 'cycle', text: msg })
+    } else if (
+      state.economicCycle.hangoverUntilTurn !== undefined &&
+      state.turn >= state.economicCycle.hangoverUntilTurn &&
+      state.economicCycle.hangoverResources?.length
+    ) {
+      const overMsg = `Fim da ressaca de ${state.economicCycle.hangoverResources.join(', ')}: os preços voltaram ao normal.`
+      state.economicCycle.hangoverResources = []
+      events.push({ type: 'CYCLE_SHIFTED', message: overMsg })
+      state.log.push({ turn: state.turn, kind: 'cycle', text: overMsg })
     }
 
     // Acampamentos de saqueadores (piratas/contrabandistas) na névoa em partidas M3+
     maybeSpawnRaiderCamp(state)
+    // Tensão: relações, coalizão contra o líder, saqueadores vivos e Invasão Estrangeira
+    processTensionOnNewTurn(state, data, events)
 
     // Progresso da Vitória por Hegemonia Econômica
-    updateEconomicHegemonyProgress(state, data)
+    updateEconomicHegemonyProgress(state, data, events)
     // Progresso da Vitória Guardião (Floresta em Pé)
-    updateGuardianVictoryProgress(state)
+    updateGuardianVictoryProgress(state, events)
     // Eventos datados de campanha/cenário
     processScenarioDatedEvents(state, data.scenarios[state.scenarioId], data, events)
     // Evento global da Cuca (a cada 18 turnos, dura 3 turnos)
@@ -2818,6 +3213,7 @@ function maybeSpawnRaiderCamp(state: GameState): void {
     hp: 40,
     maxHp: 40,
     kind: coastal ? 'pirata' : 'contrabandista',
+    lastSpawnTurn: state.turn,
   }
 }
 
@@ -2944,7 +3340,7 @@ export function collectMapGiftInternal(
         if (targetCity.foodStored >= targetCity.foodNeeded) {
           targetCity.foodStored -= targetCity.foodNeeded
           targetCity.population += 1
-          targetCity.foodNeeded = 15 + 8 * targetCity.population
+          targetCity.foodNeeded = getGrowthCost(targetCity.population)
           grew = true
         }
         floatingLabel = grew ? '+1 População!' : `+${foodGain} Comida!`
@@ -3064,8 +3460,27 @@ export function collectMapGiftInternal(
   return rewardKind
 }
 
-function updateEconomicHegemonyProgress(state: GameState, data: GameData): void {
+/** Domínio de rotas para a Hegemonia: pelo menos 3 rotas ativas próprias e metade das rotas do mapa (D-reforma). */
+export const HEGEMONY_MIN_ROUTES = 3
+/** Renda de ouro mínima do líder para a Hegemonia contar (era 15 antes da Reforma 4X; a renda média subiu, D20). */
+export const HEGEMONY_MIN_GOLD_INCOME = 30
+
+/** Turnos seguidos de domínio econômico para vencer por Hegemonia (5 na Partida Padrão, 8 nas longas). */
+export function getRequiredHegemonyTurns(state: GameState): number {
+  return state.maxTurns >= 120 ? 8 : 5
+}
+/** Turnos seguidos como guardião da floresta (com a meta de ouro) para a Vitória Guardião. */
+export const GUARDIAN_REQUIRED_TURNS = 3
+
+/** Aviso público de vitória iminente: todo mundo fica sabendo a tempo de reagir. */
+function warnImminentVictory(state: GameState, player: PlayerState, text: string, events: GameEvent[]): void {
+  events.push({ type: 'VICTORY_WARNING', message: text, narratorText: text, payload: { playerId: player.id } })
+  state.log.push({ turn: state.turn, kind: 'event', text, playerId: player.id })
+}
+
+function updateEconomicHegemonyProgress(state: GameState, data: GameData, events: GameEvent[]): void {
   if (!state.victoryTypes.includes('economica')) return
+  const required = getRequiredHegemonyTurns(state)
   const alive = state.players.filter(p => p.alive)
   const monopolies = computeMonopolies(state, data)
   const totalActiveRoutes = state.tradeRoutes.filter(r => !r.blocked).length
@@ -3074,11 +3489,21 @@ function updateEconomicHegemonyProgress(state: GameState, data: GameData): void 
   for (const p of alive) {
     const myMonos = monopolies[p.id]?.length ?? 0
     const myRoutes = state.tradeRoutes.filter(r => r.ownerId === p.id && !r.blocked).length
-    const routeDominance = totalActiveRoutes >= 2 && myRoutes / totalActiveRoutes >= 0.5
-    const goldLeader = p.lastYields.gold >= maxNetGold && p.lastYields.gold >= 15
+    const routeDominance = myRoutes >= HEGEMONY_MIN_ROUTES && myRoutes / totalActiveRoutes >= 0.5
+    const goldLeader = p.lastYields.gold >= maxNetGold && p.lastYields.gold >= HEGEMONY_MIN_GOLD_INCOME
     const qualifies = (myMonos >= 2 || routeDominance) && goldLeader
     if (qualifies) {
       p.hegemonyTurns += 1
+      const left = required - p.hegemonyTurns
+      // Avisa no 2º turno de domínio e de novo no penúltimo
+      if (left > 0 && (p.hegemonyTurns === 2 || left === 1)) {
+        warnImminentVictory(
+          state,
+          p,
+          `Hegemonia à vista: ${p.name} domina o comércio (${p.hegemonyTurns}/${required}) e vence em ${left} turno${left > 1 ? 's' : ''}. Bloqueie as rotas ou supere a renda de ouro para impedir.`,
+          events,
+        )
+      }
     } else if (p.hegemonyTurns > 0) {
       p.hegemonyTurns -= 1
     }
@@ -3122,7 +3547,7 @@ function checkVictoryConditions(state: GameState, data: GameData, events: GameEv
 
   // Hegemonia Econômica (5 turnos consecutivos no modo padrão, 8 no épico)
   if (state.victoryTypes.includes('economica')) {
-    const requiredHegemonyTurns = state.maxTurns >= 120 ? 8 : 5
+    const requiredHegemonyTurns = getRequiredHegemonyTurns(state)
     const hegemon = alivePlayers.find(p => p.hegemonyTurns >= requiredHegemonyTurns)
     if (hegemon) {
       finishGame(state, hegemon.id, 'economica', data, events)
@@ -3132,7 +3557,7 @@ function checkVictoryConditions(state: GameState, data: GameData, events: GameEv
 
   // Vitória Guardião — Floresta em Pé (3 turnos consecutivos como líder de floresta preservada + meta de ouro)
   if (state.victoryTypes.includes('guardiao')) {
-    const guardian = alivePlayers.find(p => p.guardianTurns >= 3)
+    const guardian = alivePlayers.find(p => p.guardianTurns >= GUARDIAN_REQUIRED_TURNS)
     if (guardian) {
       finishGame(state, guardian.id, 'guardiao', data, events)
       return
@@ -3172,13 +3597,22 @@ function addJeitinhoFeatProgress(player: PlayerState, delta: number): void {
   }
 }
 
-function updateGuardianVictoryProgress(state: GameState): void {
+function updateGuardianVictoryProgress(state: GameState, events: GameEvent[]): void {
   if (!state.victoryTypes.includes('guardiao')) return
   for (const p of state.players) {
     if (!p.alive) continue
     const metrics = computeGuardianMetrics(state, p.id)
     if (metrics.qualifies) {
       p.guardianTurns += 1
+      const left = GUARDIAN_REQUIRED_TURNS - p.guardianTurns
+      if (left > 0) {
+        warnImminentVictory(
+          state,
+          p,
+          `Guardião à vista: ${p.name} lidera a floresta em pé com a meta de ouro (${p.guardianTurns}/${GUARDIAN_REQUIRED_TURNS}) e vence em ${left} turno${left > 1 ? 's' : ''}. Tome o ouro ou a mata para impedir.`,
+          events,
+        )
+      }
     } else if (p.guardianTurns > 0) {
       p.guardianTurns -= 1
     }

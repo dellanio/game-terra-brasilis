@@ -6419,3 +6419,158 @@ select:focus-visible {
     transform: none !important;
   }
 }
+
+/* ============================================================
+   Reforma 4X: lentes do mapa, foco da cidade, diplomacia com motivos
+   ============================================================ */
+.hud-lens-legend {
+  pointer-events: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 2px 10px;
+  border-radius: var(--tb-radius-md);
+  background: var(--tb-surface-hud);
+  border: 1px solid var(--tb-border-subtle);
+  color: var(--tb-text-secondary);
+  font-size: var(--tb-type-caption-size);
+  font-weight: 600;
+}
+
+.lens-pip {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  margin-left: 6px;
+  border: 1px solid var(--tb-jacaranda-950);
+}
+
+.lens-pip:first-child { margin-left: 0; }
+.lens-pip.is-food { background: var(--tb-mata-400); }
+.lens-pip.is-production { background: #c98a4b; }
+.lens-pip.is-gold { background: var(--tb-ouro-400); }
+.lens-pip.is-science { background: var(--tb-azulejo-400); }
+
+.city-focus-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 8px 0;
+  border-bottom: 1px solid rgba(201, 149, 50, 0.32);
+}
+
+.city-focus-label {
+  font-family: var(--tb-font-display);
+  font-weight: 600;
+  color: var(--tb-text-accent);
+  margin-right: 6px;
+}
+
+.city-focus-btn {
+  appearance: none;
+  min-height: 32px;
+  padding: 4px 10px;
+  border-radius: 4px;
+  border: 1px solid var(--tb-border-subtle);
+  background: transparent;
+  color: var(--tb-text-secondary);
+  font-family: inherit;
+  font-size: 0.875rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+
+.city-focus-btn:hover {
+  color: var(--tb-text-primary);
+  background: rgba(236, 196, 104, 0.14);
+}
+
+.city-focus-btn.is-active {
+  color: var(--tb-text-primary);
+  font-weight: 700;
+  border-color: rgba(236, 196, 104, 0.68);
+  background: linear-gradient(180deg, rgba(201, 149, 50, 0.34), rgba(154, 106, 28, 0.28));
+}
+
+.city-focus-btn.is-comida.is-active { border-color: var(--tb-mata-400); }
+.city-focus-btn.is-producao.is-active { border-color: var(--tb-cobre-400); }
+.city-focus-btn.is-ciencia.is-active { border-color: var(--tb-azulejo-400); }
+
+.city-focus-btn:focus-visible {
+  outline: 2px solid var(--tb-tinta-900);
+  box-shadow: 0 0 0 4px var(--tb-ouro-300);
+}
+
+.diplomacy-relation {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  padding: 1px 8px;
+  border-radius: 4px;
+  border: 1px solid var(--tb-border-subtle);
+  color: var(--tb-text-secondary);
+  font-size: 0.875rem;
+}
+
+.diplomacy-relation.is-good strong { color: var(--tb-text-success); }
+.diplomacy-relation.is-bad strong { color: var(--tb-text-danger); }
+.diplomacy-relation.is-neutral strong { color: var(--tb-text-primary); }
+
+.diplomacy-reasons {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 2px;
+  font-size: 0.875rem;
+  color: var(--tb-text-secondary);
+}
+
+.diplomacy-reasons li {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  max-width: 420px;
+}
+
+.diplomacy-reasons li.is-good strong { color: var(--tb-text-success); }
+.diplomacy-reasons li.is-bad strong { color: var(--tb-text-danger); }
+
+.btn.is-unlikely {
+  opacity: 0.72;
+  border-style: dashed;
+}
+
+.diplomacy-incoming {
+  margin-bottom: 12px;
+  padding: 10px 12px;
+  border: 1px solid rgba(236, 196, 104, 0.68);
+  border-radius: var(--tb-radius-md);
+  background: rgba(201, 149, 50, 0.12);
+}
+
+.diplomacy-incoming-title {
+  margin: 0 0 6px;
+  font-family: var(--tb-font-display);
+  font-size: 1rem;
+  color: var(--tb-text-accent);
+}
+
+.diplomacy-incoming-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 4px 0;
+  color: var(--tb-text-primary);
+}
+
+/* Ciclos do Brasil: ressaca do recurso que saiu de moda */
+.hud-cycle-hangover {
+  color: #e8a39d;
+}

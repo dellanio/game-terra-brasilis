@@ -1,5 +1,6 @@
 import { useState } from 'preact/hooks'
 import type { GameData } from '../core'
+import { REGIONAL_DOCTRINES } from '../core/regions'
 import { DialogModal } from './DialogModal'
 import { StateFlag } from './StateFlag'
 import { handleTabListKeyDown } from './a11y'
@@ -142,6 +143,7 @@ export function EncyclopediaModal({ data, initialTab = 'tribos', onClose }: Ency
                   tr.code,
                   tr.capitalName,
                   tr.bonus.description,
+                  REGIONAL_DOCTRINES[tr.region].name,
                   data.heroes[tr.heroId]?.name,
                   data.units[tr.uniqueUnitId]?.name,
                 ),
@@ -167,6 +169,9 @@ export function EncyclopediaModal({ data, initialTab = 'tribos', onClose }: Ency
                     </div>
                     <div style={{ fontSize: '0.875rem' }}>
                       <b>Bônus:</b> {tr.bonus.description}
+                    </div>
+                    <div style={{ fontSize: '0.875rem' }}>
+                      <b>Doutrina {REGIONAL_DOCTRINES[tr.region].name}:</b> {REGIONAL_DOCTRINES[tr.region].rule}
                     </div>
                     <div style={{ fontSize: '0.875rem', color: '#cfe0fa' }}>
                       <b>Unidade única:</b> {unit?.name ?? tr.uniqueUnitId} · <b>Construção única:</b>{' '}

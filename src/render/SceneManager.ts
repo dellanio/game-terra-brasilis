@@ -1,12 +1,12 @@
 import * as THREE from 'three'
-import { axialToWorld } from '../core/hex'
+import { axialToWorld, coordKey } from '../core/hex'
 import type { AxialCoord } from '../core/hex'
 import type { GameData, GameState } from '../core/types'
 import { CloudSystem } from './CloudSystem'
 import { EntityRenderer } from './EntityRenderer'
-import type { AssetManifest } from './EntityRenderer'
+import type { AssetManifest, UnitAnimation } from './EntityRenderer'
 import { HEX_RADIUS, MapMesh } from './MapMesh'
-import type { HighlightSet } from './MapMesh'
+import type { HighlightSet, LensMode, LensYieldEntry } from './MapMesh'
 import { VfxSystem } from './VfxSystem'
 import { SUN_COLOR, SUN_DIR, SUN_OFFSET } from './lighting'
 import { GltfLibrary } from './assets/GltfLibrary'
@@ -15,7 +15,48 @@ import type { PostEffectsStatus } from './PostProcessingPipeline'
 
 export { SUN_DIR, SUN_OFFSET } from './lighting'
 
+export type { LensMode, LensYieldEntry } from './MapMesh'
+export type { UnitAnimation } from './EntityRenderer'
+
 export type GraphicsQuality = 'baixa' | 'media' | 'alta'
+
+export interface FocusOptions {
+  /** Distância da câmera ao fim do foco (6 = perto, 38 = longe); omitido mantém o zoom atual */
+  readonly zoom?: number
+  /** Duração do easing cúbico em ms (padrão 450) */
+  readonly durationMs?: number
+  /** Pula a transição */
+  readonly instant?: boolean
+}
+
+/** Descrição de um golpe para `SceneManager.playCombat` (um evento COMBAT_RESOLVED). */
+export interface CombatPlayback {
+  readonly attackerId?: string | null
+  readonly defenderId?: string | null
+  /** Hexágono de quem ataca (unidade ou cidade que bombardeia) */
+  readonly from?: AxialCoord | null
+  /** Hexágono do alvo (unidade ou cidade) */
+  readonly to: AxialCoord
+  /** Ataque à distância: o atacante dispara um projétil em vez de dar a estocada */
+  readonly ranged?: boolean
+  readonly projectile?: 'arrow' | 'cannon' | 'magic'
+  readonly damageToDefender?: number
+  /** Dano do contra-ataque sofrido pelo atacante */
+  readonly damageToAttacker?: number
+  readonly defenderDies?: boolean
+  readonly attackerDies?: boolean
+}
+
+const FOCUS_DEFAULT_MS = 450
+const ZOOM_MIN = 6
+const ZOOM_MAX = 38
+/** Amortecimento exponencial da inércia do zoom (1/s) */
+const ZOOM_DAMPING = 9
+
+function easeInOutCubic(t: number): number {
+  const u = Math.max(0, Math.min(1, t))
+  return u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2
+}
 
 export interface CameraViewBounds {
   readonly minX: number
@@ -79,7 +120,17 @@ export class SceneManager {
 
   private target = new THREE.Vector3(10, 0, 10)
   private desiredTarget = new THREE.Vector3(10, 0, 10)
-  private smoothFocusActive = false
+  private focusTween: {
+    from: THREE.Vector3
+    to: THREE.Vector3
+    fromDist: number
+    toDist: number
+    t: number
+    dur: number
+    resolve: () => void
+  } | null = null
+  private zoomVelocity = 0
+  private timers: Array<{ t: number; fn: () => void }> = []
   private distance = 16
   private yaw = 0
   private pitch = 0.88 // ~50° top-down maquete
@@ -213,6 +264,14 @@ export class SceneManager {
         this.mapMesh.updateHighlights(state, highlights)
       }
     })
+
+    // Edifícios KayKit das cidades: chegam depois; até lá a cidade procedural segue como fallback
+    this.entityRenderer.preloadCityKit(() => {
+      if (this.lastSyncArgs) {
+        const { state, viewerPlayerId, data } = this.lastSyncArgs
+        this.entityRenderer.sync(state, viewerPlayerId, data, this.mapMesh)
+      }
+    })
   }
 
   setCallbacks(callbacks: Partial<SceneCallbacks>): void {
@@ -337,6 +396,9 @@ export class SceneManager {
 
   setAnimationSpeed(mult: number): void {
     this.animationSpeed = Math.max(0, Math.min(2, mult))
+    // 0 = sem animação: golpes, mortes e caminhadas aplicam o estado final direto
+    this.entityRenderer.setInstant(this.animationSpeed === 0)
+    if (this.animationSpeed === 0) this.flushTimers()
   }
 
   getFps(): number {
@@ -426,17 +488,215 @@ export class SceneManager {
     this.mapMesh.updateHoverPreview(state, origin, target, mode)
   }
 
-  focusOnCoord(coord: AxialCoord, instant = false): void {
+  /**
+   * Leva a câmera até o hexágono com easing cúbico (450 ms por padrão) e, se `opts.zoom` vier, ajusta a
+   * distância junto. A Promise resolve ao terminar (ou assim que o jogador assumir a câmera).
+   * `true` no lugar das opções mantém a chamada antiga de foco instantâneo.
+   */
+  focusOnCoord(coord: AxialCoord, opts: boolean | FocusOptions = {}): Promise<void> {
+    const o: FocusOptions = typeof opts === 'boolean' ? { instant: opts } : opts
     const { x, z } = axialToWorld(coord, HEX_RADIUS)
+    this.cancelFocusTween()
     this.desiredTarget.set(x, 0, z)
-    if (instant) {
+    const toDist = o.zoom !== undefined ? Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, o.zoom)) : this.distance
+    const durMs = o.durationMs ?? FOCUS_DEFAULT_MS
+    if (o.instant || durMs <= 0 || this.animationSpeed === 0) {
       this.target.copy(this.desiredTarget)
-      this.smoothFocusActive = false
+      this.distance = toDist
+      this.zoomVelocity = 0
       this.clampTarget()
       this.updateCameraTransform()
-    } else {
-      this.smoothFocusActive = true
+      return Promise.resolve()
     }
+    if (o.zoom !== undefined) this.zoomVelocity = 0
+    return new Promise<void>(resolve => {
+      this.focusTween = {
+        from: this.target.clone(),
+        to: this.desiredTarget.clone(),
+        fromDist: this.distance,
+        toDist,
+        t: 0,
+        dur: durMs / 1000,
+        resolve,
+      }
+    })
+  }
+
+  private cancelFocusTween(): void {
+    const tw = this.focusTween
+    if (!tw) return
+    this.focusTween = null
+    tw.resolve()
+  }
+
+  /** Ativa uma lente de mapa. Em 'yields' passe a lista de rendimentos por hexágono. */
+  setLens(mode: LensMode, data?: readonly LensYieldEntry[]): void {
+    this.mapMesh.setLens(mode, data)
+  }
+
+  /** Pontos ao longo da rota (origem incluída); `turns` vira um selo no destino. `null` limpa. */
+  setPathPreview(path: readonly AxialCoord[] | null, turns?: number): void {
+    this.mapMesh.setPathPreview(this.lastSyncArgs?.state ?? null, path, turns)
+  }
+
+  /**
+   * Informa o caminho hexágono a hexágono (origem incluída) de uma unidade que vai se mover no próximo
+   * `syncState`. Resolve quando a caminhada termina.
+   */
+  moveUnitAlongPath(unitId: string, path: readonly AxialCoord[]): Promise<void> {
+    return this.entityRenderer.moveUnitAlongPath(unitId, path)
+  }
+
+  /** Toca uma animação isolada numa unidade ('attack' | 'shoot' | 'hit' | 'die') e resolve ao terminar. */
+  playEntityAnimation(unitId: string, anim: UnitAnimation, opts: { toward?: AxialCoord | null } = {}): Promise<void> {
+    const state = this.lastSyncArgs?.state
+    const toward = opts.toward && state ? this.getCoordWorldPos(state, opts.toward) : null
+    return this.entityRenderer.playUnitAnimation(unitId, anim, { toward })
+  }
+
+  private combatSequenceToken = 0
+
+  /** Interrompe a fila de `playCombatSequence`: os golpes restantes tocam juntos, sem foco de câmera. */
+  cancelCombatSequence(): void {
+    this.combatSequenceToken++
+  }
+
+  /**
+   * Toca vários golpes em ordem (turno da IA), focando a câmera em cada um e voltando ao ponto de partida
+   * no fim. Quem morre fica em cena até a vez do seu golpe. Uma nova ordem do jogador
+   * (`cancelCombatSequence`) faz o resto tocar de uma vez.
+   */
+  async playCombatSequence(
+    list: readonly CombatPlayback[],
+    opts: { focus?: boolean; stepMs?: number; onStep?: (p: CombatPlayback) => void } = {},
+  ): Promise<void> {
+    if (list.length === 0) return
+    const stepMs = opts.stepMs ?? 700
+    const token = ++this.combatSequenceToken
+    const er = this.entityRenderer
+    list.forEach((p, i) => {
+      const hold = ((i + 1) * (stepMs + 500)) / 1000 + 1
+      if (p.defenderDies && p.defenderId) er.holdUnitDying(p.defenderId, hold)
+      if (p.attackerDies && p.attackerId) er.holdUnitDying(p.attackerId, hold)
+    })
+    if (er.isInstant()) {
+      for (const p of list) void this.playCombat(p)
+      if (list[0]) opts.onStep?.(list[0])
+      return
+    }
+    const home = this.target.clone()
+    const wait = (ms: number): Promise<void> => new Promise(resolve => window.setTimeout(resolve, ms))
+    for (let i = 0; i < list.length; i++) {
+      const p = list[i]!
+      if (token !== this.combatSequenceToken) {
+        for (const rest of list.slice(i)) void this.playCombat(rest)
+        return
+      }
+      if (opts.focus !== false) await this.focusOnCoord(p.to, { durationMs: 320 })
+      opts.onStep?.(p)
+      await Promise.race([this.playCombat(p), wait(stepMs + 500)])
+      await wait(120)
+    }
+    if (opts.focus !== false && token === this.combatSequenceToken) {
+      this.cancelFocusTween()
+      this.desiredTarget.copy(home)
+      await new Promise<void>(resolve => {
+        this.focusTween = { from: this.target.clone(), to: home, fromDist: this.distance, toDist: this.distance, t: 0, dur: 0.4, resolve }
+      })
+    }
+  }
+
+  /**
+   * Reproduz um golpe completo: antecipação, estocada (ou projétil), hitstop, recuo com flash no defensor,
+   * número de dano dos dois lados e morte antes de a entidade sair de cena. Chame ANTES do `syncState`
+   * com o estado novo; a Promise resolve quando tudo terminou (na hora, se a velocidade de animação é 0
+   * ou se nada do golpe está visível).
+   */
+  playCombat(p: CombatPlayback): Promise<void> {
+    const ctx = this.lastSyncArgs
+    if (!ctx) return Promise.resolve()
+    const er = this.entityRenderer
+    const vfx = this.vfxSystem
+    const viewer = ctx.state.players.find(pl => pl.id === ctx.viewerPlayerId)
+    const seen = (c?: AxialCoord | null): boolean => Boolean(c) && (!viewer || (viewer.fog[coordKey(c!)] ?? 0) >= 2)
+    const atkId = p.attackerId && er.hasUnitVisual(p.attackerId) ? p.attackerId : null
+    const defId = p.defenderId && er.hasUnitVisual(p.defenderId) ? p.defenderId : null
+    if (!seen(p.to) && !seen(p.from) && !atkId && !defId) return Promise.resolve()
+
+    const toPos = (defId ? er.getUnitWorldPosition(defId) : null) ?? this.getCoordWorldPos(ctx.state, p.to)
+    const fromPos =
+      (atkId ? er.getUnitWorldPosition(atkId) : null) ?? (p.from ? this.getCoordWorldPos(ctx.state, p.from) : null)
+    const dmgDef = Math.max(0, Math.round(p.damageToDefender ?? 0))
+    const dmgAtk = Math.max(0, Math.round(p.damageToAttacker ?? 0))
+    const instant = er.isInstant()
+
+    // Quem morre fica em cena até tombar; sem isso o sync seguinte removeria a entidade na hora
+    if (p.defenderDies && defId) er.markUnitDying(defId)
+    if (p.attackerDies && atkId) er.markUnitDying(atkId)
+
+    let resolveHit: () => void = () => {}
+    const hitDone = new Promise<void>(resolve => {
+      resolveHit = resolve
+    })
+    let hitFired = false
+    const onHit = (): void => {
+      if (hitFired) return
+      hitFired = true
+      if (!instant) {
+        vfx.spawnImpactBurst(toPos, p.projectile === 'cannon' ? '#ff7b29' : '#ff7847', Boolean(p.defenderDies))
+        this.triggerScreenShake(p.defenderDies ? 0.28 : 0.15)
+      }
+      if (dmgDef > 0) vfx.spawnDamageNumber(toPos, dmgDef, 'defender')
+      const chain: Promise<void>[] = []
+      if (defId) {
+        let d = er.playUnitAnimation(defId, 'hit', { toward: fromPos })
+        if (p.defenderDies) d = d.then(() => er.playUnitAnimation(defId, 'die'))
+        chain.push(d)
+      }
+      if (atkId && (dmgAtk > 0 || p.attackerDies)) {
+        // Contra-ataque: entra na fila do atacante e toca quando a estocada dele termina
+        let a = er.playUnitAnimation(atkId, 'hit', {
+          toward: toPos,
+          onStart: () => {
+            if (dmgAtk > 0) vfx.spawnDamageNumber(er.getUnitWorldPosition(atkId) ?? fromPos ?? toPos, dmgAtk, 'attacker')
+          },
+        })
+        if (p.attackerDies) a = a.then(() => er.playUnitAnimation(atkId, 'die'))
+        chain.push(a)
+      } else if (dmgAtk > 0 && fromPos) {
+        vfx.spawnDamageNumber(fromPos, dmgAtk, 'attacker')
+      }
+      void Promise.all(chain).then(() => resolveHit())
+    }
+    const fire = (): void => {
+      if (instant || !fromPos) {
+        onHit()
+        return
+      }
+      vfx.spawnProjectile(fromPos, toPos, p.projectile ?? 'arrow', onHit)
+    }
+
+    const attackDone = atkId
+      ? er.playUnitAnimation(atkId, p.ranged ? 'shoot' : 'attack', { toward: toPos, onImpact: p.ranged ? fire : onHit })
+      : Promise.resolve().then(() => (p.ranged ? fire() : onHit()))
+    // Rede de segurança: nunca deixa a UI esperando um impacto que não veio
+    this.after(4, onHit)
+    return Promise.all([attackDone, hitDone]).then(() => undefined)
+  }
+
+  /** Agenda `fn` para daqui a `seconds` no relógio de animação (respeita a velocidade; 0 roda na hora). */
+  private after(seconds: number, fn: () => void): void {
+    if (this.animationSpeed === 0) {
+      fn()
+      return
+    }
+    this.timers.push({ t: seconds, fn })
+  }
+
+  private flushTimers(): void {
+    const pending = this.timers
+    this.timers = []
+    for (const tm of pending) tm.fn()
   }
 
   start(): void {
@@ -473,19 +733,46 @@ export class SceneManager {
 
       this.handleKeyboardPan(dt)
 
-      if (this.smoothFocusActive) {
-        this.target.lerp(this.desiredTarget, Math.min(1, dt * 8))
-        this.clampTarget()
-        this.updateCameraTransform()
-        if (this.target.distanceTo(this.desiredTarget) < 0.05) {
-          this.smoothFocusActive = false
-        }
-      } else if (this.shakeIntensity > 0.002) {
-        this.shakeIntensity = Math.max(0, this.shakeIntensity - dt * 1.4)
-        this.updateCameraTransform()
+      // Zoom com inércia: a roda dá um impulso que decai exponencialmente
+      let cameraDirty = false
+      if (Math.abs(this.zoomVelocity) > 0.02) {
+        const next = this.distance + this.zoomVelocity * dt
+        this.distance = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, next))
+        if (this.distance !== next) this.zoomVelocity = 0
+        else this.zoomVelocity *= Math.exp(-ZOOM_DAMPING * dt)
+        cameraDirty = true
+      } else {
+        this.zoomVelocity = 0
       }
 
+      const tw = this.focusTween
+      if (tw) {
+        // Foco com easing cúbico (entra e sai suave) em tempo real
+        tw.t = Math.min(1, tw.t + dt / tw.dur)
+        const e = easeInOutCubic(tw.t)
+        this.target.lerpVectors(tw.from, tw.to, e)
+        if (tw.toDist !== tw.fromDist) this.distance = tw.fromDist + (tw.toDist - tw.fromDist) * e
+        this.clampTarget()
+        cameraDirty = true
+        if (tw.t >= 1) this.cancelFocusTween()
+      }
+      if (this.shakeIntensity > 0.002) {
+        this.shakeIntensity = Math.max(0, this.shakeIntensity - dt * 1.4)
+        cameraDirty = true
+      }
+      if (cameraDirty) this.updateCameraTransform()
+
       const animDt = dt * (this.animationSpeed > 0 ? this.animationSpeed : 0.25)
+      if (this.timers.length > 0) {
+        const due: Array<() => void> = []
+        this.timers = this.timers.filter(tm => {
+          tm.t -= animDt
+          if (tm.t > 0) return true
+          due.push(tm.fn)
+          return false
+        })
+        for (const fn of due) fn()
+      }
       this.mapMesh.updateAnimation(animDt)
       this.cloudSystem.update(animDt)
       this.vfxSystem.update(animDt)
@@ -500,6 +787,8 @@ export class SceneManager {
 
   dispose(): void {
     cancelAnimationFrame(this.rafId)
+    this.cancelFocusTween()
+    this.flushTimers()
     this.postPipeline.dispose()
     this.cloudSystem.dispose()
     this.vfxSystem.dispose()
@@ -595,7 +884,7 @@ export class SceneManager {
       moved = true
     }
     if (moved) {
-      this.smoothFocusActive = false
+      this.cancelFocusTween()
       this.clampTarget()
       this.updateCameraTransform()
     }
@@ -743,12 +1032,12 @@ export class SceneManager {
 
       // Só gira a câmera se realmente arrastou > 6px (clique direito curto move unidade sem tremer a câmera!)
       if (this.isRotating && this.dragMoved) {
-        this.smoothFocusActive = false
+        this.cancelFocusTween()
         this.yaw = Math.max(-0.9, Math.min(0.9, this.yaw - dx * 0.005))
         this.pitch = Math.max(0.52, Math.min(1.22, this.pitch + dy * 0.004))
         this.updateCameraTransform()
       } else if (this.isDragging && this.dragMoved) {
-        this.smoothFocusActive = false
+        this.cancelFocusTween()
         const panScale = this.distance * 0.0018
         const right = new THREE.Vector3(Math.cos(this.yaw), 0, -Math.sin(this.yaw))
         const forward = new THREE.Vector3(-Math.sin(this.yaw), 0, -Math.cos(this.yaw))
@@ -789,8 +1078,10 @@ export class SceneManager {
 
     this.canvas.addEventListener('wheel', e => {
       e.preventDefault()
-      this.distance = Math.max(6, Math.min(38, this.distance + e.deltaY * 0.014))
-      this.updateCameraTransform()
+      // Impulso na velocidade do zoom; o deslocamento total continua sendo deltaY * 0.014
+      if (this.focusTween && this.focusTween.toDist !== this.focusTween.fromDist) this.cancelFocusTween()
+      const impulse = e.deltaY * 0.014 * ZOOM_DAMPING
+      this.zoomVelocity = Math.max(-70, Math.min(70, this.zoomVelocity + impulse))
     }, { passive: false })
 
     // Pinch zoom em telas sensíveis ao toque

@@ -37,6 +37,15 @@ export type ImprovementType =
 
 export type DistrictType = 'centro' | 'engenho' | 'porto' | 'quartel' | 'oficina' | 'liceu'
 export type RegionId = 'norte' | 'nordeste' | 'centro_oeste' | 'sudeste' | 'sul'
+/** Foco da cidade: multiplica por 2,5 o peso do rendimento escolhido na escolha dos hexágonos trabalhados. */
+export type CityFocus = 'equilibrado' | 'comida' | 'producao' | 'ouro' | 'ciencia'
+/** Propostas que dependem do aceite do outro lado (guerra é unilateral). */
+export type DiplomacyProposalAction = 'paz' | 'fronteiras' | 'comercio' | 'alianca'
+/**
+ * Dono das unidades neutras hostis (saqueadores e Invasão Estrangeira).
+ * Não existe em `state.players`: não tem turno, névoa, cidades nem diplomacia. Age na virada do turno.
+ */
+export const NEUTRAL_OWNER_ID = 'neutros'
 
 export interface Yields {
   food: number
@@ -474,6 +483,12 @@ export interface UnitState {
   ignoreCityPenaltyTurns?: number
   moveAfterAttack?: boolean
   ignoreClosedBorders?: boolean
+  /** Unidade neutra gerada por um acampamento de saqueadores (id do acampamento). */
+  campId?: string
+  /** Unidade neutra da Invasão Estrangeira: mira a cidade alvo e a saqueia. */
+  invader?: boolean
+  /** Cidade alvo da Invasão Estrangeira. */
+  invasionTargetCityId?: string
 }
 
 export interface ProductionItem {
@@ -512,6 +527,12 @@ export interface CityState {
   festivalUsedInEra: number
   borderProgress: number
   architectureStyle: string
+  /** Foco da cidade (padrão: equilibrado). */
+  focus?: CityFocus
+  /** Turnos seguidos com saldo de comida negativo e estoque zerado (3 = perde 1 habitante). */
+  starvingTurns?: number
+  /** Cidade em revolta: produção 0 até a estabilidade voltar a -2 ou mais. */
+  inRevolt?: boolean
 }
 
 export interface TradeRouteState {
@@ -561,6 +582,8 @@ export interface RaiderCampState {
   hp: number
   maxHp: number
   kind: 'pirata' | 'contrabandista'
+  /** Turno em que o acampamento surgiu ou gerou a última unidade (saqueadores vivos). */
+  lastSpawnTurn?: number
 }
 
 export interface MapGiftState {
@@ -608,8 +631,46 @@ export interface PlayerState {
   /** Névoa de guerra por HexKey */
   fog: Record<HexKey, FogLevel>
   /** Relações diplomáticas com outros players */
-  diplomacy: Record<string, { status: DiplomacyStatus; warTurns: number; peaceCooldown: number }>
+  diplomacy: Record<string, DiplomacyEntry>
   lastYields: Yields
+  /** Ira da Mata: sobe 1 a cada desmatamento; a cada 3 pontos um Encantado age contra o jogador. */
+  forestWrath?: number
+}
+
+export interface DiplomacyEntry {
+  status: DiplomacyStatus
+  warTurns: number
+  peaceCooldown: number
+  /** Turnos acumulados de acordo comercial com este jogador (a cada 10, +10 de relação). */
+  dealTurns?: number
+  /** Verdadeiro se este jogador foi quem declarou a guerra em curso. */
+  aggressor?: boolean
+  /** Turno da última proposta recusada por este jogador (a IA espera antes de insistir). */
+  lastRefusalTurn?: number
+}
+
+export interface DiplomacyProposal {
+  readonly id: string
+  readonly fromId: string
+  readonly toId: string
+  readonly action: DiplomacyProposalAction
+  readonly turn: number
+  readonly expiresTurn: number
+}
+
+export interface CoalitionState {
+  leaderId: string
+  formedTurn: number
+  memberIds: string[]
+}
+
+export interface InvasionState {
+  warnTurn: number
+  landTurn: number
+  warned: boolean
+  landed: boolean
+  targetPlayerId: string | null
+  targetCityId: string | null
 }
 
 export interface NaturalPhenomenon {
@@ -629,6 +690,10 @@ export interface EconomicCycleState {
   nextResources: string[]
   nextShiftTurn: number
   announced: boolean
+  /** Ressaca: recursos do ciclo que acabou de virar; rendem menos ouro e derrubam a estabilidade de quem dependia deles */
+  hangoverResources?: string[]
+  /** Primeiro turno já sem ressaca */
+  hangoverUntilTurn?: number
 }
 
 export interface ReplaySnapshot {
@@ -641,6 +706,8 @@ export interface ReplaySnapshot {
 export interface MatchLogEntry {
   readonly turn: number
   readonly kind: 'battle' | 'city' | 'tech' | 'cycle' | 'phenomenon' | 'enchanted' | 'festival' | 'diplomacy' | 'event' | 'victory'
+  /** Marcador dos avisos de tensão para a Gazeta (a `kind` continua sendo uma das antigas). */
+  readonly tag?: 'coalizao' | 'invasao_aviso' | 'invasao' | 'saqueadores' | 'ira_mata' | 'revolta' | 'fome' | 'proposta'
   readonly text: string
   readonly narratorText?: string
   readonly playerId?: string
@@ -683,6 +750,14 @@ export interface GameState {
   nextEntityId: number
   /** Snapshot anterior do mesmo turno para o Jeitinho "Desfazer" */
   undoSnapshotJson?: string
+  /** Parcela acumulada da relação por par de jogadores (chave `pA|pB`, ids em ordem). Ausente = 0. */
+  relations?: Record<string, number>
+  /** Coalizão ativa contra o líder isolado. */
+  coalition?: CoalitionState | null
+  /** Invasão Estrangeira agendada para 55% dos turnos. */
+  invasion?: InvasionState
+  /** Propostas de IA aguardando resposta do jogador humano. */
+  pendingProposals?: DiplomacyProposal[]
 }
 
 // ============================================================
@@ -714,6 +789,8 @@ export type Command =
   | { readonly type: 'INTERACT_ENCHANTED'; readonly playerId: string; readonly enchantedId: string; readonly action: 'pacto' | 'tributo' | 'capturar' | 'atacar'; readonly unitId?: string }
   | { readonly type: 'COOK_RECIPE'; readonly playerId: string; readonly ingredients: readonly [string, string] }
   | { readonly type: 'USE_JEITINHO'; readonly playerId: string; readonly kind: 'mover_apos_ataque' | 'concluir_producao' | 'atravessar_fronteira' | 'desfazer'; readonly targetId?: string }
+  | { readonly type: 'SET_CITY_FOCUS'; readonly playerId: string; readonly cityId: string; readonly focus: CityFocus }
+  | { readonly type: 'RESPOND_PROPOSAL'; readonly playerId: string; readonly proposalId: string; readonly accept: boolean }
   | { readonly type: 'END_TURN'; readonly playerId: string }
 
 export interface GameEvent {
@@ -738,6 +815,15 @@ export interface GameEvent {
     | 'SCENARIO_EVENT'
     | 'TURN_STARTED'
     | 'GAME_ENDED'
+    | 'COALITION_FORMED'
+    | 'INVASION_WARNING'
+    | 'INVASION_LANDED'
+    | 'RAIDERS_ACTED'
+    | 'FOREST_WRATH'
+    | 'CITY_REVOLT'
+    | 'CITY_STARVED'
+    | 'PROPOSAL_RECEIVED'
+    | 'VICTORY_WARNING'
   readonly message: string
   readonly narratorText?: string
   readonly coord?: AxialCoord
@@ -753,4 +839,6 @@ export interface CombatPreview {
   readonly defenderModifiers: readonly string[]
   readonly canAttack: boolean
   readonly reason?: string
+  /** Força usada pelo defensor no contra-ataque (80% da força, com o triângulo de classes). */
+  readonly defenderCounterStrength?: number
 }

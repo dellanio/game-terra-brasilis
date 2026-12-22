@@ -16,6 +16,63 @@ export interface VegetationPlacement {
   tiltZ: number
   foliageColor: string
   trunkColor?: string
+  /** Hexágono dono da planta e o centro dele (preenchidos pelo MapMesh; usados para abrir clareira) */
+  tileKey?: string
+  cx?: number
+  cz?: number
+}
+
+/** Uma planta instanciada: mesmo índice em todas as malhas da espécie (tronco e copa). */
+export interface VegetationInstanceRef {
+  readonly meshes: THREE.InstancedMesh[]
+  readonly index: number
+  readonly placement: VegetationPlacement
+}
+
+/** Clareira para unidade ou ator no hexágono: plantas a ~0,55 da escala, na borda e fora do arco da frente. */
+const CLEARING_SCALE = 0.55
+const CLEARING_EDGE_RADIUS = 0.72
+/** Meio-arco (rad) em torno de +Z (lado da câmera padrão) que fica sem planta na clareira */
+const CLEARING_FRONT_HALF_ARC = 1.05
+/** Escala das plantas do hexágono que fica entre a câmera e um ocupante (não saem do lugar) */
+const FRONT_NEIGHBOR_SCALE = 0.75
+
+const clearingDummy = new THREE.Object3D()
+
+/**
+ * Regrava a matriz de uma planta com fator de clareira `f` (0 = lugar e escala originais, 1 = encolhida e
+ * afastada do centro) e fator de vizinho da frente `front` (1 = só encolhida a 0,75, para não tapar a base de quem
+ * está no hexágono de trás). Quem chama marca `instanceMatrix.needsUpdate` nas malhas tocadas.
+ */
+export function writeVegetationInstance(ref: VegetationInstanceRef, f: number, front = 0): void {
+  const p = ref.placement
+  let px = p.x
+  let pz = p.z
+  let scale = p.scale
+  if (f > 0 && p.cx !== undefined && p.cz !== undefined) {
+    const dx = p.x - p.cx
+    const dz = p.z - p.cz
+    const dist = Math.hypot(dx, dz)
+    // Ângulo medido a partir de +Z (frente): dentro do arco frontal, a planta escorrega para o lado mais próximo
+    let rel = (dist > 0.02 ? Math.atan2(dz, dx) : p.rotY) - Math.PI / 2
+    while (rel > Math.PI) rel -= Math.PI * 2
+    while (rel < -Math.PI) rel += Math.PI * 2
+    if (Math.abs(rel) < CLEARING_FRONT_HALF_ARC) {
+      const side = rel >= 0 ? CLEARING_FRONT_HALF_ARC : -CLEARING_FRONT_HALF_ARC
+      rel += (side - rel) * f
+    }
+    const ang = rel + Math.PI / 2
+    const rad = dist + (Math.max(dist, CLEARING_EDGE_RADIUS) - dist) * f
+    px = p.cx + Math.cos(ang) * rad
+    pz = p.cz + Math.sin(ang) * rad
+    scale = p.scale * (1 + (CLEARING_SCALE - 1) * f)
+  }
+  if (front > 0) scale *= 1 + (FRONT_NEIGHBOR_SCALE - 1) * front * (1 - f)
+  clearingDummy.position.set(px, p.y, pz)
+  clearingDummy.rotation.set(p.tiltX, p.rotY, p.tiltZ)
+  clearingDummy.scale.set(scale, scale, scale)
+  clearingDummy.updateMatrix()
+  for (const mesh of ref.meshes) mesh.setMatrixAt(ref.index, clearingDummy.matrix)
 }
 
 interface ColoredPart {
@@ -401,7 +458,9 @@ function jitterColorHex(baseHex: string, seedA: number, seedB: number, fogExplor
   hsl.l = Math.max(0.16, Math.min(0.62, hsl.l + (seedA - 0.5) * 0.08))
   c.setHSL(hsl.h, hsl.s, hsl.l)
   if (fogExplored) {
-    c.lerp(new THREE.Color('#5a4b38'), 0.44)
+    // Já visto, fora da visão: dessaturar 60% e escurecer 25% (mesmo tratamento do terreno)
+    c.getHSL(hsl)
+    c.setHSL(hsl.h, hsl.s * 0.4, hsl.l * 0.75)
   }
   return `#${c.getHexString()}`
 }
@@ -642,10 +701,11 @@ export function collectTileVegetation(
 export function buildVegetationMeshes(
   placements: VegetationPlacement[],
   quality: VegetationQuality,
-): { meshes: THREE.InstancedMesh[]; materials: THREE.Material[] } {
+): { meshes: THREE.InstancedMesh[]; materials: THREE.Material[]; instances: VegetationInstanceRef[] } {
   const meshes: THREE.InstancedMesh[] = []
   const materials: THREE.Material[] = []
-  if (placements.length === 0) return { meshes, materials }
+  const instances: VegetationInstanceRef[] = []
+  if (placements.length === 0) return { meshes, materials, instances }
 
   const geos = getVegetationGeometries()
   const castShadow = quality !== 'baixa'
@@ -694,8 +754,8 @@ export function buildVegetationMeshes(
     items: VegetationPlacement[],
     useFoliageColor: boolean,
     shadowCast = castShadow,
-  ) => {
-    if (items.length === 0) return
+  ): THREE.InstancedMesh | null => {
+    if (items.length === 0) return null
     const inst = new THREE.InstancedMesh(geo, mat, items.length)
     inst.castShadow = shadowCast
     inst.receiveShadow = receiveShadow
@@ -720,29 +780,49 @@ export function buildVegetationMeshes(
     inst.instanceMatrix.needsUpdate = true
     if (inst.instanceColor) inst.instanceColor.needsUpdate = true
     meshes.push(inst)
+    return inst
+  }
+
+  /** Registra cada planta da espécie com as malhas (tronco, copa) que a desenham. */
+  const track = (items: VegetationPlacement[], ...built: Array<THREE.InstancedMesh | null>) => {
+    const parts = built.filter((m): m is THREE.InstancedMesh => m !== null)
+    if (parts.length === 0) return
+    items.forEach((placement, index) => instances.push({ meshes: parts, index, placement }))
   }
 
   // 1. Palmeiras (tronco curvo + frondes dupla-face)
-  addInstanced(geos.palmTrunk, trunkMat, bySpecies.palm, false)
-  addInstanced(geos.palmFronds, frondMat, bySpecies.palm, true)
+  track(
+    bySpecies.palm,
+    addInstanced(geos.palmTrunk, trunkMat, bySpecies.palm, false),
+    addInstanced(geos.palmFronds, frondMat, bySpecies.palm, true),
+  )
 
   // 2. Árvores grandes (tronco com raízes + copa em clusters suavizados)
-  addInstanced(geos.bigTreeTrunk, trunkMat, bySpecies.bigTree, false)
-  addInstanced(geos.bigTreeCanopy, foliageMat, bySpecies.bigTree, true)
+  track(
+    bySpecies.bigTree,
+    addInstanced(geos.bigTreeTrunk, trunkMat, bySpecies.bigTree, false),
+    addInstanced(geos.bigTreeCanopy, foliageMat, bySpecies.bigTree, true),
+  )
 
   // 3. Arbustos
-  addInstanced(geos.bush, foliageMat, bySpecies.bush, true)
+  track(bySpecies.bush, addInstanced(geos.bush, foliageMat, bySpecies.bush, true))
 
   // 4. Mata densa
-  addInstanced(geos.denseForestTrunk, trunkMat, bySpecies.denseForest, false)
-  addInstanced(geos.denseForestCanopy, foliageMat, bySpecies.denseForest, true)
+  track(
+    bySpecies.denseForest,
+    addInstanced(geos.denseForestTrunk, trunkMat, bySpecies.denseForest, false),
+    addInstanced(geos.denseForestCanopy, foliageMat, bySpecies.denseForest, true),
+  )
 
   // 5. Araucárias
-  addInstanced(geos.araucariaTrunk, trunkMat, bySpecies.araucaria, false)
-  addInstanced(geos.araucariaCanopy, foliageMat, bySpecies.araucaria, true)
+  track(
+    bySpecies.araucaria,
+    addInstanced(geos.araucariaTrunk, trunkMat, bySpecies.araucaria, false),
+    addInstanced(geos.araucariaCanopy, foliageMat, bySpecies.araucaria, true),
+  )
 
   // 6. Cactos
-  addInstanced(geos.cactus, foliageMat, bySpecies.cactus, true)
+  track(bySpecies.cactus, addInstanced(geos.cactus, foliageMat, bySpecies.cactus, true))
 
-  return { meshes, materials }
+  return { meshes, materials, instances }
 }

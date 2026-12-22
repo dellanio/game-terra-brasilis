@@ -336,9 +336,10 @@ export function createTerrainTileMaterial(quality: TileMaterialQuality): THREE.M
  */
 export function createMountainRockMaterial(quality: TileMaterialQuality): THREE.MeshStandardMaterial {
   const mat = new THREE.MeshStandardMaterial({
-    color: '#9e7c56',
-    roughness: 0.90,
-    metalness: 0.03,
+    // Marrom mais fechado e menos saturado: o relevo é fundo de cena, não disputa com miniaturas e cidades
+    color: '#86705b',
+    roughness: 0.92,
+    metalness: 0.02,
     flatShading: true,
   })
   if (quality === 'baixa') return mat
@@ -396,10 +397,11 @@ export function createMountainRockMaterial(quality: TileMaterialQuality): THREE.
         rockCol = mix(rockCol, crestWarm, smoothstep(0.58, 0.96, h));
         rockCol *= 0.88 + 0.22 * ridges;
         rockCol *= 0.90 + 0.20 * rockN;
-        diffuseColor.rgb = rockCol * diffuseColor.rgb * 2.05;`,
+        rockCol = mix(vec3(dot(rockCol, vec3(0.299, 0.587, 0.114))), rockCol, 0.8);
+        diffuseColor.rgb = rockCol * diffuseColor.rgb * 1.9;`,
       )
   }
-  mat.customProgramCacheKey = () => `tb-mountain-rock-${quality}-v1`
+  mat.customProgramCacheKey = () => `tb-mountain-rock-${quality}-v2`
   return mat
 }
 
@@ -509,5 +511,90 @@ export function createLimestoneTileMaterial(quality: TileMaterialQuality): THREE
       )
   }
   mat.customProgramCacheKey = () => `tb-limestone-tile-${quality}-v1`
+  return mat
+}
+
+/**
+ * Material do "nunca visto": papel de mapa antigo escuro (#7d6b4e / #6f5e44 por instância) com fibra sutil
+ * e linhas de grade a 12% nas arestas dos hexágonos. O topo e o chanfro usam a mesma normal (para cima),
+ * para que a grade seja só a tinta a 12% e não um sulco iluminado mais claro que o mapa explorado.
+ */
+export function createMapPaperTileMaterial(quality: TileMaterialQuality): THREE.MeshStandardMaterial {
+  const mat = new THREE.MeshStandardMaterial({
+    color: '#ffffff',
+    roughness: 1.0,
+    metalness: 0.0,
+  })
+  if (quality === 'baixa') return mat
+
+  mat.onBeforeCompile = shader => {
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        varying vec3 vPaperWorld;
+        varying vec2 vPaperUv;
+        varying float vPaperNy;`,
+      )
+      .replace(
+        '#include <beginnormal_vertex>',
+        `#include <beginnormal_vertex>
+        vPaperNy = objectNormal.y;
+        // Topo e chanfro iluminados como uma folha plana
+        if (objectNormal.y > 0.3) objectNormal = vec3(0.0, 1.0, 0.0);`,
+      )
+      .replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+        vPaperUv = uv;
+        #ifdef USE_INSTANCING
+          vPaperWorld = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;
+        #else
+          vPaperWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;
+        #endif`,
+      )
+
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        varying vec3 vPaperWorld;
+        varying vec2 vPaperUv;
+        varying float vPaperNy;
+
+        float ppHash(vec2 p) {
+          p = fract(p * vec2(127.1, 311.7));
+          p += dot(p, p + 41.2);
+          return fract(p.x * p.y);
+        }
+        float ppNoise(vec2 p) {
+          vec2 i = floor(p);
+          vec2 f = fract(p);
+          f = f * f * (3.0 - 2.0 * f);
+          return mix(
+            mix(ppHash(i), ppHash(i + vec2(1.0, 0.0)), f.x),
+            mix(ppHash(i + vec2(0.0, 1.0)), ppHash(i + vec2(1.0, 1.0)), f.x),
+            f.y
+          );
+        }`,
+      )
+      .replace(
+        '#include <color_fragment>',
+        `#include <color_fragment>
+        // Manchas largas de papel envelhecido + fibra fina
+        float blotch = ppNoise(vPaperWorld.xz * 0.42 + vec2(3.1, 7.7));
+        float fibre = ppNoise(vPaperWorld.xz * vec2(9.0, 3.2) + vec2(1.7, 3.9));
+        vec3 paper = diffuseColor.rgb * (0.93 + 0.12 * blotch) * (0.97 + 0.06 * fibre);
+        if (vPaperNy > 0.3) {
+          // Linha de grade: tinta escura a 12% junto à aresta do hexágono
+          float grid = smoothstep(0.915, 0.965, vPaperUv.x);
+          diffuseColor.rgb = mix(paper, vec3(0.012, 0.008, 0.004), grid * 0.12);
+        } else {
+          // Lateral da folha (só aparece na margem do mapa e junto à água)
+          diffuseColor.rgb = paper * mix(0.72, 0.42, smoothstep(0.1, 0.8, vPaperUv.y));
+        }`,
+      )
+  }
+  mat.customProgramCacheKey = () => `tb-map-paper-tile-${quality}-v1`
   return mat
 }

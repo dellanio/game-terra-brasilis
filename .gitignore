@@ -4,3 +4,8 @@ shots/
 /.manus-webdev/preview-identity.json
 .manus/
 .pnpm-store/
+
+# Pastas temporárias e configuração local
+.tmp-packs/
+.tmp-spec-ui-aaa/
+.claude/

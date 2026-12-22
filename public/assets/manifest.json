@@ -56,7 +56,22 @@
     "enc_mapinguari": { "source": "procedural:enc_mapinguari", "scale": 1.45, "rotationY": 0, "animations": { "idle": "idle", "walk": "walk", "attack": "attack", "hit": "hit", "die": "die" } },
     "enc_boto": { "source": "procedural:enc_boto", "scale": 1.12, "rotationY": 0, "animations": { "idle": "idle", "walk": "walk", "attack": "attack", "hit": "hit", "die": "die" } },
     "enc_cuca": { "source": "procedural:enc_cuca", "scale": 1.3, "rotationY": 0, "animations": { "idle": "idle", "walk": "walk", "attack": "attack", "hit": "hit", "die": "die" } },
-    "enc_caipora": { "source": "procedural:enc_caipora", "scale": 1.12, "rotationY": 0, "animations": { "idle": "idle", "walk": "walk", "attack": "attack", "hit": "hit", "die": "die" } }
+    "enc_caipora": { "source": "procedural:enc_caipora", "scale": 1.12, "rotationY": 0, "animations": { "idle": "idle", "walk": "walk", "attack": "attack", "hit": "hit", "die": "die" } },
+    "citykit_building_castle": { "source": "./assets/packs/kaykit-medieval-hexagon/glb/building_castle.glb", "scale": 1, "rotationY": 0 },
+    "citykit_building_home_A": { "source": "./assets/packs/kaykit-medieval-hexagon/glb/building_home_A.glb", "scale": 1, "rotationY": 0 },
+    "citykit_building_home_B": { "source": "./assets/packs/kaykit-medieval-hexagon/glb/building_home_B.glb", "scale": 1, "rotationY": 0 },
+    "citykit_building_market": { "source": "./assets/packs/kaykit-medieval-hexagon/glb/building_market.glb", "scale": 1, "rotationY": 0 },
+    "citykit_building_tavern": { "source": "./assets/packs/kaykit-medieval-hexagon/glb/building_tavern.glb", "scale": 1, "rotationY": 0 },
+    "citykit_building_church": { "source": "./assets/packs/kaykit-medieval-hexagon/glb/building_church.glb", "scale": 1, "rotationY": 0 },
+    "citykit_building_tower_A": { "source": "./assets/packs/kaykit-medieval-hexagon/glb/building_tower_A.glb", "scale": 1, "rotationY": 0 },
+    "citykit_building_well": { "source": "./assets/packs/kaykit-medieval-hexagon/glb/building_well.glb", "scale": 1, "rotationY": 0 },
+    "citykit_building_tower_base": { "source": "./assets/packs/kaykit-medieval-hexagon/glb/building_tower_base.glb", "scale": 1, "rotationY": 0 },
+    "citykit_wall_straight": { "source": "./assets/packs/kaykit-medieval-hexagon/glb/wall_straight.glb", "scale": 1, "rotationY": 0 },
+    "citykit_wall_straight_gate": { "source": "./assets/packs/kaykit-medieval-hexagon/glb/wall_straight_gate.glb", "scale": 1, "rotationY": 0 },
+    "citykit_fence_wood_straight": { "source": "./assets/packs/kaykit-medieval-hexagon/glb/fence_wood_straight.glb", "scale": 1, "rotationY": 0 },
+    "citykit_fence_wood_straight_gate": { "source": "./assets/packs/kaykit-medieval-hexagon/glb/fence_wood_straight_gate.glb", "scale": 1, "rotationY": 0 },
+    "citykit_fence_stone_straight": { "source": "./assets/packs/kaykit-medieval-hexagon/glb/fence_stone_straight.glb", "scale": 1, "rotationY": 0 },
+    "citykit_fence_stone_straight_gate": { "source": "./assets/packs/kaykit-medieval-hexagon/glb/fence_stone_straight_gate.glb", "scale": 1, "rotationY": 0 }
   },
   "audio": {
     "music_norte": { "source": "procedural:carimbo", "loop": true, "volume": 0.45 },

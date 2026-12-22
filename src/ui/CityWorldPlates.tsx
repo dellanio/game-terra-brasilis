@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef } from 'preact/hooks'
 import type { CityState, GameData, GameState, PlayerState, UnitState } from '../core'
 import { computeCityYields, coordKey, getProductionName } from '../core'
 import type { SceneManager } from '../render/SceneManager'
-import { getCityPresentationTransform } from '../render/unitPresentation'
+import { getCityPlateAnchor } from '../render/unitPresentation'
 import { getHpTone } from './a11y'
 import { StateFlag } from './StateFlag'
 
@@ -79,9 +79,13 @@ export function CityWorldPlates({
         const el = plateRefs.current.get(city.id)
         if (!el) continue
         const hasGarrison = (unitsByCityCoord.get(coordKey(city.coord))?.length ?? 0) > 0
-        const cityTf = getCityPresentationTransform(hasGarrison)
-        const yOffset = city.isCapital ? (hasGarrison ? 1.24 : 1.18) : (hasGarrison ? 1.06 : 0.98)
-        const proj = scene.projectCoordToScreen(state, city.coord, yOffset, cityTf.offsetZ)
+        // Âncora logo acima do topo do edifício principal: a placa não cobre o castelo
+        const anchor = getCityPlateAnchor({
+          isCapital: city.isCapital,
+          fortLevel: city.fortificationLevel,
+          hasGarrison,
+        })
+        const proj = scene.projectCoordToScreen(state, city.coord, anchor.yOffset, anchor.zOffset)
         if (!proj.visible) {
           el.style.visibility = 'hidden'
           continue

@@ -258,3 +258,50 @@ Bloco de estilo fixo (colar em todo prompt de conceito / imagem-para-3D):
 
 - Terreno hexagonal, relevo, variação sazonal (Caatinga seca/verde e Pantanal seco/alagado), água com cor por bacia (shader GLSL), bordas territoriais, bandeiras, névoa de guerra e vegetação instanciada (`InstancedMesh`) já rodam nativamente no motor.
 - Todas as unidades, heróis, encantados, cidades, distritos e maravilhas possuem miniaturas procedurais distintas por classe/tribo enquanto os `.glb` do Meshy/Blender podem ser plugados gradualmente sem alterar uma linha de código.
+
+---
+
+## Kit de cidade da Reforma 4X (KayKit Medieval Hexagon)
+
+As cidades usam edifícios do KayKit Medieval Hexagon Pack (CC0), carregados de forma assíncrona por `src/render/CityKit.ts`; enquanto os GLBs não chegam, vale o modelo procedural antigo.
+
+| Faixa | População | Peças |
+| :--- | :--- | :--- |
+| Vila | 1–3 | 1 a 3 casas (`building_home_A/B`) e poço (`building_well`) |
+| Cidade | 4–6 | mais mercado (`building_market`) e taverna (`building_tavern`) |
+| Metrópole | 7+ | mais igreja (`building_church`) e torre (`building_tower_A`) |
+| Capital | qualquer | castelo (`building_castle`) no lugar da casa central |
+| Muralha | forte 1 / 2 / 3 / 4 | cerca de madeira / cerca de pedra / muralha / muralha com torres (`building_tower_base`) |
+
+- IDs no manifesto: `citykit_<peça>` (15 entradas), arquivos em `public/assets/packs/kaykit-medieval-hexagon/glb/`.
+- Cor do conjunto: azul, vermelho, verde ou amarelo, o mais próximo da cor primária do estado (`pickTeamColor`); a flâmula usa a cor exata.
+- Só o conjunto azul é distribuído; as demais cores vêm de um deslocamento de U no atlas `atlases/hexagons_medieval.png`.
+- Peso adicionado: 296 KB (15 GLBs com meshopt e quantização + atlas). Cada cidade é uma única malha fundida, com geometria em cache por combinação de faixa, capital, forte e cor.
+
+---
+
+## Miniaturas de unidade da Reforma 4X (Meshy, 12 modelos)
+
+As unidades usam miniaturas GLB estáticas (sem esqueleto) em `public/assets/units/`, carregadas sob demanda por `src/render/UnitModels.ts`. Enquanto o arquivo não chega, ou se faltar, vale a miniatura procedural antiga.
+
+| Classe (`unitClass`) | Era | Arquivo |
+| :--- | :--- | :--- |
+| `infantaria` | 1 | `guerreiro.glb` |
+| `infantaria` | 2 e 3 | `lanceiro.glb` |
+| `infantaria` | 4 em diante | `fuzileiro.glb` |
+| `distancia` | 1 e 2 | `arqueiro.glb` |
+| `distancia` | 3 em diante (arcabuzeiro, caçador, atirador e, por ora, o morteiro) | `mosqueteiro.glb` |
+| `cavalaria` | 1 a 5 | `cavaleiro.glb` |
+| `cavalaria` | 6 | `blindado.glb` |
+| `cerco` | qualquer | `canhao.glb` |
+| `naval` (inclui a barcaça de apoio) | 1 | `canoa.glb` |
+| `naval` | 2 a 4 | `caravela.glb` |
+| `naval` | 5 em diante | `couracado.glb` |
+| `apoio` | qualquer | `colono.glb` |
+| `heroi` | qualquer | procedural (sem GLB) |
+
+- O mapeamento fica num só lugar: `UNIT_CLASS_MODELS` (classe e era mínima) e `UNIT_DEF_MODELS` (exceção por `defId`) em `src/render/UnitModels.ts`. Para as eras 4 a 6 basta acrescentar o modelo em `UNIT_MODEL_SPECS` e uma linha com `minEra`.
+- `UNIT_MODEL_SPECS` guarda, por modelo, a altura alvo (em raios de hexágono), o giro que põe a frente de ação em +Z e a pose de descanso. A normalização (pés no disco, centro, altura, raio máximo de 0,8 R) é feita por matriz em tempo de execução; o arquivo não precisa vir normalizado.
+- Uma geometria e um material por modelo, compartilhados por todas as unidades; o piscar vermelho e o sumiço na morte usam uma cópia do material só enquanto duram.
+- Peso atual: os 12 modelos estão comprimidos (WebP de 512 px + meshopt): 1,03 MB no total, de 53 a 136 KB cada. Os 4 das eras 3 a 6 (`mosqueteiro`, `fuzileiro`, `blindado`, `couracado`) caíram de 12,3 MB para 395 KB em 2026-12-12. O carregador aceita `EXT_meshopt_compression`, `KHR_mesh_quantization` e `EXT_texture_webp`. Os arquivos brutos ficam em `.tmp-packs/meshy/` (fora do pacote).
+- Giros medidos por captura: mosquete, cano do blindado e proa do couraçado apontam para o lado no arquivo (`yaw` -1,0, π/2 e π/2); parado, o mosqueteiro mira em 3/4, o blindado mostra o cano à esquerda e o couraçado fica de proa à direita.

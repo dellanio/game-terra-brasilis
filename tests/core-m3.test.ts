@@ -249,6 +249,11 @@ describe('Marco M3 — Sistemas completos do jogo base', () => {
     // Guerra -> Paz -> bloqueio de trégua
     let res = applyCommand(state, { type: 'DIPLOMACY_ACTION', playerId: p0.id, targetPlayerId: p1.id, action: 'guerra' }, data)
     expect(res.error).toBeUndefined()
+    // (Reforma 4X) a paz depende do aceite: recém-declarada, a guerra não tem cansaço e a IA recusa
+    const refused = applyCommand(res.state, { type: 'DIPLOMACY_ACTION', playerId: p0.id, targetPlayerId: p1.id, action: 'paz' }, data)
+    expect(refused.error).toContain('recusou')
+    // Depois de uma guerra longa o cansaço pesa e a mesma proposta é aceita
+    res.state.players[1]!.diplomacy[p0.id]!.warTurns = 30
     res = applyCommand(res.state, { type: 'DIPLOMACY_ACTION', playerId: p0.id, targetPlayerId: p1.id, action: 'paz' }, data)
     expect(res.error).toBeUndefined()
     expect(res.state.players[0]!.diplomacy[p1.id]!.peaceCooldown).toBeGreaterThan(0)

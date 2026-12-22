@@ -67,6 +67,8 @@ export function recomputeFogForPlayer(state: GameState, player: PlayerState, dat
       baseVision = data.heroes[unit.heroId]?.vision ?? 3
     } else {
       baseVision = data.units[unit.defId]?.vision ?? 2
+      // Batedor Nato: +1 de visão
+      if (unit.promotions.includes('batedor_nato')) baseVision += 1
     }
     revealFrom(unit.coord, baseVision + visionBonus + (elevated ? 1 : 0), elevated)
   }

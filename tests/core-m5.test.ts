@@ -112,6 +112,9 @@ describe('Marco M5 — Inovações culturais offline (Seção 13)', () => {
     // 5. Ronda noturna da Cuca ataca cidade desguarnecida com pop >= 2
     const cap = Object.values(state.cities).find(c => c.ownerId === p0.id)!
     cap.population = 3
+    // Sem estoque e com o custo no teto, a cidade não cresce de volta no mesmo turno (a comida do Norte e da Caipora cobria o custo antigo)
+    cap.foodStored = 0
+    cap.foodNeeded = 9999
     // Retira qualquer unidade da capital para ficar desguarnecida
     for (const u of Object.values(state.units)) {
       if (u.ownerId === p0.id && coordKey(u.coord) === coordKey(cap.coord)) {
@@ -177,7 +180,7 @@ describe('Marco M5 — Inovações culturais offline (Seção 13)', () => {
     state.tiles[coordKey(workerCoord)]!.nativeForest = true
     state.tiles[coordKey(workerCoord)]!.deforested = false
     state.players[0]!.era = 3
-    state.players[0]!.gold = 600
+    state.players[0]!.gold = computeGuardianMetrics(state, p0.id).goldGoal + 100
     state.players[0]!.guardianTurns = 2
 
     const winTurn = applyCommand(state, { type: 'END_TURN', playerId: p0.id }, data)

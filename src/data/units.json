@@ -156,6 +156,7 @@
     "movement": 4,
     "vision": 3,
     "requiredTech": "extrativismo",
+    "requiredResource": "cavalos",
     "upgradesTo": "dragao",
     "assetId": "unit_cavalaria_2",
     "description": "Cavalaria veloz de flanqueamento, com bônus de +25% no Pampa."
@@ -267,6 +268,7 @@
     "movement": 4,
     "vision": 3,
     "requiredTech": "tropeirismo",
+    "requiredResource": "cavalos",
     "upgradesTo": "lanceiro_cavalo",
     "assetId": "unit_cavalaria_3",
     "description": "Cavalaria pesada do Ciclo do Ouro."
@@ -286,6 +288,7 @@
     "vision": 2,
     "siegeBonus": 0.65,
     "requiredTech": "artilharia",
+    "requiredResource": "salitre",
     "upgradesTo": "canhao_campanha",
     "assetId": "unit_cerco_3",
     "description": "Canhão de cerco de longo alcance capaz de derrubar muralhas e fortes."
@@ -401,6 +404,7 @@
     "movement": 4,
     "vision": 3,
     "requiredTech": "exercito_regular",
+    "requiredResource": "cavalos",
     "upgradesTo": "cavalaria_ligeira",
     "assetId": "unit_cavalaria_3",
     "description": "Cavalaria regular imperial com carga avassaladora."
@@ -420,6 +424,7 @@
     "vision": 2,
     "siegeBonus": 0.75,
     "requiredTech": "exercito_regular",
+    "requiredResource": "salitre",
     "upgradesTo": "artilharia_unit",
     "assetId": "unit_cerco_3",
     "description": "Peça de artilharia móvel capaz de romper fortalezas abaluartadas."
@@ -512,6 +517,7 @@
     "movement": 5,
     "vision": 3,
     "requiredTech": "telegrafo",
+    "requiredResource": "cavalos",
     "upgradesTo": "blindado",
     "assetId": "unit_cavalaria_3",
     "description": "Cavalaria republicana de altíssima mobilidade."
@@ -531,6 +537,7 @@
     "vision": 2,
     "siegeBonus": 0.85,
     "requiredTech": "artilharia_moderna",
+    "requiredResource": "salitre",
     "upgradesTo": "artilharia_pesada",
     "assetId": "unit_cerco_3",
     "description": "Bateria de alcance 3 capaz de bombardear fortalezas fora do fogo de resposta."
@@ -573,6 +580,7 @@
     "navalRole": "capital",
     "coastalBombardBonus": 0.55,
     "requiredTech": "artilharia_moderna",
+    "requiredResource": "carvao",
     "upgradesTo": "porta_avioes",
     "assetId": "unit_naval_3",
     "description": "Navio capital blindado (Classe Minas Geraes): +25% vs escoltas e +55% contra cidades e fortalezas costeiras (Nível 4)."
@@ -663,6 +671,7 @@
     "movement": 5,
     "vision": 3,
     "requiredTech": "motorizacao",
+    "requiredResource": "petroleo",
     "assetId": "unit_cavalaria_3",
     "description": "Veículo de combate blindado de alto impacto em terreno aberto."
   },

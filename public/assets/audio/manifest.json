@@ -1,0 +1,58 @@
+{
+  "version": 1,
+  "sfx": {
+    "click": [
+      "sfx/click-1.ogg",
+      "sfx/click-2.ogg",
+      "sfx/click-3.ogg"
+    ],
+    "page": [
+      "sfx/page-1.ogg",
+      "sfx/page-2.ogg",
+      "sfx/page-3.ogg"
+    ],
+    "stamp": [
+      "sfx/stamp-1.ogg",
+      "sfx/stamp-2.ogg",
+      "sfx/stamp-3.ogg"
+    ],
+    "move": [
+      "sfx/move-1.ogg",
+      "sfx/move-2.ogg",
+      "sfx/move-3.ogg",
+      "sfx/move-4.ogg",
+      "sfx/move-5.ogg"
+    ],
+    "attack": [
+      "sfx/attack-1.ogg",
+      "sfx/attack-2.ogg"
+    ],
+    "hit": [
+      "sfx/hit-1.ogg",
+      "sfx/hit-2.ogg",
+      "sfx/hit-3.ogg",
+      "sfx/hit-4.ogg",
+      "sfx/hit-5.ogg"
+    ],
+    "death": [
+      "sfx/death-1.ogg",
+      "sfx/death-2.ogg",
+      "sfx/death-3.ogg"
+    ],
+    "city": [
+      "sfx/city-1.ogg",
+      "sfx/city-2.ogg",
+      "sfx/city-3.ogg"
+    ],
+    "gift": [
+      "sfx/gift-1.ogg",
+      "sfx/gift-2.ogg"
+    ],
+    "alert": [
+      "sfx/alert-1.ogg",
+      "sfx/alert-2.ogg"
+    ]
+  },
+  "music": {},
+  "ambience": {}
+}

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'preact/hooks'
 import type { BiomeDef, HeroDef, TribeDef, UnitDef } from '../core/types'
+import { REGIONAL_DOCTRINES } from '../core/regions'
 import { StateFlag } from './StateFlag'
 
 interface HeroPortrait3DProps {
@@ -153,6 +154,9 @@ export function HeroPortrait3D({ tribe, hero, biome, uniqueUnit }: HeroPortrait3
         <div class="hero-portrait-details">
           <div>
             <strong>Bônus da Tribo:</strong> {tribe.bonus.description}
+          </div>
+          <div>
+            <strong>Doutrina regional — {REGIONAL_DOCTRINES[tribe.region].name}:</strong> {REGIONAL_DOCTRINES[tribe.region].rule}
           </div>
           {uniqueUnit && (
             <div>

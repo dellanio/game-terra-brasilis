@@ -1,5 +1,6 @@
 import { coordKey, hexDirectionIndex, hexDistance, hexNeighbors } from './hex'
 import { nextFloat } from './rng'
+import { SUL_COUNTER_ATTACK_FACTOR, playerHasDoctrine } from './regions'
 import type {
   CityState,
   CombatPreview,
@@ -7,6 +8,7 @@ import type {
   GameState,
   HexTile,
   PlayerState,
+  UnitClass,
   UnitState,
 } from './types'
 
@@ -21,22 +23,22 @@ export const UNIT_PROMOTIONS: Record<string, readonly PromotionDef[]> = {
   infantaria: [
     { id: 'disciplina', name: 'Disciplina de Linha', branch: 'defensiva', description: '+15% força em defesa e +12% força base.' },
     { id: 'assalto', name: 'Assalto Urbano', branch: 'ofensiva', description: '+20% força contra cidades e +12% força base.' },
-    { id: 'guarda_mata', name: 'Guarda da Mata', branch: 'defensiva', description: '+15% defesa em florestas e colinas.' },
+    { id: 'guarda_mata', name: 'Guarda da Mata', branch: 'defensiva', description: '+25% de defesa em floresta em pé.' },
   ],
   distancia: [
     { id: 'tiro_preciso', name: 'Tiro Preciso', branch: 'ofensiva', description: '+15% força em ataques à distância.' },
-    { id: 'saraivada', name: 'Saraivada', branch: 'ofensiva', description: '+20% contra unidades fortificadas ou em cidades.' },
+    { id: 'saraivada', name: 'Saraivada', branch: 'ofensiva', description: 'O ataque atinge também 1 inimigo adjacente ao alvo com 40% do dano.' },
     { id: 'cobertura', name: 'Cobertura', branch: 'defensiva', description: '+20% defesa contra contra-ataques.' },
   ],
   cavalaria: [
     { id: 'carga', name: 'Carga Impetuosa', branch: 'ofensiva', description: '+15% força no ataque em campo aberto.' },
-    { id: 'flanco', name: 'Manobra de Flanco', branch: 'ofensiva', description: '+15% bônus de flanqueamento.' },
-    { id: 'resistencia', name: 'Resistência de Campanha', branch: 'defensiva', description: '+15% defesa em terreno próprio.' },
+    { id: 'flanco', name: 'Manobra de Flanco', branch: 'ofensiva', description: 'Bônus de flanqueamento dobrado (+20% por aliado adjacente ao alvo).' },
+    { id: 'resistencia', name: 'Resistência de Campanha', branch: 'defensiva', description: 'Cura +10 de vida por turno, mesmo em marcha.' },
   ],
   cerco: [
     { id: 'demolicao', name: 'Demolição', branch: 'ofensiva', description: '+25% dano contra muralhas e cidades.' },
-    { id: 'artilheiro', name: 'Artilheiro Veterano', branch: 'ofensiva', description: '+15% força geral em bombardeios.' },
-    { id: 'trinchera', name: 'Trincheira', branch: 'defensiva', description: '+20% defesa contra ataques inimigos.' },
+    { id: 'artilheiro', name: 'Artilheiro Veterano', branch: 'ofensiva', description: '+1 de alcance.' },
+    { id: 'trinchera', name: 'Trincheira', branch: 'defensiva', description: 'Fortificar dá +40% de defesa em vez de +20%.' },
   ],
   naval: [
     { id: 'abordagem', name: 'Abordagem', branch: 'ofensiva', description: '+15% força em combate naval.' },
@@ -44,10 +46,33 @@ export const UNIT_PROMOTIONS: Record<string, readonly PromotionDef[]> = {
     { id: 'casco_reforcado', name: 'Casco Reforçado', branch: 'defensiva', description: '+20% defesa naval.' },
   ],
   apoio: [
-    { id: 'batedor_nato', name: 'Batedor Nato', branch: 'defensiva', description: '+15% defesa em terrenos difíceis.' },
-    { id: 'marcha_rapida', name: 'Marcha Rápida', branch: 'ofensiva', description: '+12% força base.' },
+    { id: 'batedor_nato', name: 'Batedor Nato', branch: 'defensiva', description: '+1 de visão e ignora o custo de movimento da floresta.' },
+    { id: 'marcha_rapida', name: 'Marcha Rápida', branch: 'ofensiva', description: '+1 de movimento.' },
   ],
 }
+
+/** Promoções com efeito próprio: não somam o +12% genérico de força. */
+export const OWN_EFFECT_PROMOTIONS: ReadonlySet<string> = new Set([
+  'guarda_mata',
+  'saraivada',
+  'flanco',
+  'resistencia',
+  'artilheiro',
+  'trinchera',
+  'batedor_nato',
+  'marcha_rapida',
+])
+
+export const CLASS_TRIANGLE = {
+  infantryVsCavalry: 0.3,
+  cavalryVsRangedSiege: 0.3,
+  rangedVsInfantryOpen: 0.25,
+  siegeVsUnits: -0.3,
+} as const
+
+/** Iniciativa: o contra-ataque do defensor usa 80% da força. */
+export const COUNTER_ATTACK_FACTOR = 0.8
+export const SARAIVADA_SPLASH = 0.4
 
 export function getAvailablePromotionsForUnit(unit: UnitState, data: GameData): PromotionDef[] {
   if (unit.isHero) return []
@@ -66,9 +91,57 @@ export function getUnitEffectiveBaseStrength(unit: UnitState, data: GameData, ra
   const def = data.units[unit.defId]
   if (!def) return 10
   const base = ranged && def.rangedStrength > 0 ? def.rangedStrength : def.strength
-  // Cada promoção dá +12% ou bônus específico
-  const promoMult = 1 + unit.promotions.length * 0.12
+  // Cada promoção de combate dá +12% de força base; as de efeito próprio não somam força
+  const genericCount = unit.promotions.filter(pid => !OWN_EFFECT_PROMOTIONS.has(pid)).length
+  const promoMult = 1 + genericCount * 0.12
   return base * promoMult
+}
+
+/** Alcance de ataque efetivo (Artilheiro Veterano soma +1). Heróis lutam corpo a corpo. */
+export function getUnitAttackRange(unit: UnitState, data: GameData): number {
+  if (unit.isHero) return 1
+  const base = data.units[unit.defId]?.range ?? 1
+  if (base <= 0) return base
+  return base + (unit.promotions.includes('artilheiro') ? 1 : 0)
+}
+
+/** Terreno aberto para o bônus de distância contra infantaria: sem floresta, colina/serra nem fortificação. */
+export function isOpenTerrain(state: GameState, tile: HexTile): boolean {
+  if (tile.nativeForest && !tile.deforested) return false
+  if (tile.relief !== 'plano') return false
+  if (tile.fortLevel > 0) return false
+  const city = tile.cityId ? state.cities[tile.cityId] : undefined
+  if (city && coordKey(city.coord) === coordKey(tile) && city.fortificationLevel > 0) return false
+  return true
+}
+
+/**
+ * Triângulo terrestre: infantaria > cavalaria > distância e cerco; distância > infantaria em terreno aberto;
+ * cerco é fraco contra unidades. Vale para o atacante e para o defensor no contra-ataque.
+ */
+export function getClassMatchup(
+  state: GameState,
+  ownClass: UnitClass | undefined,
+  otherClass: UnitClass | undefined,
+  otherTile: HexTile,
+): { bonus: number; label?: string } {
+  if (!ownClass || !otherClass) return { bonus: 0 }
+  let bonus = 0
+  let label: string | undefined
+  if (ownClass === 'infantaria' && otherClass === 'cavalaria') {
+    bonus += CLASS_TRIANGLE.infantryVsCavalry
+    label = `Infantaria contra cavalaria +${Math.round(CLASS_TRIANGLE.infantryVsCavalry * 100)}%`
+  } else if (ownClass === 'cavalaria' && (otherClass === 'distancia' || otherClass === 'cerco')) {
+    bonus += CLASS_TRIANGLE.cavalryVsRangedSiege
+    label = `Cavalaria contra ${otherClass === 'cerco' ? 'cerco' : 'distância'} +${Math.round(CLASS_TRIANGLE.cavalryVsRangedSiege * 100)}%`
+  } else if (ownClass === 'distancia' && otherClass === 'infantaria' && isOpenTerrain(state, otherTile)) {
+    bonus += CLASS_TRIANGLE.rangedVsInfantryOpen
+    label = `Distância contra infantaria em campo aberto +${Math.round(CLASS_TRIANGLE.rangedVsInfantryOpen * 100)}%`
+  } else if (ownClass === 'cerco') {
+    bonus += CLASS_TRIANGLE.siegeVsUnits
+    label = `Cerco contra unidades ${Math.round(CLASS_TRIANGLE.siegeVsUnits * 100)}%`
+  }
+  return { bonus, label }
 }
 
 export function hasAdjacentGeneralHero(state: GameState, unit: UnitState, data: GameData): boolean {
@@ -172,7 +245,7 @@ export function previewUnitCombat(
 ): CombatPreview {
   const attDef = attacker.isHero ? null : data.units[attacker.defId]
   const dist = hexDistance(attacker.coord, defender.coord)
-  const attackRange = attacker.isHero ? 1 : (attDef?.range ?? 1)
+  const attackRange = getUnitAttackRange(attacker, data)
   const isRanged = attackRange > 1 && dist > 1
 
   if (attacker.hasAttacked && !attacker.extraAttackAvailable) {
@@ -229,8 +302,18 @@ export function previewUnitCombat(
   // Flanqueamento (+10% por aliado adjacente ao alvo)
   const flankers = countFlankingAllies(state, attacker, defender.coord)
   if (flankers > 0) {
-    attMult += flankers * 0.1
-    attMods.push(`Flanqueamento +${flankers * 10}%`)
+    const perAlly = attacker.promotions.includes('flanco') ? 0.2 : 0.1
+    attMult += flankers * perAlly
+    attMods.push(
+      `${perAlly > 0.1 ? 'Manobra de Flanco' : 'Flanqueamento'} +${Math.round(flankers * perAlly * 100)}%`,
+    )
+  }
+
+  // Triângulo terrestre (multiplicador do atacante; o do defensor entra no contra-ataque)
+  const attMatchup = getClassMatchup(state, attDef?.unitClass, defDef?.unitClass, toTile)
+  if (attMatchup.bonus !== 0 && attMatchup.label) {
+    attMult += attMatchup.bonus
+    attMods.push(attMatchup.label)
   }
 
   // Atravessar rio (-25% corpo a corpo)
@@ -287,8 +370,13 @@ export function previewUnitCombat(
     defMods.push(`Forte +${Math.round(fortBonus * 100)}%`)
   }
   if (defender.fortified) {
-    defMult += 0.2
-    defMods.push('Fortificado +20%')
+    const trench = defender.promotions.includes('trinchera')
+    defMult += trench ? 0.4 : 0.2
+    defMods.push(trench ? 'Trincheira +40%' : 'Fortificado +20%')
+  }
+  if (defender.promotions.includes('guarda_mata') && toTile.nativeForest && !toTile.deforested) {
+    defMult += 0.25
+    defMods.push('Guarda da Mata +25%')
   }
   // Cobertura de cidade quando a unidade está guarnecida protegendo a própria cidade
   const defCity = toTile.cityId ? state.cities[toTile.cityId] : undefined
@@ -458,10 +546,21 @@ export function previewUnitCombat(
   const attStrength = Math.max(1, attBase * Math.max(0.4, attMult) * attHpFactor)
   const defStrength = Math.max(1, defBase * Math.max(0.4, defMult) * defHpFactor)
 
+  // Contra-ataque: 80% da força do defensor, com o triângulo de classes a favor ou contra ele
+  const counterMatchup = getClassMatchup(state, defDef?.unitClass, attDef?.unitClass, fromTile)
+  if (!isRanged && counterMatchup.bonus !== 0 && counterMatchup.label) {
+    defMods.push(`No contra-ataque: ${counterMatchup.label}`)
+  }
+  // Doutrina do Sul (Fronteira Armada): o defensor contra-ataca com a força inteira
+  const fronteiraArmada = playerHasDoctrine(getPlayerById(state, defender.ownerId), data, 'sul')
+  if (!isRanged && fronteiraArmada) defMods.push('Fronteira Armada: contra-ataque com 100% da força')
+  const counterFactor = fronteiraArmada ? SUL_COUNTER_ATTACK_FACTOR : COUNTER_ATTACK_FACTOR
+  const counterStrength = Math.max(1, defStrength * counterFactor * Math.max(0.4, 1 + counterMatchup.bonus))
+
   const expectedDefenderDamage = Math.max(5, Math.round(30 * Math.exp(0.04 * (attStrength - defStrength))))
   const expectedAttackerDamage = isRanged
     ? 0
-    : Math.max(3, Math.round(30 * Math.exp(0.04 * (defStrength - attStrength))))
+    : Math.max(3, Math.round(30 * Math.exp(0.04 * (counterStrength - attStrength))))
 
   return {
     attackerStrength: Math.round(attStrength * 10) / 10,
@@ -471,6 +570,7 @@ export function previewUnitCombat(
     attackerModifiers: attMods,
     defenderModifiers: defMods,
     canAttack: true,
+    defenderCounterStrength: Math.round(counterStrength * 10) / 10,
   }
 }
 
@@ -486,6 +586,7 @@ export function resolveUnitCombat(
   defenderKilled: boolean
   attackerKilled: boolean
   isRivalBattle: boolean
+  splash?: { unitId: string; damage: number; killed: boolean }
 } {
   const preview = previewUnitCombat(state, attacker, defender, data)
   const roll1 = nextFloat(state.rngState, 0.9, 1.1)
@@ -528,7 +629,27 @@ export function resolveUnitCombat(
     grantUnitXp(defender, Math.round(6 * xpMult * defXpBonus))
   }
 
-  return { preview, attackerDamage, defenderDamage, defenderKilled, attackerKilled, isRivalBattle }
+  // Saraivada: o ataque atinge também 1 inimigo adjacente ao alvo com 40% do dano
+  let splash: { unitId: string; damage: number; killed: boolean } | undefined
+  if (attacker.promotions.includes('saraivada')) {
+    const victim = Object.values(state.units)
+      .filter(
+        u =>
+          u.id !== defender.id &&
+          !u.isHero &&
+          u.ownerId === defender.ownerId &&
+          u.hp > 0 &&
+          hexDistance(u.coord, defender.coord) === 1,
+      )
+      .sort((a, b) => a.hp - b.hp || a.id.localeCompare(b.id))[0]
+    if (victim) {
+      const dmg = Math.max(1, Math.round(defenderDamage * SARAIVADA_SPLASH))
+      victim.hp = Math.max(0, victim.hp - dmg)
+      splash = { unitId: victim.id, damage: dmg, killed: victim.hp <= 0 }
+    }
+  }
+
+  return { preview, attackerDamage, defenderDamage, defenderKilled, attackerKilled, isRivalBattle, splash }
 }
 
 export function getCityDefenseStrength(state: GameState, city: CityState, data: GameData): number {
@@ -583,7 +704,7 @@ export function previewCityAttack(
 ): CombatPreview {
   const attDef = attacker.isHero ? null : data.units[attacker.defId]
   const dist = hexDistance(attacker.coord, city.coord)
-  const attackRange = attacker.isHero ? 1 : (attDef?.range ?? 1)
+  const attackRange = getUnitAttackRange(attacker, data)
   const isRanged = attackRange > 1 && dist > 1
 
   if (attacker.hasAttacked && !attacker.extraAttackAvailable) {

@@ -4,6 +4,7 @@ import {
   computeCityYields,
   computeDistrictAdjacency,
   findBestDistrictTile,
+  getBuyProductionCost,
   getCityGarrisonMilitaryUnit,
   getProductionCost,
   getProductionName,
@@ -62,8 +63,7 @@ export function CityLedgerPanel({
   const curPct = cur ? Math.min(100, Math.round((cur.progress / Math.max(1, cur.totalCost)) * 100)) : 0
   const curRemaining = cur ? Math.max(0, cur.totalCost - cur.progress) : 0
   const curTurnsLeft = cur ? Math.max(1, Math.ceil(curRemaining / prodPerTurn)) : 0
-  const bankMult = player.completedTechs.includes('banco') ? 2.2 : 3.0
-  const buyGoldCost = cur ? Math.ceil(Math.max(1, curRemaining) * bankMult) : 0
+  const buyGoldCost = cur ? getBuyProductionCost(player, curRemaining, data) : 0
   const canAffordBuy = player.gold >= buyGoldCost
   const estimateTurns = (cost: number) => Math.max(1, Math.ceil(cost / prodPerTurn))
 
@@ -117,6 +117,37 @@ export function CityLedgerPanel({
             Guarnição ativa: <strong>{garrisonName}</strong> (HP {garrison.hp}/{garrison.maxHp}) — protege a cidade em combate
           </span>
         </div>
+      )}
+
+      {/* Foco da cidade: decide quais hexágonos a população trabalha */}
+      {!city.isVassal && (
+        <section class="city-focus-row" role="group" aria-label="Foco da cidade">
+          <span class="city-focus-label" data-hint="Foco da Cidade|A população escolhe os hexágonos pelo foco: o rendimento escolhido pesa 2,5 vezes mais. Equilibrado mantém a escolha padrão.">
+            Foco
+          </span>
+          {(
+            [
+              ['equilibrado', 'Equilíbrio'],
+              ['comida', 'Comida'],
+              ['producao', 'Produção'],
+              ['ouro', 'Ouro'],
+              ['ciencia', 'Ciência'],
+            ] as const
+          ).map(([fVal, fLabel]) => {
+            const active = (city.focus ?? 'equilibrado') === fVal
+            return (
+              <button
+                key={fVal}
+                type="button"
+                class={`city-focus-btn is-${fVal}${active ? ' is-active' : ''}`}
+                aria-pressed={active}
+                onClick={() => onCommand({ type: 'SET_CITY_FOCUS', playerId: player.id, cityId: city.id, focus: fVal })}
+              >
+                {fLabel}
+              </button>
+            )
+          })}
+        </section>
       )}
 
       {/* Três barras temáticas de status: Comida, Produção e Estabilidade (sem cards aninhados) */}
