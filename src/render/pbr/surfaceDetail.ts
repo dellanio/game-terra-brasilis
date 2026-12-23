@@ -109,12 +109,10 @@ export function buildDetailData(size = SIZE): Uint8Array<ArrayBuffer> {
   return data
 }
 
-/** 0 desliga (qualidade baixa ou alívio de desempenho), 1 liga; a água usa o mesmo interruptor */
-export const detailAmount = { value: 0 }
-
 const uniforms = {
   tbDetail: { value: null as THREE.DataArrayTexture | null },
-  tbDetailAmount: detailAmount,
+  /** 1 na qualidade alta, 0 nas demais: é o efeito mais caro da cena */
+  tbDetailAmount: { value: 0 },
   /** x = repetições por unidade, y = força da normal */
   tbLayerSpec: { value: TILING.map((t, i) => new THREE.Vector2(t, STRENGTH[i])) },
 }
@@ -140,7 +138,8 @@ varying vec3 vTbPos;
 #endif
 float tbLayer = 0.0;
 vec4 tbTexel = vec4(0.5, 0.5, 0.5, 1.0);
-vec2 tbUv = vec2(0.0);
+vec2 tbGx = vec2(0.0);
+vec2 tbGy = vec2(0.0);
 uniform vec2 tbLayerSpec[${LAYERS}];
 vec2 tbSpec = vec2(0.0);
 void tbSampleDetail() {
@@ -151,29 +150,26 @@ void tbSampleDetail() {
   vec3 dy = dFdy(vTbPos);
   vec3 face = abs(cross(dx, dy));
   float k = tbSpec.x;
-  vec2 gx;
-  vec2 gy;
+  vec2 tbUv;
   // u segue a horizontal e v a vertical: o veio da madeira sobe a parede
-  if (face.y > face.x && face.y > face.z) { tbUv = vTbPos.xz; gx = dx.xz; gy = dy.xz; }
-  else if (face.x > face.z) { tbUv = vTbPos.zy; gx = dx.zy; gy = dy.zy; }
-  else { tbUv = vTbPos.xy; gx = dx.xy; gy = dy.xy; }
-  tbUv *= k;
-  tbTexel = textureGrad(tbDetail, vec3(tbUv, tbLayer), gx * k, gy * k);
+  if (face.y > face.x && face.y > face.z) { tbUv = vTbPos.xz; tbGx = dx.xz; tbGy = dy.xz; }
+  else if (face.x > face.z) { tbUv = vTbPos.zy; tbGx = dx.zy; tbGy = dy.zy; }
+  else { tbUv = vTbPos.xy; tbGx = dx.xy; tbGy = dy.xy; }
+  tbGx *= k;
+  tbGy *= k;
+  tbTexel = textureGrad(tbDetail, vec3(tbUv * k, tbLayer), tbGx, tbGy);
 }
 vec3 tbPerturb(vec3 n, vec3 viewPos) {
-  float amount = tbSpec.y * tbDetailAmount;
-  if (amount <= 0.0) return n;
+  if (tbDetailAmount <= 0.0 || tbSpec.y <= 0.0) return n;
   vec3 q0 = dFdx(viewPos);
   vec3 q1 = dFdy(viewPos);
-  vec2 st0 = dFdx(tbUv);
-  vec2 st1 = dFdy(tbUv);
   vec3 q1p = cross(q1, n);
   vec3 q0p = cross(n, q0);
-  vec3 T = q1p * st0.x + q0p * st1.x;
-  vec3 B = q1p * st0.y + q0p * st1.y;
+  vec3 T = q1p * tbGx.x + q0p * tbGy.x;
+  vec3 B = q1p * tbGx.y + q0p * tbGy.y;
   float det = max(dot(T, T), dot(B, B));
   if (det <= 0.0) return n;
-  vec2 d = (tbTexel.xy * 2.0 - 1.0) * amount;
+  vec2 d = (tbTexel.xy * 2.0 - 1.0) * tbSpec.y;
   return normalize(n + (T * d.x + B * d.y) * inversesqrt(det));
 }
 `
@@ -227,7 +223,7 @@ export function installSurfaceDetail(): void {
   chunk.roughnessmap_fragment = /* glsl */ `
 #ifdef TB_DETAIL
   tbSampleDetail();
-  diffuseColor.rgb *= mix(1.0, tbTexel.a, tbDetailAmount);
+  diffuseColor.rgb *= tbTexel.a;
 #endif
 ` + chunk.roughnessmap_fragment + /* glsl */ `
 #ifdef TB_DETAIL

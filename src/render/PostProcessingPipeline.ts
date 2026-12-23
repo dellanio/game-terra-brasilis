@@ -78,8 +78,8 @@ function pass(fragmentShader: string, uniforms: Record<string, THREE.IUniform>):
  * Compositor da cena. A geometria é desenhada UMA vez; a profundidade desse passe alimenta todos os efeitos.
  *
  * - Nível 3 (alta): oclusão + sombra de contato, TAA, reflexos na água, desfoque de movimento, bloom, lente
- * - Nível 2 (média): o mesmo sem reflexos de tela e sem desfoque de movimento
- * - Nível 1 (alívio): TAA + revelação, sem micro-relevo
+ * - Nível 2 (média): o mesmo sem micro-relevo, reflexos de tela e desfoque de movimento
+ * - Nível 1 (alívio): TAA + revelação
  * - Nível 0 (baixa): desenho direto na tela, com o ACES do próprio renderer
  */
 export class PostProcessingPipeline {
@@ -514,7 +514,8 @@ export class PostProcessingPipeline {
     this.uniform(this.lensPass, 'uTilt').value = t >= 3 ? 1 : t === 2 ? 0.72 : 0
     this.uniform(this.lensPass, 'uVignette').value = t >= 2 ? 0.3 : 0.26
     if (t < 3) frameUniforms.uReflections.value = 0
-    setSurfaceDetail(t >= 2)
+    frameUniforms.uRipples.value = t >= 2 ? 1 : 0
+    setSurfaceDetail(t >= 3)
   }
 }
 

@@ -22,7 +22,6 @@ import {
   type VegetationPlacement,
 } from './VegetationBuilder'
 import { frameUniforms } from './pbr/environment'
-import { detailAmount } from './pbr/surfaceDetail'
 import { markAsOverlay } from './PostProcessingPipeline'
 import { createHexFrame, createOverlayMaterial, displayColor, OverlayBuilder } from './HexOverlay'
 import {
@@ -274,7 +273,6 @@ export class MapMesh {
     fogNear: { value: 1 },
     fogFar: { value: 1000 },
     ...frameUniforms,
-    tbDetailAmount: detailAmount,
   }
   private animTime = 0
   private colorblindMode: 'nenhum' | 'deuteranopia' | 'protanopia' | 'tritanopia' = 'nenhum'

@@ -13,6 +13,8 @@ export const frameUniforms = {
   uPrevViewProjection: { value: new THREE.Matrix4() },
   /** 1 = reflexos do quadro anterior disponíveis */
   uReflections: { value: 0 },
+  /** 1 = encrespado fino na água */
+  uRipples: { value: 0 },
 }
 
 /** Radiância do céu numa direção; `lod` maior = reflexo mais fosco. */

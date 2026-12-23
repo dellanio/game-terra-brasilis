@@ -5,7 +5,7 @@ A geometria é desenhada uma vez por quadro; a profundidade desse passe alimenta
 | Etapa | Onde | Alta | Média | Alívio | Baixa |
 |---|---|---|---|---|---|
 | Iluminação por HDRI (PMREM) | `pbr/environment.ts` | sim | sim | sim | sim |
-| Normal + rugosidade + cavidade em todo `MeshStandardMaterial` | `pbr/surfaceDetail.ts` | sim | sim | não | não |
+| Normal + rugosidade + cavidade em todo `MeshStandardMaterial` | `pbr/surfaceDetail.ts` | sim | não | não | não |
 | Perspectiva aérea (extinção por comprimento de onda) | `pbr/atmosphere.ts` | sim | sim | sim | sim |
 | Oclusão ambiente + sombra de contato | `pbr/postShaders.ts` | sim | sim | não | não |
 | Água: Fresnel, sol GGX, reflexo do céu HDR | `WaterShader.ts` | sim | sim | sim | sim |

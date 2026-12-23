@@ -230,7 +230,7 @@ export const WATER_FRAGMENT_SHADER = /* glsl */ `
   uniform sampler2D uPrevDepth;
   uniform mat4 uPrevViewProjection;
   uniform float uReflections;
-  uniform float tbDetailAmount;
+  uniform float uRipples;
   ${SKY_RADIANCE_GLSL}
   ${ATMOSPHERE_GLSL}
 
@@ -355,7 +355,7 @@ export const WATER_FRAGMENT_SHADER = /* glsl */ `
       cos(p1) * 0.030 + cos(p2) * 0.067 + cos(p3) * 0.030 - cos(p4) * 0.027
     ) * calm;
     float near = 1.0 - smoothstep(9.0, 26.0, camDist);
-    if (near > 0.0 && tbDetailAmount > 0.0) {
+    if (near > 0.0 && uRipples > 0.0) {
       vec2 q = vWorldPos.xz * 6.5;
       float r0 = wNoise(q + vec2(uTime * 0.7, uTime * 0.45));
       slope += (vec2(wNoise(q + vec2(0.35 + uTime * 0.7, uTime * 0.45)), wNoise(q + vec2(uTime * 0.7, 0.35 + uTime * 0.45))) - r0) * 0.20 * near * calm;
