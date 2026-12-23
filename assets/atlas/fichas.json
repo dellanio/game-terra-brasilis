@@ -412,8 +412,8 @@
   "nome": "Caravela",
   "altura": 1.15,
   "frente": 90,
-  "pose": 100,
-  "inclinacao": 7
+  "pose": 60,
+  "inclinacao": 5
  },
  "tropa_mulas": {
   "arquivo": "u-tropa_mulas",
@@ -588,8 +588,8 @@
   "nome": "Nau",
   "altura": 1.12,
   "frente": 90,
-  "pose": 67,
-  "inclinacao": 0
+  "pose": 69,
+  "inclinacao": 7
  },
  "galeao": {
   "arquivo": "u-galeao",
@@ -603,9 +603,9 @@
   "arquivo": "u-barcaca",
   "nome": "Barcaça",
   "altura": 0.8,
-  "frente": -90,
-  "pose": 49,
-  "inclinacao": 8
+  "frente": 90,
+  "pose": 40,
+  "inclinacao": 5
  },
  "guarda_territorial": {
   "arquivo": "u-guarda_territorial",
@@ -796,8 +796,8 @@
   "nome": "Corveta",
   "altura": 0.86,
   "frente": 90,
-  "pose": 39,
-  "inclinacao": 6
+  "pose": 41,
+  "inclinacao": 4
  },
  "destroier": {
   "arquivo": "u-destroier",
