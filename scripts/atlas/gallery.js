@@ -1,7 +1,8 @@
 import * as T from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { UnitModelLibrary } from '../../src/render/UnitModels'
-import { UNIT_LOOKS } from '../../src/render/unitLooks'
+import { atlasPose } from '../../src/render/unitLooks'
+import sheets from '../../assets/atlas/fichas.json'
 
 const $ = (id) => document.getElementById(id)
 const packed = document.getElementById('packed')
@@ -56,7 +57,8 @@ new ResizeObserver(() => {
   draw()
 }).observe(canvas)
 
-let active,
+let shown,
+  active,
   filtered = roster
 const png = (p) => urlFor('./assets/concepts/' + p.k + '.png')
 function present() {
@@ -66,24 +68,38 @@ function present() {
     return
   }
   const mesh = lib.instantiate(t)[0]
+  // A versão de perto substitui a do tabuleiro assim que chega; pivô, escala e pintura são os mesmos.
+  const near = $('level').value === 'perto' ? lib.requestNear(active.id) : null
+  if (near) {
+    mesh.geometry = near.geometry
+    mesh.material = near.material
+  }
+  model.clear()
   model.add(mesh)
   model.scale.setScalar(1)
   model.position.set(0, 0, 0)
-  const yaw = UNIT_LOOKS[active.k]?.idleYaw ?? 0.3
-  model.rotation.y = yaw || 0.28
+  // Mesmo ângulo da arte de referência ao lado
+  model.rotation.y = atlasPose(active.id)
   const scale = 1.6 / Math.max(t.height, 2 * t.radius)
   model.scale.setScalar(scale)
   model.position.y = (-scale * t.height) / 2
-  camera.position.set(0, 1.7, 5)
-  camera.zoom = 1
-  camera.updateProjectionMatrix()
+  if (shown !== active.id) {
+    shown = active.id
+    const pitch = (sheets[active.k].inclinacao * Math.PI) / 180
+    camera.position.set(0, 5.3 * Math.sin(pitch), 5.3 * Math.cos(pitch))
+    camera.zoom = 1
+    camera.updateProjectionMatrix()
+  }
   controls.update()
   $('stats').textContent = (mesh.geometry.index.count / 3).toLocaleString('pt-BR') + ' triângulos · ' + active.id
   draw()
 }
-lib.onModelReady = (id) => {
+const refresh = (id) => {
   if (id === active.id) present()
 }
+lib.onModelReady = refresh
+lib.onNearReady = refresh
+$('level').onchange = () => present()
 function select(p) {
   if (!p) return
   active = p
@@ -95,7 +111,7 @@ function select(p) {
   $('art').alt = 'Conceito de ' + p.n
   $('png').download = p.k + '.png'
   $('glb').download = p.id + '.glb'
-  $('glb').href = urlFor('./assets/units/atlas/' + p.id + '.glb')
+  $('glb').href = urlFor('./assets/units/atlas-perto/' + p.id + '.glb')
   $('list')
     .querySelectorAll('button')
     .forEach((btn) => btn.setAttribute('aria-current', String(btn.dataset.id === p.id)))

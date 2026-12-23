@@ -26,6 +26,12 @@ Arquivos em `../units/` (12 GLBs):
 
 Origem: modelos gerados no Meshy (texto para 3D, com refino de textura) na conta do projeto em 2026-12-11, lote `unidades-piloto`; não vêm de pack de terceiros. O uso segue os termos do plano Meshy da conta. Modificações aplicadas: só a compressão acima, nos 12. Escala, giro e apoio no chão são feitos em tempo de execução por `src/render/UnitModels.ts`.
 
+### Atlas: 102 miniaturas (Meshy)
+
+Arquivos em `../units/atlas/` e `../units/atlas-perto/` (102 GLBs em cada), com as fontes em `assets/atlas/`.
+
+Origem: formas geradas no Meshy (imagem para 3D, `meshy-6-lite`, sem textura) na conta do projeto em 2026-12-23, a partir das artes próprias em `assets/concepts/`; não vêm de pack de terceiros. O uso segue os termos do plano Meshy da conta. Modificações aplicadas: redução de faces, ajuste à silhueta da arte, UV e pintura feitas por `scripts/atlas/escultura/`, compressão `meshopt` e textura WebP.
+
 ### Efeitos sonoros (Kenney)
 
 Arquivos em `../audio/sfx/` (31 OGG, 227.812 bytes no total), listados em `../audio/manifest.json`.

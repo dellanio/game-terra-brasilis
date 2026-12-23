@@ -24,6 +24,10 @@ const MAX_TEXTURE_SIZE = 1024
  * escurece os meios-tons. Sem o ganho as peças ficam mais escuras que o terreno em volta.
  */
 const ALBEDO_GAIN = 1.7
+/** As miniaturas do atlas já trazem a cor da pintura de referência: precisam de um ganho bem menor. */
+const ATLAS_GAIN = 1.25
+/** Pasta das versões de perto (mesma peça e mesmo pivô, mais triângulos e textura maior) */
+const ATLAS_NEAR_DIR = 'atlas-perto'
 
 export interface UnitModelSpec {
   readonly file: string
@@ -126,10 +130,14 @@ export class UnitModelLibrary {
   private pending = new Set<ModelKey>()
   private failed = new Set<ModelKey>()
   private composed = new Map<string, UnitModelTemplate>()
+  private near = new Map<AtlasId, UnitModelPart | null>()
   private kitGeometries: THREE.BufferGeometry[] = []
   private tints = new Map<string, THREE.Material>()
   /** Chamado quando um modelo acabou de chegar (para trocar a reserva procedural pelas miniaturas) */
   onModelReady: ((id: ModelKey) => void) | null = null
+
+  /** Chamado quando a versão de perto de uma peça chegou */
+  onNearReady: ((id: AtlasId) => void) | null = null
 
   constructor() {
     this.loader = new GLTFLoader()
@@ -240,7 +248,28 @@ export class UnitModelLibrary {
     return null
   }
 
-  /** O exportador já centralizou e normalizou a malha. Conserva os materiais por vértice. */
+  /**
+   * Corpo detalhado de uma peça do atlas, para a câmera próxima e a galeria. Carrega à parte e só quando
+   * pedido; até chegar (ou se falhar) devolve null e a peça segue com a versão do tabuleiro.
+   */
+  requestNear(id: AtlasId): UnitModelPart | null {
+    const known = this.near.get(id)
+    if (known !== undefined) return known
+    this.near.set(id, null)
+    this.loader.load(`${UNIT_MODEL_BASE}/${ATLAS_NEAR_DIR}/${encodeURIComponent(id)}.glb`, gltf => {
+      try {
+        const part = this.atlasTemplate(gltf.scene)?.parts[0]
+        if (!part) return
+        this.near.set(id, part)
+        this.onNearReady?.(id)
+      } catch {
+        // Fica a versão do tabuleiro
+      }
+    }, undefined, () => {})
+    return null
+  }
+
+  /** O exportador já centralizou e normalizou a malha: pés em Y = 0, frente em +Z, escala do hexágono. */
   private atlasTemplate(root: THREE.Object3D): UnitModelTemplate | null {
     const mesh = root.children[0]
     if (!(mesh instanceof THREE.Mesh)) return null
@@ -249,13 +278,28 @@ export class UnitModelLibrary {
     if (!surface || !geometry.getAttribute('color')) return null
     geometry.setAttribute('surface', surface)
     geometry.deleteAttribute('_surface')
-    mesh.material.dispose()
+    let material: THREE.Material = getPaintMaterial()
+    const source = mesh.material as THREE.MeshStandardMaterial
+    if (source.map) {
+      // Pintura em textura: a cor por vértice só escurece as reentrâncias
+      source.map.anisotropy = 4
+      source.color.setScalar(ATLAS_GAIN)
+      source.metalness = 0
+      source.side = THREE.DoubleSide
+      source.shadowSide = THREE.BackSide
+      source.defines = { ...source.defines, TB_SURFACE_ATTRIBUTE: '' }
+      material = source
+    } else if (geometry.getAttribute('uv')) {
+      return null // a textura não abriu: melhor a peça de reserva do que uma figura branca
+    } else {
+      source.dispose()
+    }
     geometry.computeBoundingBox()
     const p = geometry.getAttribute('position')
     let radius = 0
     for (let i = 0; i < p.count; i++) radius = Math.max(radius, Math.hypot(p.getX(i), p.getZ(i)))
     return {
-      parts: [{ geometry, material: getPaintMaterial(), matrix: new THREE.Matrix4() }],
+      parts: [{ geometry, material, matrix: new THREE.Matrix4() }],
       height: geometry.boundingBox!.max.y, radius,
     }
   }
@@ -275,8 +319,9 @@ export class UnitModelLibrary {
   }
 
   dispose(): void {
-    for (const tpl of this.templates.values()) {
-      for (const part of tpl.parts) {
+    const near = [...this.near.values()].filter(p => p !== null)
+    for (const parts of [...[...this.templates.values()].map(t => t.parts), near]) {
+      for (const part of parts) {
         part.geometry.dispose()
         const mat = part.material as THREE.MeshStandardMaterial
         if (mat === getPaintMaterial()) continue
@@ -290,6 +335,7 @@ export class UnitModelLibrary {
     this.tints.clear()
     this.composed.clear()
     this.templates.clear()
+    this.near.clear()
     this.pending.clear()
     this.failed.clear()
   }

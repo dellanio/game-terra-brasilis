@@ -1,3 +1,4 @@
+import poses from './atlasPoses.json'
 import type { UnitDef } from '../core/types'
 import type { ModelBuilder } from './kit/ModelBuilder'
 import {
@@ -132,8 +133,13 @@ const RESERVE_LOOKS: Readonly<Record<string, UnitLook>> = {
   lanchao_juliano: ship({ length: 1.12, beam: 0.3, height: 0.16, masts: 2, castle: 0, guns: 3, hull: '#6e4526', stripe: '#f4efe6', sails: '#f7e3b8' }, 1.05, [2, 4], 'lanchão corsário de dois mastros', { standard: STERN }),
 }
 
+/** Giro de descanso da miniatura do atlas: parada, ela mostra o mesmo ângulo da arte de referência. */
+export function atlasPose(id: AtlasId, fallback = 0): number {
+  return (poses as Partial<Record<AtlasId, number>>)[id] ?? fallback
+}
+
 export const UNIT_LOOKS: Readonly<Record<string, UnitLook>> = Object.fromEntries(
-  Object.entries(RESERVE_LOOKS).map(([id, look]) => [id, { ...look, atlasId: `u-${id}` as const }]),
+  Object.entries(RESERVE_LOOKS).map(([id, look]) => [id, { ...look, atlasId: `u-${id}` as const, idleYaw: atlasPose(`u-${id}`, look.idleYaw) }]),
 )
 
 /** Heróis: maiores que a tropa, de capa, penacho e estandarte dourado */
@@ -146,7 +152,7 @@ const HERO_LOOKS: Readonly<Record<string, UnitLook>> = {
 
 export function resolveHeroLook(heroClass: string | undefined, id?: string): UnitLook {
   const look = HERO_LOOKS[heroClass ?? 'general'] ?? HERO_LOOKS.general!
-  return id ? { ...look, atlasId: `h-${id}` } : look
+  return id ? { ...look, atlasId: `h-${id}`, idleYaw: atlasPose(`h-${id}`, look.idleYaw) } : look
 }
 
 /** Visual de quem ainda não chegou da rede (ou falhou): a peça procedural da mesma família. */

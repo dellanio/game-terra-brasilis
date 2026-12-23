@@ -47,6 +47,8 @@ const FLASH_INTENSITY = 1.05
 const MODEL_BASE_Y = 0.07
 /** Folga entre o topo do modelo e a barra de vida */
 const HP_BAR_GAP = 0.17
+/** Peças baixas e largas (carros, canhões, canoas): a barra sobe para não cobrir o corpo visto de cima */
+const HP_BAR_MIN_TOP = 0.86
 /** Segundos parada antes de a peça voltar à pose de descanso */
 const REST_TURN_DELAY = 0.7
 
@@ -67,12 +69,18 @@ interface UnitAction {
   resolve: () => void
 }
 
+/** Distância da câmera (R = 1) em que a peça ganha e perde a versão detalhada */
+const NEAR_DETAIL_IN = 10.5
+const NEAR_DETAIL_OUT = 12
+
 /** Miniatura GLB montada numa unidade: malhas próprias, geometria e material do modelo compartilhados. */
 interface GlbMount {
   meshes: THREE.Mesh[]
   shared: THREE.Material[]
   /** Cópia do material só desta unidade, criada no primeiro flash ou esmaecimento */
   own: Array<THREE.Material | null>
+  /** Corpo da versão do tabuleiro, para voltar quando a câmera se afasta */
+  board?: { geometry: THREE.BufferGeometry; material: THREE.Material }
 }
 
 /** O que `createUnitEntity` monta; o resto de VisualEntity é estado de animação. */
@@ -170,6 +178,7 @@ export class EntityRenderer {
   private clearKeysTmp = new Set<string>()
   private clearingsDirty = false
   private pendingPaths = new Map<string, AxialCoord[]>()
+  private nearDetail = true
   private pendingMoveResolvers = new Map<string, { resolve: () => void; age: number }>()
 
   constructor() {
@@ -456,7 +465,7 @@ export class EntityRenderer {
 
   /** Barra de vida e escudo de fortificação acompanham a altura do modelo em cena. */
   private layoutUnitIndicators(v: Pick<UnitBuild, 'hpBarBg' | 'fortShield' | 'modelTop'>): void {
-    v.hpBarBg.position.set(0, v.modelTop + HP_BAR_GAP, 0)
+    v.hpBarBg.position.set(0, Math.max(v.modelTop, HP_BAR_MIN_TOP) + HP_BAR_GAP, 0)
     v.fortShield.position.set(0.5, Math.max(0.34, v.modelTop * 0.8), 0)
   }
 
@@ -662,6 +671,40 @@ export class EntityRenderer {
     ;(v.contactShadow.material as THREE.MeshBasicMaterial).opacity = 0.68 * (1 - gone)
   }
 
+  /** Miniaturas detalhadas perto da câmera (desligado na qualidade baixa). */
+  setNearDetail(enabled: boolean): void {
+    this.nearDetail = enabled
+  }
+
+  /**
+   * Troca o corpo da peça entre a versão do tabuleiro e a de perto. As duas têm o mesmo pivô, a mesma escala
+   * e a mesma pintura; a folga entre entrar e sair evita ficar alternando no limite.
+   */
+  private updateNearDetail(v: VisualEntity, camera: THREE.Camera): void {
+    const id = v.look.atlasId
+    if (!id || v.pendingGlb) return
+    const { glb } = v
+    const d = v.group.position.distanceTo(camera.position)
+    const want = this.nearDetail && d < (glb.board ? NEAR_DETAIL_OUT : NEAR_DETAIL_IN)
+    if (want === Boolean(glb.board)) return
+    const mesh = glb.meshes[0]
+    if (!mesh) return
+    let body = glb.board
+    if (want) {
+      const part = this.unitModels.requestNear(id)
+      if (!part) return
+      body = part
+      glb.board = { geometry: mesh.geometry, material: glb.shared[0]! }
+    } else {
+      glb.board = undefined
+    }
+    mesh.geometry = body!.geometry
+    mesh.material = glb.shared[0] = body!.material
+    glb.own[0]?.dispose()
+    glb.own[0] = null
+    this.applyGlbOverride(v)
+  }
+
   update(dt: number, elapsed: number, camera?: THREE.Camera): void {
     const step = dt
     for (const pm of this.pendingMoveResolvers.values()) pm.age += dt
@@ -747,6 +790,8 @@ export class EntityRenderer {
       while (diff > Math.PI) diff -= Math.PI * 2
       while (diff < -Math.PI) diff += Math.PI * 2
       v.bodyGroup.rotation.y += diff * Math.min(1, step * (v.idleAge > REST_TURN_DELAY ? 6 : 14))
+
+      if (camera) this.updateNearDetail(v, camera)
 
       // Billboard HP bar toward camera
       if (camera && v.hpBarBg.visible) {

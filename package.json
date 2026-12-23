@@ -11,6 +11,8 @@
     "test": "vitest run",
     "smoke": "node scripts/smoke.mjs",
     "atlas": "tsx scripts/atlas/export.ts",
+    "atlas:esculpir": "python3 scripts/atlas/escultura/gerar.py",
+    "atlas:comparar": "node scripts/atlas/comparar.mjs",
     "atlas:offline": "node scripts/atlas/offline.mjs",
     "sim": "tsx scripts/simulate-balance.ts"
   },

@@ -334,6 +334,7 @@ export class SceneManager {
     this.qualityWarmupSec = 1.5
     this.fpsSamples = []
     this.mapMesh.setQuality(quality)
+    this.entityRenderer.setNearDetail(quality !== 'baixa')
     this.cloudSystem.setQuality(quality)
     this.vfxSystem.setQuality(quality)
     this.postPipeline.setQuality(quality)

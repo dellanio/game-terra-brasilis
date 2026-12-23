@@ -285,7 +285,7 @@ Tudo é montado em código por `src/render/kit/ModelBuilder.ts` (primitivas fund
 
 ## Atlas em uso no tabuleiro
 
-O [atlas de referência](atlas/Atlas%20dos%20personagens.html) corresponde a 67 unidades, 27 heróis e 8 encantados. Consulte a [prancha 3D](atlas/miniaturas.png) e o [guia de geração e validação](atlas/README.md). Os arquivos individuais em `public/assets/units/atlas` têm prioridade no mapa.
+O [atlas de referência](atlas/Atlas%20dos%20personagens.html) corresponde a 67 unidades, 27 heróis e 8 encantados. Consulte a [prancha 3D](atlas/miniaturas.png) e o [guia de geração e validação](atlas/README.md). Os arquivos individuais em `public/assets/units/atlas` têm prioridade no mapa; de perto entram os de `public/assets/units/atlas-perto`.
 
 ## Catálogo anterior e modelos de reserva
 

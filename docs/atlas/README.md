@@ -4,9 +4,11 @@ O [HTML original](Atlas%20dos%20personagens.html) foi fornecido pelo autor do pr
 
 ## Como examinar as peças
 
-Com as dependências instaladas, rode `pnpm dev` e abra `/atlas.html` no servidor do jogo. Escolha uma ficha, gire o modelo com o ponteiro e use a roda para aproximar. As setas do teclado alternam as fichas filtradas. Para levar a galeria inteira em um arquivo, rode `pnpm atlas:offline` e abra `shots/atlas-3d.html` em um navegador com WebGL 2. A pasta `shots` é ignorada pelo Git.
+Com as dependências instaladas, rode `pnpm dev` e abra `/atlas.html` no servidor do jogo. Escolha uma ficha, gire o modelo com o ponteiro e use a roda para aproximar. As setas do teclado alternam as fichas filtradas. Para levar a galeria inteira em um arquivo, rode `pnpm atlas:offline` e abra `shots/atlas-3d.html` em um navegador com WebGL 2. A pasta `shots` é ignorada pelo Git, mas esse arquivo é versionado (use `git add -f`). O seletor da galeria alterna entre a versão de perto e a do tabuleiro.
 
-[Comparação de arte e malha](galeria.png) · [Prancha com as 102 miniaturas](miniaturas.png) · [Partida no desktop](partida.png) · [Partida em tela vertical](celular.png)
+[Galeria](galeria.png) · [Prancha com as 102 miniaturas](miniaturas.png) · [Partida no desktop](partida.png) · [Partida em tela vertical](celular.png) · [Tabuleiro de perto](tabuleiro-perto.webp) · [Câmera afastada](tabuleiro-longe.webp) · [Frota](tabuleiro-frota.webp) · [Combate](combate.webp)
+
+Em [comparacoes](comparacoes/), as pranchas `prancha-01` a `prancha-09` mostram referência, render anterior e render novo das 102 fichas no mesmo ângulo; `volta-01` a `volta-04` mostram frente, perfis, costas e alto.
 
 ## Fonte e reconstrução
 
@@ -18,15 +20,53 @@ Com as dependências instaladas, rode `pnpm dev` e abra `/atlas.html` no servido
 
 O gerador de imagens integrado ao Codex produziu 12 pranchas. Cada campo `ids` em [prompts.json](../../assets/concepts/prompts.json) registra a ordem das imagens da esquerda para a direita e de cima para baixo. Cada célula foi extraída para `assets/concepts/<id>.png`. Esses arquivos servem para a direção de arte e a galeria. A partida carrega só as malhas solicitadas.
 
-A modelagem em Three.js é procedural, com proporções de miniaturas, faces facetadas, cor por vértice e atributos de superfície para o material da maquete. Os trajes e acessórios são interpretações visuais para o jogo. Não houve revisão histórica especializada. As miniaturas são rígidas e usam os movimentos de peça do tabuleiro. Não há esqueletos ou clipes individuais.
+As 102 peças foram refeitas a partir dessas artes. O caminho tem três etapas, e cada uma tem fonte editável:
 
-- Em [scripts/atlas](../../scripts/atlas/), edite `dress.ts` e `people.ts` para personagens e montarias, `machines.ts` para máquinas, `fleet.ts` para embarcações e `folklore.ts` para os encantados.
-- Para reexportar os GLBs, rode `pnpm atlas`. A exportação centraliza a base em Y = 0 e limita o raio a 0,799 do raio do hexágono. Cada GLB tem uma primitiva com compressão Meshopt. Os estandartes são acrescentados em tempo de execução com as cores do estado.
-- O jogo resolve cada peça em `unitLooks.ts`, `UnitModels.ts` e `EntityRenderer.ts`. Durante a carga, os modelos simplificados continuam visíveis. Os arquivos antigos e as peças procedurais ficam disponíveis como reserva.
-- O verificador lê o objeto de dados do HTML, sem executar o JavaScript do documento. Se o formato da exportação mudar, confira a extração de `const D=` antes de reexportar.
+1. **Forma.** Cada PNG gerou uma escultura no Meshy (`meshy-6-lite`, só geometria, sem textura). A escultura reduzida a 30 mil faces está em `assets/atlas/formas/<id>.npz`.
+2. **Pintura.** `scripts/atlas/escultura/` acha a câmera da ilustração, ajusta a forma à silhueta, transfere a cor para uma textura UV e completa os lados que a arte não mostra: simetria, cor dos materiais vizinhos e os retoques manuais de `assets/atlas/retoques.json`. A luz pintada é atenuada. O resultado é `assets/atlas/fonte/<id>.glb`, com UV e textura WebP, que abre no Blender.
+3. **Exportação.** `pnpm atlas` lê `assets/atlas/fonte/` e `assets/atlas/fichas.json` (altura, frente, giro de repouso, inclinação da arte) e grava os arquivos do jogo e `src/render/atlasPoses.json`.
+
+| Saída | Triângulos | Textura | Uso |
+| --- | ---: | ---: | --- |
+| `public/assets/units/atlas/` | até 3.000 | 384 px | Tabuleiro |
+| `public/assets/units/atlas-perto/` | até 8.000 | 512 px | Câmera a menos de 10,5 raios de hexágono e galeria |
+
+## Como editar
+
+- **À mão:** abra `assets/atlas/fonte/<id>.glb` no Blender, edite as malhas `tabuleiro` e `perto`, aplique a rotação, exporte por cima e rode `pnpm atlas`. A exportação só lê a fonte, então a edição é preservada.
+- **Pela pintura:** acrescente retoques e rode `pnpm atlas:esculpir <id> --so-pintura`. Sem `--so-pintura` a câmera é ajustada de novo. Esse comando sobrescreve a fonte da peça, inclusive edições feitas no Blender. Dependências: `pip install -r scripts/atlas/escultura/requirements.txt` e, no Linux, `libopengl0`.
+- **Pranchas:** `ANTES=<pasta com GLBs anteriores> pnpm atlas:comparar`. Os GLBs anteriores saem de `git show 0e4e5e0:public/assets/units/atlas/<arquivo>.glb`. Sem `ANTES`, a coluna do meio é omitida.
+
+A exportação mantém os pés em Y = 0, a frente em +Z e o raio máximo de 0,799 do hexágono. Cada GLB tem uma primitiva com Meshopt. Estandartes, discos e halos continuam sendo acrescentados em tempo de execução. As peças param no giro da ilustração (`atlasPoses.json`) e viram para o alvo ao andar e lutar. São rígidas, sem esqueleto. Na qualidade baixa a versão de perto não é usada. Os encantados usam sempre a versão do tabuleiro na partida.
+
+Os trajes e acessórios são interpretações visuais. Não houve revisão histórica especializada.
+
+## Divergências conhecidas
+
+| Ficha | O que falta |
+| --- | --- |
+| `canhoneira_fluvial` | Pintura borrada na roda, nos conveses e na borda do casco; janelas pouco definidas |
+| `couracado` | Casco mais curto e largo que o da arte, sem escotilhas nem âncora; mastro traseiro simplificado |
+| `galeao` | Velas manchadas, sem a vela de popa separada; vela azul partida |
+| `fragata` | Velas com bordas irregulares, faixa branca do casco falhada, emblema da bandeira ilegível |
+| `lanchao_juliano` | Vela traseira sobreposta à dianteira no ângulo da arte; cordame falhado |
+| `caravela`, `nau` | Velas mais próximas entre si e cordame incompleto |
+| `barcaca` | Emblema da bandeira borrado |
+| `lanceiro_cavalo` | Flâmula dividida em tiras, com amarelo e verde fora da divisão original |
+| `canhao_campanha` | Um baú a mais do outro lado do canhão |
+| `corveta` | Pás do helicóptero maiores e tortas |
+| `saci` | Sem a fumaça do cachimbo e as bolas de poeira |
+| `caipora`, `cuca`, `tiradentes` | Rosto com assimetria de pintura quando visto exatamente de frente |
+| `bento_goncalves` | Sabre menor e mais escuro que o da arte |
+| `boto`, `besteiro`, `terco_henriques`, `iara`, `porta_avioes` | Lado oculto com manchas ou transições de cor pouco definidas |
+
+Nas demais, as costas têm menos detalhe que a frente, porque a referência mostra um lado só.
 
 ## Verificação local
 
-O teste `pnpm exec vitest run tests/atlas.test.mjs` compara os identificadores das fichas, das artes e dos dados do jogo, abre os 102 arquivos pelo carregador real e testa geometria, cores, orçamento, cache e reserva para falhas. O validador glTF registrou zero erros e zero avisos. O carregamento conjunto no Three.js desenhou 185.959 triângulos em 102 chamadas, sem estandartes ou terreno. Esse número descreve a prancha completa.
-
-O build de produção passou. A suíte de 183 testes passou em série com limites ampliados localmente para 240 segundos. Com os limites originais ocorreram estouros de tempo nas simulações. O teste de navegador original também excedeu o tempo. Com mais tempo em Chromium, as qualidades baixa e alta passaram em 1366 × 768 e 390 × 844, com avanço de turno, salvamento e leitura no desktop. As capturas de partida usam a qualidade alta. O teste de mapa cobre as peças visíveis no início da partida. O catálogo completo foi conferido no carregador e na prancha 3D.
+- `pnpm atlas`, `pnpm atlas:offline`, `pnpm typecheck` e `pnpm build` passaram.
+- `pnpm test`, com os limites originais: 184 testes, 183 passam. Falha `tests/browser-title.test.mjs`, que procura `manus-webdev.json`, ausente do repositório. A falha já existia em `0e4e5e0`.
+- `pnpm smoke`, com os limites originais: excedeu os 120 segundos em Chromium sem GPU. Com os mesmos passos e tempos dez vezes maiores, desktop e celular passaram, com avanço de turno e leitura de salvamento.
+- `shots/atlas-3d.html` abriu por `file://` com a rede desligada, girou a peça e trocou de versão sem pedir nada à rede e sem erros. As referências estão embutidas em WebP; os PNG originais não foram alterados.
+- Uma cena com 36 unidades, 800 × 450, qualidade média, processador sem GPU: 662 chamadas de desenho antes e depois, 176 mil triângulos antes e 276 mil depois, 291 ms por quadro antes e 331 ms depois, 31 texturas antes e 70 depois. Não houve medição em placa de vídeo nem em celular físico.
+- O teste `tests/atlas.test.mjs` abre os 204 arquivos pelo carregador do jogo e confere identificadores, limites, normais, texturas e a correspondência entre as duas versões.
