@@ -283,7 +283,11 @@ Tudo é montado em código por `src/render/kit/ModelBuilder.ts` (primitivas fund
 
 ---
 
-## Miniaturas de unidade: 67 unidades, 67 visuais
+## Atlas em uso no tabuleiro
+
+O [atlas de referência](atlas/Atlas%20dos%20personagens.html) corresponde a 67 unidades, 27 heróis e 8 encantados. Consulte a [prancha 3D](atlas/miniaturas.png) e o [guia de geração e validação](atlas/README.md). Os arquivos individuais em `public/assets/units/atlas` têm prioridade no mapa.
+
+## Catálogo anterior e modelos de reserva
 
 Cada unidade tem uma linha em `src/render/unitLooks.ts` (`UNIT_LOOKS`). O visual é uma das 12 GLB do Meshy, uma peça procedural de `src/render/kit/UnitKit.ts`, ou a GLB com banho de cor e acessórios. Não há mais regra por classe, então nenhuma unidade herda o boneco de outra era; `tests/unit-looks.test.ts` cobra isso.
 

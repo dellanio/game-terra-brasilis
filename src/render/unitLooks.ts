@@ -9,7 +9,10 @@ import type { FigureLook, KitColors, SailLook } from './kit/UnitKit'
 export type UnitModelId =
   | 'guerreiro' | 'lanceiro' | 'arqueiro' | 'cavaleiro' | 'canhao' | 'canoa' | 'caravela' | 'colono' | 'mosqueteiro' | 'fuzileiro' | 'blindado' | 'couracado'
 
+export type AtlasId = `u-${string}` | `h-${string}` | `e-${string}`
+
 export interface UnitLook {
+  readonly atlasId?: AtlasId
   /** Miniatura GLB de base; sem ela a peça é toda procedural */
   readonly base?: UnitModelId
   /** Banho de cor sobre a textura da GLB (multiplica a cor base) */
@@ -52,7 +55,7 @@ const { indigena, negra, parda, branca } = SKIN
  * Uma linha por unidade do jogo: nada mais cai no modelo "da classe". Para uma unidade nova, acrescente aqui
  * (o teste acusa quem ficar de fora).
  */
-export const UNIT_LOOKS: Readonly<Record<string, UnitLook>> = {
+const RESERVE_LOOKS: Readonly<Record<string, UnitLook>> = {
   // ---- Era 1
   guerreiro_borduna: glb('guerreiro', 1.05, 0, [1, 1], 'guerreiro com borduna e cocar'),
   arqueiro: glb('arqueiro', 1.05, 0.95, [1, 1], 'arqueiro indígena'),
@@ -129,6 +132,10 @@ export const UNIT_LOOKS: Readonly<Record<string, UnitLook>> = {
   lanchao_juliano: ship({ length: 1.12, beam: 0.3, height: 0.16, masts: 2, castle: 0, guns: 3, hull: '#6e4526', stripe: '#f4efe6', sails: '#f7e3b8' }, 1.05, [2, 4], 'lanchão corsário de dois mastros', { standard: STERN }),
 }
 
+export const UNIT_LOOKS: Readonly<Record<string, UnitLook>> = Object.fromEntries(
+  Object.entries(RESERVE_LOOKS).map(([id, look]) => [id, { ...look, atlasId: `u-${id}` as const }]),
+)
+
 /** Heróis: maiores que a tropa, de capa, penacho e estandarte dourado */
 const HERO_BACK: readonly [number, number, number] = [-0.38, -0.24, 1.55]
 const HERO_LOOKS: Readonly<Record<string, UnitLook>> = {
@@ -137,8 +144,9 @@ const HERO_LOOKS: Readonly<Record<string, UnitLook>> = {
   desbravador: foot({ skin: parda, shirt: '#b0713c', pants: 'P', sash: 'S', hat: 'feltro', hatColor: '#5a3c26', tool: 'facao', extras: ['capa', 'penacho', 'barba'] }, [1, 6], 'herói desbravador de chapelão', { standard: HERO_BACK }),
 }
 
-export function resolveHeroLook(heroClass: string | undefined): UnitLook {
-  return HERO_LOOKS[heroClass ?? 'general'] ?? HERO_LOOKS.general!
+export function resolveHeroLook(heroClass: string | undefined, id?: string): UnitLook {
+  const look = HERO_LOOKS[heroClass ?? 'general'] ?? HERO_LOOKS.general!
+  return id ? { ...look, atlasId: `h-${id}` } : look
 }
 
 /** Visual de quem ainda não chegou da rede (ou falhou): a peça procedural da mesma família. */

@@ -10,7 +10,7 @@ import type { UnitModelTemplate } from './UnitModels'
 import { DEATH_S, gestureDuration, GESTURES, HIT_S, samplePose } from './combatStyle'
 import type { FallId, GestureId, Pose } from './combatStyle'
 import { resolveHeroLook, resolveUnitLook } from './unitLooks'
-import type { UnitLook, UnitModelId } from './unitLooks'
+import type { AtlasId, UnitLook, UnitModelId } from './unitLooks'
 import {
   getUnitHexOffset,
   getUnitHexScale,
@@ -144,7 +144,7 @@ export class EntityRenderer {
   })
   private unitGroup = new THREE.Group()
   private extrasGroup = new THREE.Group()
-  private enchantedMeshes: Array<{ group: THREE.Group; baseY: number; phase: number }> = []
+  private enchantedMeshes: Array<{ group: THREE.Group; baseY: number; phase: number; modelId: AtlasId }> = []
   private animatedFlags: Array<{ mesh: THREE.Object3D; baseRotY: number; phase: number }> = []
   private animatedBoats: Array<{ group: THREE.Group; baseY: number; phase: number }> = []
   private contactShadowTex: THREE.CanvasTexture | null = null
@@ -461,12 +461,18 @@ export class EntityRenderer {
   }
 
   /** Uma GLB chegou: troca a reserva procedural das unidades que a esperavam. */
-  private onUnitModelReady(id: UnitModelId): void {
+  private onUnitModelReady(id: UnitModelId | AtlasId): void {
+    for (const enc of this.enchantedMeshes) {
+      if (enc.modelId !== id) continue
+      const template = this.unitModels.request(id)
+      if (template) this.mountSpirit(enc.group, template)
+    }
     for (const v of this.unitVisuals.values()) {
-      if (!v.pendingGlb || v.look.base !== id) continue
+      if (!v.pendingGlb || (v.look.base !== id && v.look.atlasId !== id)) continue
       const { template, pending } = this.unitModels.compose(v.look, v.colors)
       if (pending) continue
       // Geometria e material da reserva são compartilhados: basta tirar as malhas de cena
+      for (const m of v.glb.own) m?.dispose()
       v.modelGroup.clear()
       v.glb = this.mountGlbModel(v.modelGroup, template)
       v.pendingGlb = false
@@ -1094,7 +1100,7 @@ export class EntityRenderer {
         radius: 0.48,
       })
       this.extrasGroup.add(mesh)
-      this.enchantedMeshes.push({ group: mesh, baseY, phase: x * 0.7 + z * 0.5 })
+      this.enchantedMeshes.push({ group: mesh, modelId: `e-${enc.defId}`, baseY, phase: x * 0.7 + z * 0.5 })
     }
 
     // Acampamentos de saqueadores
@@ -1376,6 +1382,19 @@ export class EntityRenderer {
     return { group: g, orb, halo, orbBaseY }
   }
 
+  private mountSpirit(group: THREE.Group, template: UnitModelTemplate): void {
+    // Preserva o halo do pacto e descarta somente a reserva desta instância.
+    for (const child of group.children.slice()) {
+      if (child.name === 'halo') continue
+      group.remove(child)
+      if (child instanceof THREE.Mesh && !child.userData.sharedAsset) {
+        child.geometry.dispose()
+        child.material.dispose()
+      }
+    }
+    for (const mesh of this.unitModels.instantiate(template)) group.add(mesh)
+  }
+
   private createEnchantedMesh(defId: string, allied: boolean): THREE.Group {
     const g = new THREE.Group()
     const haloColor = allied ? '#2ec4b6' : '#ffe066'
@@ -1385,7 +1404,13 @@ export class EntityRenderer {
     )
     halo.rotation.x = Math.PI / 2
     halo.position.y = 0.08
+    halo.name = 'halo'
     g.add(halo)
+    const template = this.unitModels.request(`e-${defId}`)
+    if (template) {
+      this.mountSpirit(g, template)
+      return g
+    }
 
     switch (defId) {
       case 'curupira': {
@@ -1506,7 +1531,7 @@ export class EntityRenderer {
     discTop.position.y = 0.055
     bodyGroup.add(discRim, discTop, modelGroup)
 
-    const look = resolveUnitLook(def) ?? resolveHeroLook(data.heroes[unit.heroId ?? '']?.heroClass)
+    const look = resolveUnitLook(def) ?? resolveHeroLook(data.heroes[unit.heroId ?? '']?.heroClass, unit.heroId ?? undefined)
     const colors = { primary, secondary }
     const { template, pending } = this.unitModels.compose(look, colors)
     const glb = this.mountGlbModel(modelGroup, template)

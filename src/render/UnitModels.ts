@@ -2,9 +2,10 @@ import * as THREE from 'three'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js'
 import { getPaintMaterial, ModelBuilder } from './kit/ModelBuilder'
+import { standard } from './kit/UnitKit'
 import type { KitColors } from './kit/UnitKit'
 import { buildUnitLook } from './unitLooks'
-import type { UnitLook, UnitModelId } from './unitLooks'
+import type { AtlasId, UnitLook, UnitModelId } from './unitLooks'
 import { UNIT_MAX_FOOTPRINT_RADIUS } from './unitPresentation'
 
 /**
@@ -13,6 +14,7 @@ import { UNIT_MAX_FOOTPRINT_RADIUS } from './unitPresentation'
  * Aqui ficam a carga e a normalização das GLB (pés no chão, centro, escala) e a montagem final.
  */
 
+type ModelKey = UnitModelId | AtlasId
 const UNIT_MODEL_BASE = './assets/units'
 
 /** Lado máximo da textura na GPU: o GLB bruto traz 2k, exagero para uma peça de ~100 px na tela. */
@@ -120,14 +122,14 @@ function prepareMaterial(source: THREE.Material): THREE.Material {
  */
 export class UnitModelLibrary {
   private loader: GLTFLoader
-  private templates = new Map<UnitModelId, UnitModelTemplate>()
-  private pending = new Set<UnitModelId>()
-  private failed = new Set<UnitModelId>()
+  private templates = new Map<ModelKey, UnitModelTemplate>()
+  private pending = new Set<ModelKey>()
+  private failed = new Set<ModelKey>()
   private composed = new Map<string, UnitModelTemplate>()
   private kitGeometries: THREE.BufferGeometry[] = []
   private tints = new Map<string, THREE.Material>()
   /** Chamado quando um modelo acabou de chegar (para trocar a reserva procedural pelas miniaturas) */
-  onModelReady: ((id: UnitModelId) => void) | null = null
+  onModelReady: ((id: ModelKey) => void) | null = null
 
   constructor() {
     this.loader = new GLTFLoader()
@@ -139,12 +141,35 @@ export class UnitModelLibrary {
    * procedural com `pending: true` e a carga segue em segundo plano (`onModelReady` avisa).
    */
   compose(look: UnitLook, colors: KitColors): { template: UnitModelTemplate; pending: boolean } {
-    const base = look.base ? this.request(look.base) : null
-    const pending = look.base !== undefined && !base
+    // O atlas já contém a roupa e os acessórios. Só o estandarte é dinâmico.
+    if (look.atlasId && !this.failed.has(look.atlasId)) {
+      const ready = this.request(look.atlasId)
+      if (ready) {
+        if (!look.standard) return { template: ready, pending: false }
+        const key = [look.atlasId, colors.primary, colors.secondary].join('|')
+        let template = this.composed.get(key)
+        if (!template) {
+          const b = new ModelBuilder()
+          standard(b, colors, ...look.standard)
+          const geometry = b.build()
+          this.kitGeometries.push(geometry)
+          template = {
+            parts: [...ready.parts, { geometry, material: getPaintMaterial(), matrix: new THREE.Matrix4() }],
+            height: Math.max(ready.height, geometry.boundingBox!.max.y),
+            radius: Math.max(ready.radius, Math.hypot(Math.abs(look.standard[0]) + 0.15, look.standard[1])),
+          }
+          this.composed.set(key, template)
+        }
+        return { template, pending: false }
+      }
+    }
+    const waiting = !!look.atlasId && this.pending.has(look.atlasId)
+    const base = look.base && !waiting ? this.request(look.base) : null
+    const pending = waiting || (look.base !== undefined && !base && !this.failed.has(look.base))
     const key = `${look.label}|${colors.primary}|${colors.secondary}|${pending ? 'reserva' : ''}`
     let template = this.composed.get(key)
     if (!template) {
-      template = this.assemble(look, colors, base, pending)
+      template = this.assemble(look, colors, base, !base && !!look.base)
       this.composed.set(key, template)
     }
     return { template, pending }
@@ -180,24 +205,26 @@ export class UnitModelLibrary {
   }
 
   /** Devolve o modelo se já chegou; senão dispara a carga em segundo plano e devolve null. */
-  request(id: UnitModelId): UnitModelTemplate | null {
+  request(id: ModelKey): UnitModelTemplate | null {
     const ready = this.templates.get(id)
     if (ready) return ready
     if (this.pending.has(id) || this.failed.has(id)) return null
     this.pending.add(id)
-    const spec = UNIT_MODEL_SPECS[id]
+    const spec = UNIT_MODEL_SPECS[id as UnitModelId]
+    const file = spec?.file ?? `atlas/${encodeURIComponent(id)}.glb`
     this.loader.load(
-      `${UNIT_MODEL_BASE}/${spec.file}`,
+      `${UNIT_MODEL_BASE}/${file}`,
       gltf => {
         this.pending.delete(id)
         let template: UnitModelTemplate | null = null
         try {
-          template = this.buildTemplate(spec, gltf.scene)
+          template = spec ? this.buildTemplate(spec, gltf.scene) : this.atlasTemplate(gltf.scene)
         } catch {
           template = null
         }
         if (!template) {
           this.failed.add(id)
+          this.onModelReady?.(id)
           return
         }
         this.templates.set(id, template)
@@ -207,9 +234,30 @@ export class UnitModelLibrary {
       () => {
         this.pending.delete(id)
         this.failed.add(id)
+        this.onModelReady?.(id)
       },
     )
     return null
+  }
+
+  /** O exportador já centralizou e normalizou a malha. Conserva os materiais por vértice. */
+  private atlasTemplate(root: THREE.Object3D): UnitModelTemplate | null {
+    const mesh = root.children[0]
+    if (!(mesh instanceof THREE.Mesh)) return null
+    const geometry: THREE.BufferGeometry = mesh.geometry
+    const surface = geometry.getAttribute('_surface')
+    if (!surface || !geometry.getAttribute('color')) return null
+    geometry.setAttribute('surface', surface)
+    geometry.deleteAttribute('_surface')
+    mesh.material.dispose()
+    geometry.computeBoundingBox()
+    const p = geometry.getAttribute('position')
+    let radius = 0
+    for (let i = 0; i < p.count; i++) radius = Math.max(radius, Math.hypot(p.getX(i), p.getZ(i)))
+    return {
+      parts: [{ geometry, material: getPaintMaterial(), matrix: new THREE.Matrix4() }],
+      height: geometry.boundingBox!.max.y, radius,
+    }
   }
 
   /** Malhas novas (uma por parte) apontando para a geometria e o material compartilhados do modelo. */
@@ -231,6 +279,7 @@ export class UnitModelLibrary {
       for (const part of tpl.parts) {
         part.geometry.dispose()
         const mat = part.material as THREE.MeshStandardMaterial
+        if (mat === getPaintMaterial()) continue
         mat.map?.dispose()
         mat.dispose()
       }
