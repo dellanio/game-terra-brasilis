@@ -596,8 +596,8 @@
   "nome": "Galeão",
   "altura": 1.24,
   "frente": 90,
-  "pose": 106,
-  "inclinacao": 8
+  "pose": 103,
+  "inclinacao": 7
  },
  "barcaca": {
   "arquivo": "u-barcaca",
@@ -684,8 +684,8 @@
   "nome": "Fragata",
   "altura": 1.22,
   "frente": 90,
-  "pose": 53,
-  "inclinacao": 7
+  "pose": 49,
+  "inclinacao": 3
  },
  "engenheiro": {
   "arquivo": "u-engenheiro",
@@ -731,17 +731,17 @@
   "arquivo": "u-canhoneira_fluvial",
   "nome": "Canhoneira Fluvial",
   "altura": 0.86,
-  "frente": -90,
-  "pose": 54,
-  "inclinacao": 7
+  "frente": 90,
+  "pose": -49,
+  "inclinacao": 0
  },
  "couracado": {
   "arquivo": "u-couracado",
   "nome": "Couraçado",
   "altura": 0.85,
   "frente": 90,
-  "pose": 38,
-  "inclinacao": 2
+  "pose": 45,
+  "inclinacao": 0
  },
  "submarino": {
   "arquivo": "u-submarino",

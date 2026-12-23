@@ -22,7 +22,7 @@ O gerador de imagens integrado ao Codex produziu 12 pranchas. Cada campo `ids` e
 
 As 102 peças foram refeitas a partir dessas artes. O caminho tem três etapas, e cada uma tem fonte editável:
 
-1. **Forma.** Cada PNG gerou uma escultura no Meshy (`meshy-6-lite`, só geometria, sem textura). A escultura reduzida a 30 mil faces está em `assets/atlas/formas/<id>.npz`.
+1. **Forma.** Cada PNG gerou uma escultura no Meshy (`meshy-6-lite`, só geometria, sem textura; `meshy-7.5` em `couracado`, `canhoneira_fluvial`, `fragata` e `galeao`). A escultura reduzida a 30 mil faces está em `assets/atlas/formas/<id>.npz`.
 2. **Pintura.** `scripts/atlas/escultura/` acha a câmera da ilustração, ajusta a forma à silhueta, transfere a cor para uma textura UV e completa os lados que a arte não mostra: simetria, cor dos materiais vizinhos e os retoques manuais de `assets/atlas/retoques.json`. A luz pintada é atenuada. O resultado é `assets/atlas/fonte/<id>.glb`, com UV e textura WebP, que abre no Blender.
 3. **Exportação.** `pnpm atlas` lê `assets/atlas/fonte/` e `assets/atlas/fichas.json` (altura, frente, giro de repouso, inclinação da arte) e grava os arquivos do jogo e `src/render/atlasPoses.json`.
 
@@ -45,10 +45,10 @@ Os trajes e acessórios são interpretações visuais. Não houve revisão hist�
 
 | Ficha | O que falta |
 | --- | --- |
-| `canhoneira_fluvial` | Pintura borrada na roda, nos conveses e na borda do casco; janelas pouco definidas |
-| `couracado` | Casco mais curto e largo que o da arte, sem escotilhas nem âncora; mastro traseiro simplificado |
-| `galeao` | Velas manchadas, sem a vela de popa separada; vela azul partida |
-| `fragata` | Velas com bordas irregulares, faixa branca do casco falhada, emblema da bandeira ilegível |
+| `canhoneira_fluvial` | Convés superior marrom em vez de creme; emblema da bandeira simplificado; popa com manchas no lado oculto |
+| `couracado` | Lado oculto sem escotilhas e com a superestrutura marrom; emblema da bandeira simplificado |
+| `galeao` | Lado oculto das velas sem costuras; convés com manchas |
+| `fragata` | Escadas de corda claras em alguns trechos; pequenas marcas marrons nas velas junto às vergas; emblema da bandeira simplificado |
 | `lanchao_juliano` | Vela traseira sobreposta à dianteira no ângulo da arte; cordame falhado |
 | `caravela`, `nau` | Velas mais próximas entre si e cordame incompleto |
 | `barcaca` | Emblema da bandeira borrado |

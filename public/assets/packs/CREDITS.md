@@ -30,7 +30,7 @@ Origem: modelos gerados no Meshy (texto para 3D, com refino de textura) na conta
 
 Arquivos em `../units/atlas/` e `../units/atlas-perto/` (102 GLBs em cada), com as fontes em `assets/atlas/`.
 
-Origem: formas geradas no Meshy (imagem para 3D, `meshy-6-lite`, sem textura) na conta do projeto em 2026-12-23, a partir das artes próprias em `assets/concepts/`; não vêm de pack de terceiros. O uso segue os termos do plano Meshy da conta. Modificações aplicadas: redução de faces, ajuste à silhueta da arte, UV e pintura feitas por `scripts/atlas/escultura/`, compressão `meshopt` e textura WebP.
+Origem: formas geradas no Meshy (imagem para 3D, sem textura) em contas do projeto em 2026-12-23, `meshy-6-lite` em 98 peças e `meshy-7.5` em `couracado`, `canhoneira_fluvial`, `fragata` e `galeao`, a partir das artes próprias em `assets/concepts/`; não vêm de pack de terceiros. O uso segue os termos do plano Meshy da conta que gerou cada peça. Modificações aplicadas: redução de faces, ajuste à silhueta da arte, UV e pintura feitas por `scripts/atlas/escultura/`, compressão `meshopt` e textura WebP.
 
 ### Efeitos sonoros (Kenney)
 
