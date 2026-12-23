@@ -21,6 +21,9 @@ import {
   type VegetationInstanceRef,
   type VegetationPlacement,
 } from './VegetationBuilder'
+import { frameUniforms } from './pbr/environment'
+import { detailAmount } from './pbr/surfaceDetail'
+import { markAsOverlay } from './PostProcessingPipeline'
 import { createHexFrame, createOverlayMaterial, displayColor, OverlayBuilder } from './HexOverlay'
 import {
   buildCoastDistanceTexture,
@@ -266,6 +269,12 @@ export class MapMesh {
     uCoastMap: { value: null as THREE.DataTexture | null },
     uWaterBounds: { value: new THREE.Vector4(-20, -20, 1 / 40, 1 / 40) },
     uHexRadius: { value: HEX_RADIUS },
+    // Preenchidos pelo three a partir da névoa da cena
+    fogColor: { value: new THREE.Color() },
+    fogNear: { value: 1 },
+    fogFar: { value: 1000 },
+    ...frameUniforms,
+    tbDetailAmount: detailAmount,
   }
   private animTime = 0
   private colorblindMode: 'nenhum' | 'deuteranopia' | 'protanopia' | 'tritanopia' = 'nenhum'
@@ -1096,6 +1105,7 @@ export class MapMesh {
       vertexShader: WATER_VERTEX_SHADER,
       fragmentShader: WATER_FRAGMENT_SHADER,
       uniforms: this.waterUniforms,
+      fog: true,
       transparent: true,
       depthWrite: false,
     })
@@ -1431,6 +1441,7 @@ export class MapMesh {
         badge.position.set(end.x, end.y + 0.62, end.z)
         badge.scale.set(0.5, 0.5, 1)
         badge.renderOrder = 10
+        markAsOverlay(badge)
         this.pathPreviewGroup.add(badge)
       }
     }

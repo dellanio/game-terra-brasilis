@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { markAsOverlay } from './PostProcessingPipeline'
 import { axialToWorld, coordKey, hexKey, hexNeighbors, worldToAxial } from '../core/hex'
 import type { AxialCoord } from '../core/hex'
 import type { GameData, GameState, MapGiftKind, UnitState } from '../core/types'
@@ -1605,6 +1606,7 @@ export class EntityRenderer {
     hpBarFill.renderOrder = 17
     hpBarFill.raycast = () => {}
     hpBarBg.add(hpBarFill)
+    markAsOverlay(hpBarBg)
     g.add(hpBarBg)
 
     const built: UnitBuild = {

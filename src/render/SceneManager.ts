@@ -13,6 +13,13 @@ import { SUN_COLOR, SUN_DIR, SUN_OFFSET } from './lighting'
 import { GltfLibrary } from './assets/GltfLibrary'
 import { PostProcessingPipeline } from './PostProcessingPipeline'
 import type { PostEffectsStatus } from './PostProcessingPipeline'
+import { HAZE_COLOR, installAtmosphere } from './pbr/atmosphere'
+import { frameUniforms, loadEnvironment, SKY_RADIANCE_GLSL } from './pbr/environment'
+import { installSurfaceDetail } from './pbr/surfaceDetail'
+
+// Antes de qualquer material compilar: os dois trocam trechos do shader padrão do three
+installAtmosphere()
+installSurfaceDetail()
 
 export { SUN_DIR, SUN_OFFSET } from './lighting'
 
@@ -110,16 +117,13 @@ const SKY_VERTEX_SHADER = /* glsl */ `
 const SKY_FRAGMENT_SHADER = /* glsl */ `
   varying vec3 vDir;
   uniform vec3 uSunDir;
+  ${SKY_RADIANCE_GLSL}
   void main() {
     vec3 dir = normalize(vDir);
     float h = clamp(dir.y, -0.2, 1.0);
-    // Cores autoradas em espaço linear para ACESFilmicToneMapping + sRGB
-    vec3 horizon = vec3(0.90, 0.75, 0.52);
-    vec3 midSky = vec3(0.30, 0.58, 0.78);
-    vec3 zenith = vec3(0.09, 0.28, 0.54);
-
-    vec3 col = mix(horizon, midSky, smoothstep(-0.04, 0.36, h));
-    col = mix(col, zenith, smoothstep(0.28, 0.92, h));
+    // O mesmo céu HDR que ilumina a cena, com a bruma fechando o horizonte
+    vec3 col = tbSky(normalize(vec3(dir.x, max(dir.y, 0.01), dir.z)), 0.0);
+    col = mix(vec3(0.62, 0.70, 0.72), col, smoothstep(-0.02, 0.22, h));
 
     // Soft warm tropical sun disk + aureole
     float sunDot = max(dot(dir, normalize(uSunDir)), 0.0);
@@ -192,6 +196,8 @@ export class SceneManager {
   private fillLight: THREE.DirectionalLight
   private rimLight: THREE.DirectionalLight
   private postPipeline: PostProcessingPipeline
+  private hemiLight!: THREE.HemisphereLight
+  private cancelEnvironment: () => void = () => {}
   private envRenderTarget: THREE.WebGLRenderTarget | null = null
   private skyDome: THREE.Mesh
   private activeKeys = new Set<string>()
@@ -213,18 +219,27 @@ export class SceneManager {
     this.renderer.setSize(window.innerWidth, window.innerHeight)
     this.renderer.outputColorSpace = THREE.SRGBColorSpace
     this.renderer.shadowMap.enabled = true
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap
+    this.renderer.shadowMap.type = THREE.PCFShadowMap
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping
     this.renderer.toneMappingExposure = 1.0
 
     // Atmosfera quente de distância: centro da maquete nítido, horizonte distante envolvido em bruma dourada suave
-    this.scene.background = new THREE.Color('#eed7af')
-    this.scene.fog = new THREE.Fog('#eed7af', 18, 56)
+    this.scene.background = new THREE.Color(HAZE_COLOR)
+    this.scene.fog = new THREE.Fog(HAZE_COLOR, 15, 62)
 
-    // IBL tropical procedural (PMREM) para iluminar suavemente faces sombreadas de montanhas e unidades
+    // Ambiente procedural de reserva até o HDRI chegar
     this.envRenderTarget = this.createTropicalEnvironment()
     this.scene.environment = this.envRenderTarget.texture
     this.scene.environmentIntensity = 0.24
+    this.cancelEnvironment = loadEnvironment(this.renderer, env => {
+      this.envRenderTarget?.dispose()
+      this.envRenderTarget = env
+      this.scene.environment = env.texture
+      this.scene.environmentIntensity = 0.74
+      // O céu do HDRI já traz o azul de cima e o verde rebatido de baixo
+      this.hemiLight.intensity = 0.12
+      this.fillLight.intensity = 0.08
+    })
 
     this.camera = new THREE.PerspectiveCamera(48, window.innerWidth / window.innerHeight, 0.5, 260)
 
@@ -234,17 +249,19 @@ export class SceneManager {
       new THREE.ShaderMaterial({
         vertexShader: SKY_VERTEX_SHADER,
         fragmentShader: SKY_FRAGMENT_SHADER,
-        uniforms: { uSunDir: { value: SUN_DIR.clone() } },
+        uniforms: { uSunDir: { value: SUN_DIR.clone() }, uEnvMap: frameUniforms.uEnvMap, uEnvReady: frameUniforms.uEnvReady },
         side: THREE.BackSide,
         depthWrite: false,
       }),
     )
     this.skyDome.raycast = () => {}
+    // Depois de tudo que é opaco: o céu só colore o que o tabuleiro não cobriu
+    this.skyDome.renderOrder = 5
     this.scene.add(this.skyDome)
 
     // Iluminação realista-estilizada: céu azul-claro / chão verde-terra + sol baixo quente (~29°)
-    const hemi = new THREE.HemisphereLight('#9ecdf4', '#3f4f2c', 0.62)
-    this.scene.add(hemi)
+    this.hemiLight = new THREE.HemisphereLight('#9ecdf4', '#3f4f2c', 0.62)
+    this.scene.add(this.hemiLight)
 
     this.sunLight = new THREE.DirectionalLight(SUN_COLOR, 3.65)
     this.sunLight.position.copy(SUN_OFFSET)
@@ -278,9 +295,12 @@ export class SceneManager {
       this.renderer,
       this.scene,
       this.camera,
-      window.innerWidth,
-      window.innerHeight,
+      [this.entityRenderer.group],
     )
+    this.postPipeline.setSize(window.innerWidth, window.innerHeight, this.currentPixelRatio)
+    this.postPipeline.setMotionBlur(!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)
+    // Um quadro são vários desenhos: as estatísticas somam todos
+    this.renderer.info.autoReset = false
 
     this.bindEvents()
     this.updateCameraTransform()
@@ -321,12 +341,10 @@ export class SceneManager {
       this.currentPixelRatio = 1
       this.renderer.setPixelRatio(1)
       this.renderer.shadowMap.enabled = false
-      this.scene.fog = new THREE.Fog('#eed7af', 22, 66)
     } else if (quality === 'media') {
       this.currentPixelRatio = Math.min(window.devicePixelRatio || 1, 1.5)
       this.renderer.setPixelRatio(this.currentPixelRatio)
       this.renderer.shadowMap.enabled = true
-      this.scene.fog = new THREE.Fog('#eed7af', 19, 58)
       if (this.sunLight.shadow.mapSize.width !== 1024) {
         this.sunLight.shadow.mapSize.set(1024, 1024)
         this.sunLight.shadow.map?.dispose()
@@ -336,7 +354,6 @@ export class SceneManager {
       this.currentPixelRatio = Math.min(window.devicePixelRatio || 1, 2)
       this.renderer.setPixelRatio(this.currentPixelRatio)
       this.renderer.shadowMap.enabled = true
-      this.scene.fog = new THREE.Fog('#eed7af', 18, 56)
       if (this.sunLight.shadow.mapSize.width !== 2048) {
         this.sunLight.shadow.mapSize.set(2048, 2048)
         this.sunLight.shadow.map?.dispose()
@@ -916,7 +933,9 @@ export class SceneManager {
       this.cloudSystem.update(animDt)
       this.vfxSystem.update(animDt)
       this.entityRenderer.update(animDt, this.elapsed * (this.animationSpeed || 0), this.camera)
-      this.postPipeline.render()
+      this.renderer.info.reset()
+      this.postPipeline.holdMotionBlur(this.shakeIntensity > 0.002)
+      this.postPipeline.render(dt)
       for (const listener of this.frameListeners) {
         listener()
       }
@@ -928,6 +947,7 @@ export class SceneManager {
     cancelAnimationFrame(this.rafId)
     this.cancelFocusTween()
     this.flushTimers()
+    this.cancelEnvironment()
     this.postPipeline.dispose()
     this.cloudSystem.dispose()
     this.vfxSystem.dispose()
@@ -1056,6 +1076,10 @@ export class SceneManager {
     this.camera.position.set(eye.x + Math.sin(this.yaw) * horiz + sx, eye.y + vert, eye.z + Math.cos(this.yaw) * horiz + sz)
     this.camera.lookAt(eye)
     this.skyDome.position.copy(this.camera.position)
+    // A bruma começa atrás do que o jogador está olhando: afastar o zoom não lava o tabuleiro
+    const fog = this.scene.fog as THREE.Fog
+    fog.near = dist * 1.15 + 5
+    fog.far = fog.near + 42 + dist * 1.8
     this.fillLight.position.set(
       this.target.x - SUN_OFFSET.x * 0.85,
       16,
@@ -1087,10 +1111,12 @@ export class SceneManager {
     const halfSpanZ = validZ ? (visMaxZ - visMinZ) * 0.5 : this.distance * 0.65
     const d = Math.max(9.5, Math.min(24, Math.max(halfSpanX, halfSpanZ) * 1.05))
 
-    this.shadowCenterTmp.set(cx, 0, cz)
+    // Passo de um texel do mapa: arrastar a câmera não faz a borda das sombras ferver
+    const texel = (2 * this.lastShadowD) / this.sunLight.shadow.mapSize.width || 0.01
+    this.shadowCenterTmp.set(Math.round(cx / texel) * texel, 0, Math.round(cz / texel) * texel)
     this.sunLight.target.position.copy(this.shadowCenterTmp)
     this.sunLight.target.updateMatrixWorld()
-    this.sunLight.position.set(cx + SUN_OFFSET.x, SUN_OFFSET.y, cz + SUN_OFFSET.z)
+    this.sunLight.position.copy(this.shadowCenterTmp).add(SUN_OFFSET)
 
     if (!force && Math.abs(d - this.lastShadowD) <= 0.6) return
     this.lastShadowD = d

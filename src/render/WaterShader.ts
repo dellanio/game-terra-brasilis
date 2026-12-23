@@ -1,6 +1,8 @@
 import * as THREE from 'three'
 import { axialToWorld } from '../core/hex'
 import type { HexTile } from '../core/types'
+import { ATMOSPHERE_GLSL } from './pbr/atmosphere'
+import { SKY_RADIANCE_GLSL } from './pbr/environment'
 
 export interface WaterDistanceFieldResult {
   texture: THREE.DataTexture
@@ -221,6 +223,16 @@ export const WATER_FRAGMENT_SHADER = /* glsl */ `
   uniform sampler2D uCoastMap;
   uniform vec4 uWaterBounds;
   uniform float uHexRadius;
+  uniform vec3 fogColor;
+  uniform float fogNear;
+  uniform float fogFar;
+  uniform sampler2D uPrevColor;
+  uniform sampler2D uPrevDepth;
+  uniform mat4 uPrevViewProjection;
+  uniform float uReflections;
+  uniform float tbDetailAmount;
+  ${SKY_RADIANCE_GLSL}
+  ${ATMOSPHERE_GLSL}
 
   float wHash(vec2 p) {
     p = fract(p * vec2(127.1, 311.7));
@@ -263,6 +275,39 @@ export const WATER_FRAGMENT_SHADER = /* glsl */ `
     return max(0.0, apothem - hexMetric);
   }
 
+  /**
+   * Reflexo do que está na tela: marcha o raio refletido contra a profundidade do quadro anterior.
+   * RGB = cor atingida, A = confiança (cai na borda da tela e no fim do raio).
+   */
+  vec4 traceReflection(vec3 origin, vec3 dir, float jitter) {
+    float t = 0.0;
+    float stepLen = 0.11;
+    float before = 0.0;
+    for (int i = 0; i < 14; i++) {
+      before = t;
+      t += stepLen * (i == 0 ? 0.4 + jitter : 1.0);
+      stepLen *= 1.22;
+      vec4 clip = uPrevViewProjection * vec4(origin + dir * t, 1.0);
+      vec2 uv = clip.xy / clip.w * 0.5 + 0.5;
+      if (clip.w <= 0.0 || uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) return vec4(0.0);
+      float scene = textureLod(uPrevDepth, uv, 0.0).r;
+      float gap = clip.w - scene;
+      if (scene > 0.0 && gap > 0.0 && gap < 0.35 + stepLen) {
+        float a = before;
+        float b = t;
+        for (int k = 0; k < 4; k++) {
+          float m = (a + b) * 0.5;
+          clip = uPrevViewProjection * vec4(origin + dir * m, 1.0);
+          uv = clip.xy / clip.w * 0.5 + 0.5;
+          if (clip.w > textureLod(uPrevDepth, uv, 0.0).r) b = m; else a = m;
+        }
+        vec2 edge = smoothstep(vec2(0.0), vec2(0.08), uv) * smoothstep(vec2(0.0), vec2(0.08), 1.0 - uv);
+        return vec4(min(textureLod(uPrevColor, uv, 0.0).rgb, vec3(4.0)), edge.x * edge.y * (1.0 - float(i) / 14.0 * 0.5));
+      }
+    }
+    return vec4(0.0);
+  }
+
   void main() {
     vec2 coastUv = clamp((vWorldPos.xz - uWaterBounds.xy) * uWaterBounds.zw, vec2(0.002), vec2(0.998));
     vec4 coastSample = texture2D(uCoastMap, coastUv);
@@ -281,7 +326,6 @@ export const WATER_FRAGMENT_SHADER = /* glsl */ `
     vec3 shallowTurq = vec3(0.068, 0.445, 0.460);   // Raso turquesa luminoso junto à costa
     vec3 midTeal     = vec3(0.022, 0.205, 0.275);   // Água costeira média
     vec3 deepBlue    = vec3(0.009, 0.072, 0.138);   // Azul profundo de mar aberto
-    vec3 skyReflect  = vec3(0.44, 0.64, 0.76);
 
     vec3 col = mix(shallowTurq, midTeal, smoothstep(0.04, 0.46, depthT));
     col = mix(col, deepBlue, smoothstep(0.38, 0.96, depthT));
@@ -298,22 +342,43 @@ export const WATER_FRAGMENT_SHADER = /* glsl */ `
     float wallShadow = 1.0 - smoothstep(0.0, 0.16, distAny);
     col *= 1.0 - wallShadow * 0.24;
 
-    // 2. Normal analítica multi-onda (zero noise extra -> 4x mais rápida com reflexo super limpo)
+    // 2. Superfície: ondas largas analíticas + encrespado fino, que some com a distância
     float p1 = vWorldPos.x * 1.65 + vWorldPos.z * 0.82 + uTime * 1.15;
     float p2 = vWorldPos.z * 2.10 - vWorldPos.x * 1.25 - uTime * 0.92;
     float p3 = (vWorldPos.x + vWorldPos.z) * 3.45 + uTime * 1.55;
     float p4 = (vWorldPos.x * 2.7 - vWorldPos.z * 3.1) - uTime * 1.35;
-
-    float dx = cos(p1) * 0.095 - cos(p2) * 0.072 + cos(p3) * 0.048 + cos(p4) * 0.036;
-    float dz = cos(p1) * 0.048 + cos(p2) * 0.105 + cos(p3) * 0.048 - cos(p4) * 0.042;
-    vec3 N = normalize(vec3(-dx, 1.0, -dz));
-    vec3 V = normalize(cameraPosition - vWorldPos);
-    vec3 L = normalize(uSunDir);
+    vec3 ray = vWorldPos - cameraPosition;
+    float camDist = length(ray);
+    float calm = mix(0.45, 1.0, smoothstep(0.0, 1.6, distAny));
+    vec2 slope = vec2(
+      cos(p1) * 0.060 - cos(p2) * 0.046 + cos(p3) * 0.030 + cos(p4) * 0.024,
+      cos(p1) * 0.030 + cos(p2) * 0.067 + cos(p3) * 0.030 - cos(p4) * 0.027
+    ) * calm;
+    float near = 1.0 - smoothstep(9.0, 26.0, camDist);
+    if (near > 0.0 && tbDetailAmount > 0.0) {
+      vec2 q = vWorldPos.xz * 6.5;
+      float r0 = wNoise(q + vec2(uTime * 0.7, uTime * 0.45));
+      slope += (vec2(wNoise(q + vec2(0.35 + uTime * 0.7, uTime * 0.45)), wNoise(q + vec2(uTime * 0.7, 0.35 + uTime * 0.45))) - r0) * 0.20 * near * calm;
+    }
+    vec3 N = normalize(vec3(-slope.x, 1.0, -slope.y));
+    vec3 V = -ray / camDist;
+    vec3 L = uSunDir;
     vec3 H = normalize(L + V);
+    float NoV = max(dot(N, V), 0.001);
+    float NoL = max(dot(N, L), 0.0);
 
-    // Reflexo Fresnel do céu (mais azulado olhando rasante)
-    float fresnel = pow(1.0 - max(dot(N, V), 0.0), 3.2);
-    col = mix(col, skyReflect, fresnel * 0.40);
+    // Água: F0 = 0,02 (índice de refração 1,33). O que não reflete entra e volta como cor do fundo
+    float fresnel = 0.02 + 0.98 * pow(1.0 - NoV, 5.0);
+    vec3 R = reflect(-V, N);
+    R.y = abs(R.y);
+    vec3 mirrored = tbSky(R, 2.5);
+    if (uReflections > 0.5) {
+      vec4 hit = traceReflection(vWorldPos + vec3(0.0, 0.01, 0.0), R, fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))));
+      mirrored = mix(mirrored, hit.rgb, hit.a);
+    }
+    // A câmera alta de tabuleiro quase não pega ângulo rasante; o piso mantém o espelho legível
+    float mirror = max(fresnel, 0.09);
+    col = mix(col, mirrored, mirror);
 
     // 3. Espuma orgânica na linha de costa (calculada apenas na faixa costeira distAny < 0.72)
     float totalFoam = 0.0;
@@ -337,20 +402,20 @@ export const WATER_FRAGMENT_SHADER = /* glsl */ `
     float gridVis = mix(0.07, 0.20, exploredWater) * (1.0 - totalFoam * 0.7);
     col = mix(col, vec3(0.42, 0.74, 0.78), hexLine * gridVis);
 
-    // 5. Brilho especular quente do sol (reflexo amplo + cintilações nítidas nas cristas)
-    float ndoth = max(dot(N, H), 0.0);
-    float broadSpec = pow(ndoth, 24.0) * 0.34;
-    float crispSpec = pow(ndoth, 140.0) * 1.25;
-    float waveCrest = smoothstep(0.55, 0.98, sin(p3) * sin(p4) * 0.5 + 0.5);
-    float sparkle = waveCrest * pow(ndoth, 12.0) * 0.38;
-    vec3 sunTint = vec3(1.0, 0.87, 0.62);
-    col += sunTint * (broadSpec + crispSpec + sparkle) * (1.0 - totalFoam * 0.55);
+    // 5. Sol na água: lobo GGX; o encrespado que a distância apaga volta como rugosidade
+    float rough = mix(0.30, 0.17, near);
+    float a2 = rough * rough * rough * rough;
+    float NoH = max(dot(N, H), 0.0);
+    float dGgx = NoH * NoH * (a2 - 1.0) + 1.0;
+    float visG = 0.25 / mix(NoL * NoV, 1.0, rough * rough * 0.5 + 0.05);
+    float spec = a2 / (3.14159265 * dGgx * dGgx) * visG * (0.02 + 0.98 * pow(1.0 - max(dot(V, H), 0.0), 5.0));
+    col += vec3(1.0, 0.84, 0.60) * min(spec * NoL * 3.65 * 3.14159265, 6.0) * (1.0 - totalFoam * 0.7);
 
     // Alpha suave: levemente translúcida bem no raso, densa no azul profundo
     float alpha = mix(0.86, 0.97, smoothstep(0.02, 0.55, depthT));
     alpha = max(alpha, totalFoam * 0.95);
 
-    gl_FragColor = vec4(col, alpha);
+    gl_FragColor = vec4(tbAtmosphere(col, ray, vWorldPos.y, fogColor, fogNear, fogFar), alpha);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
   }

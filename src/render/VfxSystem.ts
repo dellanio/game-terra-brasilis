@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { markAsOverlay } from './PostProcessingPipeline'
 import { axialToWorld, coordKey } from '../core/hex'
 import type { GameData, GameState } from '../core/types'
 import { CombatVfx } from './CombatVfx'
@@ -338,6 +339,7 @@ export class VfxSystem {
     sprite.position.set(pos.x, pos.y + 1.05, pos.z)
     sprite.scale.set(1.75, 0.55, 1)
     sprite.renderOrder = 20
+    markAsOverlay(sprite)
     this.dynamicGroup.add(sprite)
     this.labels.push({ sprite, mat, tex, age: 0, maxAge: 1.25, riseSpeed: 0.95 })
   }
@@ -383,6 +385,7 @@ export class VfxSystem {
     const baseY = 0.575
     sprite.scale.set(baseX * 1.6, baseY * 1.6, 1)
     sprite.renderOrder = 21
+    markAsOverlay(sprite)
     this.dynamicGroup.add(sprite)
     this.labels.push({ sprite, mat, tex, age: 0, maxAge: 1.05, riseSpeed: 0.7, baseX, baseY, pop: true, originX: pos.x, originZ: pos.z })
   }

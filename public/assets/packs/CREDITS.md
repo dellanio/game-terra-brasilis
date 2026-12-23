@@ -47,3 +47,13 @@ Autor: Kenney (www.kenney.nl). Licença: Creative Commons Zero (CC0 1.0), confor
 Origem: https://kenney.nl/assets/impact-sounds, https://kenney.nl/assets/ui-audio e https://kenney.nl/assets/rpg-audio,
 baixados em 2026-12-12. Modificações aplicadas: mistura para mono, 44,1 kHz, volume nivelado por efeito e
 recodificação em OGG Vorbis (ffmpeg, qualidade 4).
+
+## Iluminação (HDRI)
+
+| Arquivo | Origem | Autor | Licença |
+|---|---|---|---|
+| `public/assets/hdri/park.hdr` | "Rooitou Park", Poly Haven (https://polyhaven.com/a/rooitou_park), obtido pelo pacote npm `@pmndrs/assets` 1.7.0 | Poly Haven | CC0 1.0 |
+
+Modificações aplicadas: reduzido a 512×256, disco solar limitado (o sol da cena é uma luz direcional à parte),
+luminância média normalizada e panorama girado para o sol coincidir com o da cena.
+Os mapas de normal e rugosidade não vêm de terceiros: são gerados em código (`src/render/pbr/surfaceDetail.ts`).

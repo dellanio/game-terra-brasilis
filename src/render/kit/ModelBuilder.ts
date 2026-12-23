@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { SURFACE } from '../pbr/surfaceDetail'
 
 /**
  * Montador de peças da maquete: junta primitivas numa ÚNICA geometria com cor por vértice, para que cada
@@ -28,6 +29,7 @@ export class ModelBuilder {
   private positions: number[] = []
   private normals: number[] = []
   private colors: number[] = []
+  private surfaces: number[] = []
   private stack: THREE.Matrix4[] = [new THREE.Matrix4()]
   private pieces = 0
 
@@ -175,6 +177,7 @@ export class ModelBuilder {
     geo.setAttribute('normal', new THREE.Float32BufferAttribute(this.normals, 3))
     geo.setAttribute('color', new THREE.Float32BufferAttribute(this.colors, 3))
     geo.computeBoundingBox()
+    geo.setAttribute('surface', new THREE.Float32BufferAttribute(this.surfaces, 3))
     geo.computeBoundingSphere()
     return geo
   }
@@ -202,11 +205,13 @@ export class ModelBuilder {
     const shade = o.shade ?? 1
     tmpColor.set(color)
     const { r, g: gr, b } = tmpColor
+    const [layer, metalness, roughness] = surfaceForColor(color)
     for (let i = 0; i < pos.count; i += 1) {
       const t = (pos.getY(i) - minY) / span
       tmpV.set(pos.getX(i), pos.getY(i), pos.getZ(i)).applyMatrix4(m)
       tmpN.set(nor.getX(i), nor.getY(i), nor.getZ(i)).applyMatrix3(nm).normalize()
       this.positions.push(tmpV.x, tmpV.y, tmpV.z)
+      this.surfaces.push(layer, metalness, roughness)
       this.normals.push(tmpN.x, tmpN.y, tmpN.z)
       const k = jitter * (1 + shade * ((t - 0.6) * 0.42 + Math.max(0, tmpN.y) * 0.1))
       this.colors.push(r * k, gr * k * (1 - shade * 0.02 * (1 - t)), b * k * (1 - shade * 0.07 * (1 - t)))
@@ -217,21 +222,65 @@ export class ModelBuilder {
   }
 }
 
+type SurfaceSpec = readonly [layer: number, metalness: number, roughness: number]
+
+/** Do que cada cor da paleta é feita. Cor fora da paleta é farda, pano ou pele. */
+const SURFACE_BY_PAINT: Readonly<Record<keyof typeof PAL, SurfaceSpec>> = {
+  wood: [SURFACE.wood, 0, 0.78],
+  woodDark: [SURFACE.wood, 0, 0.82],
+  woodLight: [SURFACE.wood, 0, 0.72],
+  thatch: [SURFACE.grass, 0, 0.95],
+  thatchDark: [SURFACE.grass, 0, 0.95],
+  clay: [SURFACE.plaster, 0, 0.88],
+  adobe: [SURFACE.plaster, 0, 0.92],
+  lime: [SURFACE.plaster, 0, 0.84],
+  tile: [SURFACE.plaster, 0, 0.7],
+  tileDark: [SURFACE.plaster, 0, 0.72],
+  stone: [SURFACE.rock, 0, 0.86],
+  stoneDark: [SURFACE.rock, 0, 0.88],
+  iron: [SURFACE.metal, 0.85, 0.42],
+  ironDark: [SURFACE.metal, 0.8, 0.48],
+  gold: [SURFACE.metal, 0.9, 0.32],
+  concrete: [SURFACE.plaster, 0, 0.8],
+  glass: [SURFACE.smooth, 0.1, 0.12],
+  glassDark: [SURFACE.smooth, 0.1, 0.12],
+  leaf: [SURFACE.foliage, 0, 0.8],
+  leafDark: [SURFACE.foliage, 0, 0.82],
+  earth: [SURFACE.rock, 0, 0.96],
+  water: [SURFACE.smooth, 0, 0.1],
+  brick: [SURFACE.plaster, 0, 0.86],
+  window: [SURFACE.smooth, 0, 0.18],
+}
+const CLOTH: SurfaceSpec = [SURFACE.cloth, 0, 0.84]
+let surfaceByHex: Map<string, SurfaceSpec> | null = null
+
+export function surfaceForColor(color: string): SurfaceSpec {
+  surfaceByHex ??= new Map(Object.entries(PAL).map(([name, hex]) => [hex, SURFACE_BY_PAINT[name as keyof typeof PAL]]))
+  return surfaceByHex.get(color) ?? CLOTH
+}
+
 let paintMaterial: THREE.MeshStandardMaterial | null = null
 let paintExplored: THREE.MeshStandardMaterial | null = null
 let paintScorched: THREE.MeshStandardMaterial | null = null
 
+function createPaint(params: THREE.MeshStandardMaterialParameters): THREE.MeshStandardMaterial {
+  const m = new THREE.MeshStandardMaterial(params)
+  // Cada vértice diz de que a peça é feita (ver `surfaceForColor`)
+  m.defines = { ...m.defines, TB_SURFACE_ATTRIBUTE: '' }
+  return m
+}
+
 /** Material único de todas as peças montadas (nunca descartar: é compartilhado). */
 export function getPaintMaterial(look: 'normal' | 'explored' | 'scorched' = 'normal'): THREE.MeshStandardMaterial {
   if (look === 'explored') {
-    paintExplored ??= new THREE.MeshStandardMaterial({ vertexColors: true, color: '#8d8a84', roughness: 0.92, metalness: 0, side: THREE.DoubleSide, shadowSide: THREE.BackSide })
+    paintExplored ??= createPaint({ vertexColors: true, color: '#8d8a84', roughness: 0.92, metalness: 0, side: THREE.DoubleSide, shadowSide: THREE.BackSide })
     return paintExplored
   }
   if (look === 'scorched') {
-    paintScorched ??= new THREE.MeshStandardMaterial({ vertexColors: true, color: '#94806f', roughness: 0.95, metalness: 0, side: THREE.DoubleSide, shadowSide: THREE.BackSide })
+    paintScorched ??= createPaint({ vertexColors: true, color: '#94806f', roughness: 0.95, metalness: 0, side: THREE.DoubleSide, shadowSide: THREE.BackSide })
     return paintScorched
   }
-  paintMaterial ??= new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, metalness: 0.02, side: THREE.DoubleSide, shadowSide: THREE.BackSide })
+  paintMaterial ??= createPaint({ vertexColors: true, roughness: 0.8, metalness: 0.02, side: THREE.DoubleSide, shadowSide: THREE.BackSide })
   return paintMaterial
 }
 
