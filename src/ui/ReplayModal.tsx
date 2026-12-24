@@ -1,3 +1,4 @@
+import { Glyph } from './ArtIcons'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { axialToWorld, exportReplayPayload } from '../core'
 import type { GameData, GameState } from '../core'
@@ -51,7 +52,7 @@ export function ReplayModal({ state, data, onClose }: ReplayModalProps) {
     if (!ctx) return
     const snap = snapshots[frameIdx] ?? snapshots[snapshots.length - 1]!
 
-    ctx.fillStyle = '#1d4f63'
+    ctx.fillStyle = '#0d0a08'
     ctx.fillRect(0, 0, canvas.width, canvas.height)
 
     const tiles = Object.values(state.tiles)
@@ -106,15 +107,17 @@ export function ReplayModal({ state, data, onClose }: ReplayModalProps) {
     }
 
     // Cabeçalho sobreposto no quadro para exportação de vídeo
-    ctx.fillStyle = 'rgba(38, 25, 14, 0.85)'
+    ctx.fillStyle = '#17110d'
     ctx.fillRect(0, 0, canvas.width, 30)
-    ctx.fillStyle = '#f8efd4'
-    ctx.font = 'bold 13px sans-serif'
-    ctx.fillText(`TERRA BRASILIS · REPLAY · TURNO ${snap.turn}/${state.maxTurns}`, 12, 20)
+    ctx.fillStyle = '#f4e9d2'
+    ctx.font = '700 14px "Alegreya Sans", sans-serif'
+    ctx.textAlign = 'left'
+    ctx.fillText(`Turno ${snap.turn} de ${state.maxTurns}`, 12, 20)
     if (snap.highlight) {
-      ctx.fillStyle = '#f2c12e'
-      ctx.font = '12px sans-serif'
-      ctx.fillText(snap.highlight.slice(0, 56), 250, 20)
+      ctx.fillStyle = '#ecc468'
+      ctx.font = '500 14px "Alegreya Sans", sans-serif'
+      ctx.textAlign = 'right'
+      ctx.fillText(snap.highlight.slice(0, 64), canvas.width - 12, 20)
     }
   }, [frameIdx, state, snapshots, data])
 
@@ -127,18 +130,18 @@ export function ReplayModal({ state, data, onClose }: ReplayModalProps) {
     a.download = `terra-brasilis-replay-${state.seed}.json`
     a.click()
     URL.revokeObjectURL(url)
-    setExportStatus('Replay determinístico (.json) exportado!')
+    setExportStatus('Arquivo do replay salvo.')
   }
 
   async function handleExportVideo() {
     const canvas = canvasRef.current
     if (!canvas || typeof canvas.captureStream !== 'function' || typeof MediaRecorder === 'undefined') {
-      setExportStatus('Gravação WebM indisponível neste navegador — use Exportar Replay (.json).')
+      setExportStatus('Este navegador não grava vídeo; salve o arquivo do replay.')
       return
     }
     try {
       setPlaying(false)
-      setExportStatus('Gravando vídeo acelerado (.webm)...')
+      setExportStatus('Gravando vídeo…')
       const stream = canvas.captureStream(20)
       const mimeType = MediaRecorder.isTypeSupported('video/webm;codecs=vp8')
         ? 'video/webm;codecs=vp8'
@@ -165,28 +168,28 @@ export function ReplayModal({ state, data, onClose }: ReplayModalProps) {
       a.download = `terra-brasilis-replay-${state.seed}.webm`
       a.click()
       URL.revokeObjectURL(url)
-      setExportStatus('Vídeo acelerado (.webm) salvo com sucesso!')
+      setExportStatus('Vídeo salvo.')
     } catch {
-      setExportStatus('Não foi possível gravar WebM; exporte o replay determinístico (.json).')
+      setExportStatus('Este navegador não grava vídeo; salve o arquivo do replay.')
     }
   }
 
   const currentSnap = snapshots[frameIdx] ?? snapshots[0]!
 
   return (
-    <DialogModal id="modal-replay" labelledBy="modal-replay-title" cardStyle={{ maxWidth: 680 }} onClose={onClose}>
-        <div class="context-header">
-          <h2 id="modal-replay-title" class="context-title">Replay Acelerado da Campanha ({snapshots.length} quadros)</h2>
-          <button type="button" class="btn btn-close-x" aria-label="Fechar" onClick={onClose}>✕</button>
+    <DialogModal id="modal-replay" labelledBy="modal-replay-title" onClose={onClose}>
+        <div class="modal-head">
+          <h2 id="modal-replay-title">Replay da partida</h2>
+          <button type="button" class="btn btn-close-x" aria-label="Fechar" onClick={onClose}><Glyph name="close" size={18} /></button>
         </div>
         <canvas
           ref={canvasRef}
           width={620}
           height={360}
-          style={{ width: '100%', borderRadius: 8, border: '1.5px solid rgba(56, 189, 248, 0.5)', display: 'block', marginBottom: 10 }}
+          class="replay-frame"
         />
-        <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginBottom: 8 }}>
-          <button class="btn btn-primary" onClick={() => setPlaying(p => !p)}>
+        <div class="replay-bar">
+          <button type="button" class="btn" onClick={() => setPlaying(p => !p)}>
             {playing ? 'Pausar' : 'Reproduzir'}
           </button>
           <input
@@ -198,19 +201,19 @@ export function ReplayModal({ state, data, onClose }: ReplayModalProps) {
               setPlaying(false)
               setFrameIdx(Number((e.target as HTMLInputElement).value))
             }}
-            style={{ flex: 1, minWidth: 140 }}
+            aria-label="Turno do replay"
           />
-          <span style={{ fontSize: '0.875rem', fontWeight: 700 }}>Turno {currentSnap.turn}</span>
+          <span class="num-tabular">Turno {currentSnap.turn}</span>
         </div>
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+        <div class="online-actions">
           <button class="btn btn-gold" onClick={() => void handleExportVideo()}>
-            Exportar Vídeo (.webm)
+            Salvar vídeo
           </button>
           <button class="btn" onClick={handleExportJson}>
-            Exportar Replay Determinístico (.json)
+            Salvar arquivo do replay
           </button>
         </div>
-        {exportStatus && <p style={{ fontSize: '0.875rem', marginTop: 8, color: '#5efca8' }}>{exportStatus}</p>}
+        {exportStatus && <p class="modal-note" role="status">{exportStatus}</p>}
     </DialogModal>
   )
 }

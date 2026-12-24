@@ -63,3 +63,14 @@ recodificação em OGG Vorbis (ffmpeg, qualidade 4).
 Modificações aplicadas: reduzido a 512×256, disco solar limitado (o sol da cena é uma luz direcional à parte),
 luminância média normalizada e panorama girado para o sol coincidir com o da cena.
 Os mapas de normal e rugosidade não vêm de terceiros: são gerados em código (`src/render/pbr/surfaceDetail.ts`).
+
+
+## Ícones e miniaturas da interface
+
+| Arquivo | Origem | Autor | Licença |
+|---|---|---|---|
+| `src/ui/glyphs.ts` (ícones de jogo) | https://game-icons.net, pelo pacote de ícones publicado no npm | Lorc, Delapouite e colaboradores do game-icons.net | CC BY 3.0 (https://creativecommons.org/licenses/by/3.0/) |
+| `src/ui/glyphs.ts` (ícones de sistema) | Phosphor Icons (https://phosphoricons.com) | Phosphor Icons | MIT, Copyright (c) 2020 Phosphor Icons |
+| `public/assets/units/portraits/*.webp` | Renderizações dos modelos do próprio jogo listados neste arquivo | Terra Brasilis | A mesma dos modelos de origem |
+
+Modificações aplicadas: só o contorno de cada ícone foi mantido e a cor passou a ser definida pela interface.

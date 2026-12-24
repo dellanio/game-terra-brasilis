@@ -112,3 +112,17 @@ Ambas as famílias são embutidas localmente em `public/fonts/` (formato WOFF2, 
   - Contraste mínimo **4.5:1** em todos os textos e ícones ativos;
   - Tamanho mínimo de fonte **14 px** no HUD;
   - Área mínima clicável de **44×44 px** em todos os controles principais do HUD.
+
+---
+
+## Revisão da interface (24/12/2026)
+
+Esta revisão substitui as seções acima onde houver diferença. Comparação em `docs/ui/hud-2026-12/antes-depois.jpg`.
+
+- **Superfície única**: painel escuro liso com um fio de contorno. Saíram os cantos de azulejo, a textura de madeira, as molduras duplas, as etiquetas coloridas e os cartões dentro de cartões.
+- **Ouro só para a próxima ação**: um botão dourado por tela. No jogo, "Encerrar turno" só fica dourado quando não falta nada ou quando há decisão pendente.
+- **Cada dado aparece uma vez**: recursos na barra superior, pesquisa no canto esquerdo, minimapa e turno juntos no canto inferior direito.
+- **Ícones**: um conjunto só, em `src/ui/glyphs.ts`. Unidades usam retratos dos próprios modelos do jogo (`public/assets/units/portraits/`).
+- **Tamanho**: a interface cresce em monitores a partir de 1800 px e se reorganiza abaixo de 960 px e 720 px.
+- **Estilos**: `main.css` (tokens e controles), `hud.css` (jogo) e `menus.css` (telas e janelas).
+- **Daltonismo**: os filtros de `index.html` simulavam a deficiência; agora corrigem a cor para quem a tem.

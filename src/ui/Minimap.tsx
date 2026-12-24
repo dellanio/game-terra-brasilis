@@ -1,7 +1,6 @@
 import { useMemo, useRef, useState } from 'preact/hooks'
 import { axialToWorld, coordKey, hexNeighbors, worldToAxial } from '../core'
 import type { AxialCoord, GameData, GameState } from '../core'
-import { AzulejoCorner } from './ArtIcons'
 
 export interface CameraViewBounds {
   readonly minX: number
@@ -267,16 +266,7 @@ export function Minimap({
 
   return (
     <div class={`minimap-wrap ${isMobileOverlay ? 'is-mobile-overlay' : ''}`}>
-      <div class={isMobileOverlay ? 'minimap-mobile-body' : 'panel-paper minimap-box'} aria-label="Moldura do minimapa">
-        {!isMobileOverlay && (
-          <>
-            <AzulejoCorner position="tl" size={14} />
-            <AzulejoCorner position="tr" size={14} />
-            <AzulejoCorner position="bl" size={14} />
-            <AzulejoCorner position="br" size={14} />
-          </>
-        )}
-        <div class="minimap-frieze" aria-hidden="true" />
+      <div class={isMobileOverlay ? 'minimap-mobile-body' : 'minimap-box'} aria-label="Moldura do minimapa">
         <svg
           ref={svgRef}
           class="minimap-svg"
@@ -297,8 +287,8 @@ export function Minimap({
             const k = coordKey(tile)
             const fog = viewer.fog[k] ?? 0
             // Não explorado: pergaminho #e6d4b1 a 12% sobre jacarandá 950
-            let fill = '#e6d4b1'
-            let opacity = 0.12
+            let fill = '#cfc6b4'
+            let opacity = 0.07
             let stroke = 'none'
             let strokeWidth = 0
             if (fog > 0) {
@@ -337,7 +327,7 @@ export function Minimap({
                   y1={s.y1.toFixed(2)}
                   x2={s.x2.toFixed(2)}
                   y2={s.y2.toFixed(2)}
-                  stroke="#140c07"
+                  stroke="#0d0a08"
                   stroke-width={0.34}
                   stroke-linecap="round"
                   stroke-opacity={s.fog === 2 ? 0.92 : 0.6}
@@ -383,7 +373,7 @@ export function Minimap({
                   width={1.3}
                   height={1.3}
                   fill="#fff7e2"
-                  stroke={tribe?.primaryColor ?? '#140c07'}
+                  stroke={tribe?.primaryColor ?? '#0d0a08'}
                   stroke-width={0.36}
                 />
               </g>
@@ -402,7 +392,7 @@ export function Minimap({
                 key={gift.id}
                 points={pts}
                 fill="#ffd166"
-                stroke="#140c07"
+                stroke="#0d0a08"
                 stroke-width={0.22}
                 pointer-events="none"
               />
@@ -423,7 +413,7 @@ export function Minimap({
                 cy={p.z}
                 r={0.48}
                 fill={tribe?.secondaryColor ?? '#e0564c'}
-                stroke="#140c07"
+                stroke="#0d0a08"
                 stroke-width={0.2}
                 pointer-events="none"
               />
@@ -433,8 +423,8 @@ export function Minimap({
           {/* Marca X de combate do turno atual */}
           {battleCoords.map(b => (
             <g key={`battle-${b.key}`} pointer-events="none">
-              <line x1={b.x - 0.7} y1={b.z - 0.7} x2={b.x + 0.7} y2={b.z + 0.7} stroke="#140c07" stroke-width={0.48} stroke-linecap="round" />
-              <line x1={b.x + 0.7} y1={b.z - 0.7} x2={b.x - 0.7} y2={b.z + 0.7} stroke="#140c07" stroke-width={0.48} stroke-linecap="round" />
+              <line x1={b.x - 0.7} y1={b.z - 0.7} x2={b.x + 0.7} y2={b.z + 0.7} stroke="#0d0a08" stroke-width={0.48} stroke-linecap="round" />
+              <line x1={b.x + 0.7} y1={b.z - 0.7} x2={b.x - 0.7} y2={b.z + 0.7} stroke="#0d0a08" stroke-width={0.48} stroke-linecap="round" />
               <line x1={b.x - 0.7} y1={b.z - 0.7} x2={b.x + 0.7} y2={b.z + 0.7} stroke="#e0564c" stroke-width={0.26} stroke-linecap="round" />
               <line x1={b.x + 0.7} y1={b.z - 0.7} x2={b.x - 0.7} y2={b.z + 0.7} stroke="#e0564c" stroke-width={0.26} stroke-linecap="round" />
             </g>
@@ -489,7 +479,6 @@ export function Minimap({
         </svg>
         <div class="minimap-footer num-tabular">
           <span>Explorado {exploredPct}%</span>
-          <span class="minimap-shortcut-hint">Setas · Enter</span>
         </div>
       </div>
     </div>

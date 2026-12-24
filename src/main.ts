@@ -1,4 +1,6 @@
 import './styles/main.css'
+import './styles/hud.css'
+import './styles/menus.css'
 import { h, render } from 'preact'
 import { SceneManager } from './render/SceneManager'
 import { applyColorblindAttribute, loadSettings } from './storage/settings'

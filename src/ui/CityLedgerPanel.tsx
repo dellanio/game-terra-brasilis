@@ -1,4 +1,4 @@
-import type { CityState, Command, GameData, GameState, PlayerState, TribeDef, UnitState } from '../core'
+import type { AxialCoord, CityState, Command, GameData, GameState, PlayerState, TribeDef, UnitDef, UnitState } from '../core'
 import {
   canBuildWonderInCity,
   computeCityYields,
@@ -8,9 +8,9 @@ import {
   getCityGarrisonMilitaryUnit,
   getProductionCost,
   getProductionName,
-  t,
 } from '../core'
-import { AzulejoCorner, BuyGoldCmdIcon, FestivalArtBanner, FestivalCmdIcon, ProductionItemIcon } from './ArtIcons'
+import { Glyph, ProductionItemIcon } from './ArtIcons'
+import type { GlyphName } from './ArtIcons'
 import { StateFlag } from './StateFlag'
 
 export interface CityLedgerPanelProps {
@@ -52,12 +52,6 @@ export function CityLedgerPanel({
   const foodTurns = Math.max(1, Math.ceil(Math.max(0, city.foodNeeded - city.foodStored) / foodPerTurn))
 
   const cur = city.currentProduction
-  const kindLabel: Record<string, string> = {
-    unit: 'Unidade em preparo',
-    building: 'Construção em andamento',
-    district: 'Distrito em obra',
-    wonder: 'Maravilha em obra',
-  }
   const curName = cur ? getProductionName(cur.kind, cur.id, data) : ''
   const curUnitDef = cur?.kind === 'unit' ? data.units[cur.id] : undefined
   const curPct = cur ? Math.min(100, Math.round((cur.progress / Math.max(1, cur.totalCost)) * 100)) : 0
@@ -77,54 +71,203 @@ export function CityLedgerPanel({
   const fest = !city.isVassal ? data.festivals[tribe.festivalId] : undefined
   const canInvokeFest = Boolean(fest && city.festivalUsedInEra < player.era && city.festivalTurnsRemaining === 0)
 
+  const signed = (n: number) => (n >= 0 ? `+${n}` : `${n}`)
+  const turnsText = (n: number) => `${n} ${n === 1 ? 'turno' : 'turnos'}`
+
+  type OrderKind = 'unit' | 'building' | 'district' | 'wonder'
+  interface ProductionOption {
+    kind: OrderKind
+    id: string
+    name: string
+    cost: number
+    note: string
+    hint: string
+    /** Motivo de não poder começar agora */
+    blocked?: string
+    unitDef?: UnitDef
+    targetCoord?: AxialCoord
+  }
+  const costOf = (kind: OrderKind, id: string, base: number) => getProductionCost(player, kind, id, data) ?? base
+  const techOk = (tech?: string | null) => !tech || player.completedTechs.includes(tech)
+
+  const units: ProductionOption[] = data.unitList
+    .filter(
+      u =>
+        u.era <= state.maxEra &&
+        (!u.naval || canBuildNaval) &&
+        (!u.uniqueToTribe || u.uniqueToTribe === player.tribeId) &&
+        techOk(u.requiredTech),
+    )
+    .map(u => ({
+      kind: 'unit',
+      id: u.id,
+      name: u.name,
+      cost: costOf('unit', u.id, u.cost),
+      note: u.strength > 0 ? `Força ${u.strength}${u.rangedStrength ? ` · Distância ${u.rangedStrength}` : ''}` : 'Civil',
+      hint: `Força ${u.strength}${u.rangedStrength ? ` · Distância ${u.rangedStrength} (alcance ${u.range})` : ''} · Movimento ${u.movement} · Vida ${u.maxHp}${u.upkeep ? ` · Manutenção ${u.upkeep} ouro por turno` : ''}. ${u.description}`,
+      unitDef: u,
+    }))
+
+  const buildings: ProductionOption[] = data.buildingList
+    .filter(
+      b =>
+        b.era <= state.maxEra &&
+        !city.buildings.includes(b.id) &&
+        (!b.uniqueToTribe || b.uniqueToTribe === player.tribeId) &&
+        techOk(b.requiredTech),
+    )
+    .map(b => ({
+      kind: 'building',
+      id: b.id,
+      name: b.name,
+      cost: costOf('building', b.id, b.cost),
+      note: formatYieldsSummary(b.yields) || (b.defenseBonus ? `+${b.defenseBonus} defesa` : 'Infraestrutura'),
+      hint: `${formatYieldsSummary(b.yields) || 'Infraestrutura'}${b.defenseBonus ? ` · +${b.defenseBonus} defesa` : ''}${b.stabilityBonus ? ` · +${b.stabilityBonus} estabilidade` : ''}. ${b.description}`,
+    }))
+
+  const districts: ProductionOption[] = data.districtList
+    .filter(d => d.id !== 'centro' && !city.districts.some(x => x.type === d.id) && techOk(d.requiredTech))
+    .map(d => {
+      const bestTile = findBestDistrictTile(state, city, d.id, data)
+      const adj = bestTile ? computeDistrictAdjacency(d.id, bestTile, state, data) : null
+      const adjStr = adj ? formatYieldsSummary({ food: adj.food ?? 0, production: adj.production ?? 0, gold: adj.gold ?? 0, science: adj.science ?? 0 }) : ''
+      return {
+        kind: 'district',
+        id: d.id,
+        name: d.name,
+        cost: costOf('district', d.id, d.cost),
+        note: bestTile ? (adjStr ? `Vizinhança ${adjStr}` : formatYieldsSummary(d.baseYields)) : 'Sem hexágono livre',
+        hint: `${formatYieldsSummary(d.baseYields)}${adjStr ? ` · Bônus de vizinhança: ${adjStr}` : ''}. ${d.description}`,
+        blocked: bestTile ? undefined : 'Sem hexágono livre no território',
+        targetCoord: bestTile ?? undefined,
+      }
+    })
+
+  const wonders: ProductionOption[] = data.wonderList
+    .filter(w => w.era <= state.maxEra && techOk(w.requiredTech))
+    .map(w => ({
+      kind: 'wonder',
+      id: w.id,
+      name: w.name,
+      cost: costOf('wonder', w.id, w.cost),
+      note: w.globalEffect,
+      hint: `${w.globalEffect} (+${w.victoryPoints} pontos). ${w.description}`,
+      blocked: canBuildWonderInCity(state, city, w.id, data).ok ? undefined : 'Indisponível nesta cidade',
+    }))
+
+  const groups: Array<{ label: string; items: ProductionOption[] }> = [
+    { label: 'Unidades', items: units },
+    { label: 'Edifícios', items: buildings },
+    { label: 'Distritos', items: districts },
+    { label: 'Maravilhas', items: wonders },
+  ].filter(g => g.items.length > 0)
+
+  const yieldsRow: Array<[GlyphName, string, number, string]> = [
+    ['food', 'food', cityYields.food, 'Comida'],
+    ['prod', 'prod', cityYields.production, 'Produção'],
+    ['gold', 'gold', cityYields.gold, 'Ouro'],
+    ['science', 'science', cityYields.science, 'Ciência'],
+  ]
+
+  const defense = [
+    `Integridade ${city.hp}/${city.maxHp}`,
+    city.maxWallHp > 0 ? `Muralha ${city.wallHp}/${city.maxWallHp}` : '',
+    city.fortificationLevel > 0 ? `Fortificação nível ${city.fortificationLevel}` : '',
+    garrison && garrisonName ? `Guarnição: ${garrisonName} (${garrison.hp}/${garrison.maxHp})` : '',
+  ].filter(Boolean)
+
   return (
     <div class="city-folio">
-      <AzulejoCorner position="tl" size={22} />
-      <AzulejoCorner position="tr" size={22} />
-
-      {/* Cabeçalho com brasão/bandeira do estado, nome da cidade e população */}
-      <header class="city-folio-header">
-        <div class="city-folio-id">
-          <div class="city-crest-frame">
-            <StateFlag uf={tribe.code} width={34} height={24} />
+      <header class="city-head">
+        <span class="city-head-pop num-tabular" data-hint={`População ${city.population}|Cada habitante trabalha um hexágono do território.`}>
+          {city.population}
+          <span class="sr-only"> habitantes</span>
+        </span>
+        <div class="city-head-copy">
+          <h3 class="city-head-name">
+            <StateFlag uf={tribe.code} width={22} height={15} />
+            {city.name}
+            {city.isCapital && <Glyph name="star" size={14} className="city-head-star" />}
+          </h3>
+          <div class="city-head-sub" data-hint={`Defesa de ${city.name}|${defense.join(' · ')}.`}>
+            {city.isVassal ? 'Vassala · ' : ''}
+            {defense.join(' · ')}
           </div>
-          <div>
-            <h3 class="city-folio-name">
-              {city.name}
-              {city.isCapital && <span class="city-capital-mark" title="Capital do Estado">★</span>}
-            </h3>
-            <div class="city-folio-sub">
-              <span>{tribe.name}</span>
-              <span>·</span>
-              <span>Integridade {city.hp}/{city.maxHp}</span>
-              {city.maxWallHp > 0 && <span>· Muralha {city.wallHp}/{city.maxWallHp}</span>}
-              {city.fortificationLevel > 0 && <span>· Fort. Nv.{city.fortificationLevel}</span>}
-              {city.isVassal && <span class="city-vassal-tag">· Vassala</span>}
-            </div>
-          </div>
-        </div>
-        <div class="city-pop-medallion" data-hint={`População ${city.population}|Cada habitante trabalha um hexágono produtivo no território da cidade.`}>
-          <span class="city-pop-num num-tabular">{city.population}</span>
-          <span class="city-pop-lbl">Hab.</span>
         </div>
       </header>
 
-      {/* Aviso discreto de guarnição militar ativa */}
-      {garrison && garrisonName && (
-        <div class="city-garrison-line">
-          <span class="city-garrison-dot" aria-hidden="true" />
-          <span>
-            Guarnição ativa: <strong>{garrisonName}</strong> (HP {garrison.hp}/{garrison.maxHp}) — protege a cidade em combate
-          </span>
+      <dl class="city-yields num-tabular">
+        {yieldsRow.map(([glyph, tone, value, label]) => (
+          <div key={tone} class={`is-${tone}`} data-hint={`${label}|${signed(value)} por turno nesta cidade.`}>
+            <dt><Glyph name={glyph} size={18} /><span class="sr-only">{label}</span></dt>
+            <dd>{signed(value)}</dd>
+          </div>
+        ))}
+        <div
+          class={`is-stab tone-${stab.tone}`}
+          data-hint={`Estabilidade: ${stab.label}|${signed(city.stability)}. Vai de -5 a +12; cidades instáveis rendem menos e podem se rebelar.`}
+        >
+          <dt><Glyph name="people" size={18} /><span class="sr-only">Estabilidade</span></dt>
+          <dd>{signed(city.stability)}</dd>
         </div>
-      )}
+      </dl>
 
-      {/* Foco da cidade: decide quais hexágonos a população trabalha */}
+      <section class="city-now" data-panel="city-production-progress" aria-label="Produção atual">
+        {cur ? (
+          <>
+            <ProductionItemIcon kind={cur.kind} unitDef={curUnitDef} />
+            <div class="city-now-copy">
+              <div class="city-now-title">
+                <strong>{curName}</strong>
+                <span class="num-tabular">{turnsText(curTurnsLeft)}</span>
+              </div>
+              <div
+                class="tb-bar is-prod"
+                role="progressbar"
+                aria-label={`Andamento de ${curName}`}
+                aria-valuenow={cur.progress}
+                aria-valuemin={0}
+                aria-valuemax={cur.totalCost}
+              >
+                <span class="tb-bar-fill" style={{ width: `${curPct}%` }} />
+              </div>
+            </div>
+            <button
+              type="button"
+              class="btn city-buy"
+              disabled={!canAffordBuy}
+              aria-label={`Concluir ${curName} por ${buyGoldCost} de ouro`}
+              data-hint={`Concluir agora|Paga ${buyGoldCost} de ouro e termina ${curName} neste turno. No tesouro: ${player.gold}.`}
+              onClick={() => onCommand({ type: 'BUY_PRODUCTION', playerId: player.id, cityId: city.id })}
+            >
+              <Glyph name="gold" size={18} />
+              <span class="num-tabular">{buyGoldCost}</span>
+            </button>
+          </>
+        ) : (
+          <div class="city-now-idle">
+            <Glyph name="alert" size={18} />
+            <span><strong>Nada em produção.</strong> Escolha abaixo o que a cidade vai fazer.</span>
+          </div>
+        )}
+        <div class="city-growth">
+          <span>Próximo habitante</span>
+          <div
+            class="tb-bar is-food"
+            role="progressbar"
+            aria-label={`Crescimento de ${city.name}`}
+            aria-valuenow={city.foodStored}
+            aria-valuemin={0}
+            aria-valuemax={city.foodNeeded}
+          >
+            <span class="tb-bar-fill" style={{ width: `${foodPct}%` }} />
+          </div>
+          <span class="num-tabular">{turnsText(foodTurns)}</span>
+        </div>
+      </section>
+
       {!city.isVassal && (
-        <section class="city-focus-row" role="group" aria-label="Foco da cidade">
-          <span class="city-focus-label" data-hint="Foco da Cidade|A população escolhe os hexágonos pelo foco: o rendimento escolhido pesa 2,5 vezes mais. Equilibrado mantém a escolha padrão.">
-            Foco
-          </span>
+        <div class="segmented city-focus" role="group" aria-label="Foco da cidade" data-hint="Foco da cidade|A população escolhe os hexágonos pelo foco: o rendimento escolhido pesa 2,5 vezes mais.">
           {(
             [
               ['equilibrado', 'Equilíbrio'],
@@ -139,7 +282,7 @@ export function CityLedgerPanel({
               <button
                 key={fVal}
                 type="button"
-                class={`city-focus-btn is-${fVal}${active ? ' is-active' : ''}`}
+                class={active ? 'is-active' : ''}
                 aria-pressed={active}
                 onClick={() => onCommand({ type: 'SET_CITY_FOCUS', playerId: player.id, cityId: city.id, focus: fVal })}
               >
@@ -147,436 +290,110 @@ export function CityLedgerPanel({
               </button>
             )
           })}
-        </section>
+        </div>
       )}
 
-      {/* Três barras temáticas de status: Comida, Produção e Estabilidade (sem cards aninhados) */}
-      <section class="city-meters-section" aria-label="Indicadores da Cidade">
-        {/* Barra 1: Comida / Crescimento */}
-        <div class="city-meter-row">
-          <div class="city-meter-labels">
-            <span class="city-meter-title">Comida e Crescimento</span>
-            <span class="city-meter-val num-tabular">
-              {city.foodStored}/{city.foodNeeded} · <strong>+{cityYields.food}/t</strong> · {foodTurns === 1 ? 'cresce no próx. turno' : `${foodTurns} turnos`}
-            </span>
-          </div>
-          <div
-            class="meter-track meter-food"
-            role="progressbar"
-            aria-label={`Crescimento de ${city.name}`}
-            aria-valuenow={city.foodStored}
-            aria-valuemin={0}
-            aria-valuemax={city.foodNeeded}
-          >
-            <div class="meter-fill" style={{ width: `${foodPct}%` }} />
-          </div>
-        </div>
-
-        {/* Barra 2: Produção e Andamento da Obra Atual */}
-        <div class="city-meter-row" data-panel="city-production-progress">
-          <div class="city-meter-labels">
-            <span class="city-meter-title">
-              {cur ? (
-                <>
-                  {kindLabel[cur.kind] ?? t(data, 'panel.production')}:{' '}
-                  <strong class="city-prod-highlight">{curName}</strong>
-                </>
-              ) : (
-                <>Produção: <strong class="city-prod-idle">Ociosa</strong></>
-              )}
-            </span>
-            <span class="city-meter-val num-tabular">
-              {cur ? (
-                <>
-                  {cur.progress}/{cur.totalCost} ({curPct}%) · <strong>+{cityYields.production}/t</strong> ·{' '}
-                  <em class="city-eta-text">{curTurnsLeft === 1 ? 'pronto no próx. turno' : `${curTurnsLeft} turnos`}</em>
-                </>
-              ) : (
-                <>+{cityYields.production} Produção/t disponíveis</>
-              )}
-            </span>
-          </div>
-          <div class="city-prod-bar-wrap">
-            {cur && <ProductionItemIcon kind={cur.kind} unitDef={curUnitDef} />}
-            <div
-              class="meter-track meter-prod"
-              role="progressbar"
-              aria-label={cur ? `Andamento de ${curName}` : 'Produção ociosa'}
-              aria-valuenow={cur?.progress ?? 0}
-              aria-valuemin={0}
-              aria-valuemax={cur?.totalCost ?? 100}
-            >
-              <div class="meter-fill" style={{ width: `${cur ? curPct : 0}%` }} />
-            </div>
-            {cur && (
-              <button
-                type="button"
-                class="btn-brass-inline"
-                disabled={!canAffordBuy}
-                data-hint={`Acelerar com Ouro (${buyGoldCost} ouro)|Conclui imediatamente "${curName}" usando o tesouro do Estado (saldo atual: ${player.gold} ouro).`}
-                onClick={() => onCommand({ type: 'BUY_PRODUCTION', playerId: player.id, cityId: city.id })}
-              >
-                <BuyGoldCmdIcon size={18} />
-                <span>Comprar {buyGoldCost} ouro</span>
-              </button>
-            )}
-          </div>
-        </div>
-
-        {/* Barra 3: Estabilidade + Rendimentos de Ouro/Ciência */}
-        <div class="city-meter-row">
-          <div class="city-meter-labels">
-            <span class="city-meter-title">Estabilidade · {stab.label}</span>
-            <span class="city-meter-val num-tabular">
-              {city.stability >= 0 ? `+${city.stability}` : city.stability} · Ouro <strong>+{cityYields.gold}/t</strong> · Ciência <strong>+{cityYields.science}/t</strong>
-            </span>
-          </div>
-          <div
-            class={`meter-track meter-stability tone-${stab.tone}`}
-            role="meter"
-            aria-label={`Estabilidade de ${city.name}: ${stab.label}`}
-            aria-valuenow={city.stability}
-            aria-valuemin={-5}
-            aria-valuemax={12}
-          >
-            <div class="meter-fill" style={{ width: `${stab.pct}%` }} />
-          </div>
-        </div>
-      </section>
-
-      {/* Maravilhas construídas + ações especiais de cidade conquistada / bombardeio */}
       {(city.wonders.length > 0 || bombardTarget || (!city.isCapital && city.originalOwnerId !== player.id)) && (
-        <div class="city-special-strip">
+        <div class="city-special">
           {city.wonders.length > 0 && (
-            <div class="city-wonders-line">
-              Maravilhas: <strong>{city.wonders.map(wid => data.wonders[wid]?.name ?? wid).join(', ')}</strong>
-            </div>
+            <span>Maravilhas: <strong>{city.wonders.map(wid => data.wonders[wid]?.name ?? wid).join(', ')}</strong></span>
           )}
-          <div class="city-special-actions">
-            {bombardTarget && (
-              <button
-                type="button"
-                class="btn btn-danger"
-                data-hint="Bombardeio da Muralha|Dispara das fortificações da cidade contra o inimigo ao alcance sem sofrer contra-ataque."
-                onClick={() => onCommand({ type: 'CITY_BOMBARD', playerId: player.id, cityId: city.id, targetUnitId: bombardTarget.id })}
-              >
-                Bombardear {data.units[bombardTarget.defId]?.name ?? 'Inimigo'}
-              </button>
-            )}
-            {!city.isCapital && city.originalOwnerId !== player.id && (
-              <button
-                type="button"
-                class="btn"
-                data-hint={
-                  city.isVassal
-                    ? 'Anexar Cidade|Assume controle direto da produção e dos rendimentos.'
-                    : 'Tornar Vassala|Aumenta estabilidade em troca de pagar tributo reduzido.'
-                }
-                onClick={() =>
-                  onCommand({
-                    type: 'ANNEX_OR_VASSAL',
-                    playerId: player.id,
-                    cityId: city.id,
-                    mode: city.isVassal ? 'anexar' : 'vassala',
-                  })
-                }
-              >
-                {city.isVassal ? 'Anexar cidade' : 'Tornar vassala'}
-              </button>
-            )}
-          </div>
-        </div>
-      )}
-
-      {/* Cartão Editorial Ilustrado de Festa Regional (ex.: Carnaval de Olinda e Recife) */}
-      {fest && (
-        <section class={`festival-broadside ${city.festivalTurnsRemaining > 0 ? 'is-active' : ''}`} aria-label={`Evento Regional: ${fest.name}`}>
-          <FestivalArtBanner region={tribe.region} festivalId={fest.id} />
-          <div class="festival-broadside-body">
-            <div class="festival-kicker">
-              {city.festivalTurnsRemaining > 0
-                ? `Festa em celebração · ${city.festivalTurnsRemaining} turnos restantes`
-                : `Evento Regional · Era ${player.era}`}
-            </div>
-            <h4 class="festival-title">{fest.name}</h4>
-            <div class="festival-bonuses num-tabular">
-              <span>{fest.duration} turnos</span>
-              <span>·</span>
-              <span>+{fest.goldBonus} ouro/t</span>
-              <span>·</span>
-              <span>+{fest.stabilityBonus} estabilidade</span>
-            </div>
-          </div>
-          <div class="festival-broadside-cta">
+          {bombardTarget && (
             <button
               type="button"
-              class={`btn-wax-seal ${city.festivalTurnsRemaining > 0 ? 'is-celebrating' : ''}`}
-              disabled={!canInvokeFest}
-              data-hint={`Festa Regional: ${fest.name}|${fest.description} (${fest.duration} turnos · +${fest.goldBonus} Ouro/t · +${fest.stabilityBonus} Estabilidade)`}
-              onClick={() => onCommand({ type: 'START_FESTIVAL', playerId: player.id, cityId: city.id })}
+              class="btn btn-danger btn-compact"
+              data-hint="Bombardeio da muralha|Dispara das fortificações contra o inimigo ao alcance, sem sofrer contra-ataque."
+              onClick={() => onCommand({ type: 'CITY_BOMBARD', playerId: player.id, cityId: city.id, targetUnitId: bombardTarget.id })}
             >
-              <FestivalCmdIcon size={18} />
-              <span>
-                {city.festivalTurnsRemaining > 0
-                  ? 'Em festa'
-                  : canInvokeFest
-                    ? 'Celebrar'
-                    : `Usada Era ${player.era}`}
-              </span>
+              Bombardear {data.units[bombardTarget.defId]?.name ?? 'inimigo'}
             </button>
-          </div>
-        </section>
+          )}
+          {!city.isCapital && city.originalOwnerId !== player.id && (
+            <button
+              type="button"
+              class="btn btn-compact"
+              data-hint={
+                city.isVassal
+                  ? 'Anexar cidade|Assume controle direto da produção e dos rendimentos.'
+                  : 'Tornar vassala|Aumenta a estabilidade em troca de um tributo reduzido.'
+              }
+              onClick={() =>
+                onCommand({
+                  type: 'ANNEX_OR_VASSAL',
+                  playerId: player.id,
+                  cityId: city.id,
+                  mode: city.isVassal ? 'anexar' : 'vassala',
+                })
+              }
+            >
+              {city.isVassal ? 'Anexar cidade' : 'Tornar vassala'}
+            </button>
+          )}
+        </div>
       )}
 
-      {/* Fila / Catálogo de Produção com miniaturas, custo e turnos restantes */}
-      <section class="city-roster-section" aria-label="Escolher produção da cidade">
-        <div class="city-roster-heading">
-          <span>Fila de Produção</span>
-          <span class="city-roster-hint">Selecione uma unidade ou obra</span>
-        </div>
+      {fest && (
+        <button
+          type="button"
+          class={`city-fest${city.festivalTurnsRemaining > 0 ? ' is-active' : ''}`}
+          disabled={!canInvokeFest}
+          data-hint={`${fest.name}|${fest.description} Dura ${fest.duration} turnos: +${fest.goldBonus} ouro por turno e +${fest.stabilityBonus} estabilidade. Uma vez por Era.`}
+          onClick={() => onCommand({ type: 'START_FESTIVAL', playerId: player.id, cityId: city.id })}
+        >
+          <Glyph name="festival" size={20} />
+          <span class="city-fest-name">{fest.name}</span>
+          <span class="city-fest-state num-tabular">
+            {city.festivalTurnsRemaining > 0
+              ? `${turnsText(city.festivalTurnsRemaining)} restantes`
+              : canInvokeFest
+                ? 'Celebrar'
+                : 'Já celebrada nesta Era'}
+          </span>
+        </button>
+      )}
 
-        <div class="prod-ledger-list">
-          {data.unitList
-            .filter(
-              u =>
-                u.era <= state.maxEra &&
-                (!u.naval || canBuildNaval) &&
-                (!u.uniqueToTribe || u.uniqueToTribe === player.tribeId) &&
-                (!u.requiredTech || player.completedTechs.includes(u.requiredTech)),
-            )
-            .map(u => {
-              const itemCost = getProductionCost(player, 'unit', u.id, data) ?? u.cost
-              const isActive = cur?.kind === 'unit' && cur.id === u.id
-              const estTurns = estimateTurns(itemCost)
+      <section class="prod-catalog" aria-label="Escolher produção da cidade">
+        {groups.map(g => (
+          <div key={g.label} class="prod-group" role="group" aria-label={g.label}>
+            <h4 class="prod-group-title">{g.label}</h4>
+            {g.items.map(o => {
+              const isActive = cur?.kind === o.kind && cur.id === o.id
+              const est = isActive ? curTurnsLeft : estimateTurns(o.cost)
               return (
-                <div key={u.id} class={`prod-ledger-row ${isActive ? 'is-producing' : ''}`}>
-                  <ProductionItemIcon kind="unit" unitDef={u} />
-                  <div class="prod-ledger-info">
-                    <div class="prod-ledger-name">{u.name}</div>
-                    <div class="prod-ledger-meta num-tabular">
-                      {itemCost} Prod · {isActive ? `${curTurnsLeft} ${curTurnsLeft === 1 ? 'turno rest.' : 'turnos rest.'}` : `${estTurns} ${estTurns === 1 ? 'turno' : 'turnos'}`}
-                      {u.strength > 0 ? ` · Força ${u.strength}` : ''}
-                    </div>
-                    {isActive && (
-                      <div
-                        class="prod-mini-track"
-                        role="progressbar"
-                        aria-label={`Andamento de ${u.name}`}
-                        aria-valuenow={curPct}
-                        aria-valuemin={0}
-                        aria-valuemax={100}
-                      >
-                        <div class="prod-mini-fill" style={{ width: `${curPct}%` }} />
-                      </div>
-                    )}
-                  </div>
-                  {isActive ? (
-                    <span class="prod-active-seal num-tabular">Em curso · {curPct}%</span>
-                  ) : (
-                    <button
-                      type="button"
-                      class="prod-order-btn"
-                      data-hint={`${u.name} (${itemCost} Prod · ${estTurns}t)|Força ${u.strength}${u.rangedStrength ? ` · Distância ${u.rangedStrength} (alc. ${u.range})` : ''} · Mov ${u.movement} · HP ${u.maxHp}${u.upkeep ? ` · Manut. ${u.upkeep} ouro/t` : ''}. ${u.description}`}
-                      onClick={() =>
-                        onCommand({
-                          type: 'SET_PRODUCTION',
-                          playerId: player.id,
-                          cityId: city.id,
-                          kind: 'unit',
-                          itemId: u.id,
-                        })
-                      }
-                    >
-                      Produzir
-                    </button>
-                  )}
-                </div>
+                <button
+                  key={o.id}
+                  type="button"
+                  class={`prod-option${isActive ? ' is-active' : ''}`}
+                  disabled={Boolean(o.blocked) && !isActive}
+                  aria-pressed={isActive}
+                  aria-label={`Produzir ${o.name}: ${turnsText(est)}, ${o.cost} de produção`}
+                  data-hint={`${o.name}|${o.blocked ? `${o.blocked}. ` : ''}${o.hint}`}
+                  onClick={() => {
+                    if (isActive) return
+                    onCommand({
+                      type: 'SET_PRODUCTION',
+                      playerId: player.id,
+                      cityId: city.id,
+                      kind: o.kind,
+                      itemId: o.id,
+                      ...(o.targetCoord ? { targetCoord: o.targetCoord } : {}),
+                    })
+                  }}
+                >
+                  <ProductionItemIcon kind={o.kind} unitDef={o.unitDef} />
+                  <span class="prod-option-copy">
+                    <strong>{o.name}</strong>
+                    <span>{isActive ? `Em produção · ${curPct}%` : o.note}</span>
+                  </span>
+                  <span class="prod-option-cost num-tabular">
+                    <strong>{turnsText(est)}</strong>
+                    <span><Glyph name="prod" size={12} /> {o.cost}</span>
+                  </span>
+                </button>
               )
             })}
-
-          {data.buildingList
-            .filter(
-              b =>
-                b.era <= state.maxEra &&
-                !city.buildings.includes(b.id) &&
-                (!b.uniqueToTribe || b.uniqueToTribe === player.tribeId) &&
-                (!b.requiredTech || player.completedTechs.includes(b.requiredTech)),
-            )
-            .map(b => {
-              const itemCost = getProductionCost(player, 'building', b.id, data) ?? b.cost
-              const isActive = cur?.kind === 'building' && cur.id === b.id
-              const estTurns = estimateTurns(itemCost)
-              return (
-                <div key={b.id} class={`prod-ledger-row ${isActive ? 'is-producing' : ''}`}>
-                  <ProductionItemIcon kind="building" />
-                  <div class="prod-ledger-info">
-                    <div class="prod-ledger-name">{b.name}</div>
-                    <div class="prod-ledger-meta num-tabular">
-                      {itemCost} Prod · {isActive ? `${curTurnsLeft}t rest.` : `${estTurns} ${estTurns === 1 ? 'turno' : 'turnos'}`}
-                      {formatYieldsSummary(b.yields) ? ` · ${formatYieldsSummary(b.yields)}` : ''}
-                    </div>
-                    {isActive && (
-                      <div
-                        class="prod-mini-track"
-                        role="progressbar"
-                        aria-label={`Andamento de ${b.name}`}
-                        aria-valuenow={curPct}
-                        aria-valuemin={0}
-                        aria-valuemax={100}
-                      >
-                        <div class="prod-mini-fill" style={{ width: `${curPct}%` }} />
-                      </div>
-                    )}
-                  </div>
-                  {isActive ? (
-                    <span class="prod-active-seal num-tabular">Em obra · {curPct}%</span>
-                  ) : (
-                    <button
-                      type="button"
-                      class="prod-order-btn"
-                      data-hint={`${b.name} (${itemCost} Prod · ${estTurns}t)|${formatYieldsSummary(b.yields) || 'Infraestrutura'}${b.defenseBonus ? ` · +${b.defenseBonus} Def` : ''}${b.stabilityBonus ? ` · +${b.stabilityBonus} Estab.` : ''}. ${b.description}`}
-                      onClick={() =>
-                        onCommand({
-                          type: 'SET_PRODUCTION',
-                          playerId: player.id,
-                          cityId: city.id,
-                          kind: 'building',
-                          itemId: b.id,
-                        })
-                      }
-                    >
-                      Construir
-                    </button>
-                  )}
-                </div>
-              )
-            })}
-
-          {data.districtList
-            .filter(
-              d =>
-                d.id !== 'centro' &&
-                !city.districts.some(x => x.type === d.id) &&
-                (!d.requiredTech || player.completedTechs.includes(d.requiredTech)),
-            )
-            .map(d => {
-              const bestTile = findBestDistrictTile(state, city, d.id, data)
-              const adj = bestTile ? computeDistrictAdjacency(d.id, bestTile, state, data) : null
-              const adjStr = adj
-                ? [
-                    adj.food ? `+${adj.food}C` : '',
-                    adj.production ? `+${adj.production}P` : '',
-                    adj.gold ? `+${adj.gold}O` : '',
-                    adj.science ? `+${adj.science}Ci` : '',
-                  ]
-                    .filter(Boolean)
-                    .join(' ')
-                : ''
-              const itemCost = getProductionCost(player, 'district', d.id, data) ?? d.cost
-              const isActive = cur?.kind === 'district' && cur.id === d.id
-              const estTurns = estimateTurns(itemCost)
-              return (
-                <div key={d.id} class={`prod-ledger-row ${isActive ? 'is-producing' : ''}`}>
-                  <ProductionItemIcon kind="district" />
-                  <div class="prod-ledger-info">
-                    <div class="prod-ledger-name">Distrito: {d.name}</div>
-                    <div class="prod-ledger-meta num-tabular">
-                      {itemCost} Prod · {isActive ? `${curTurnsLeft}t rest.` : `${estTurns}t`}
-                      {adjStr ? ` · Adj. ${adjStr}` : ''}
-                    </div>
-                    {isActive && (
-                      <div
-                        class="prod-mini-track"
-                        role="progressbar"
-                        aria-label={`Andamento de ${d.name}`}
-                        aria-valuenow={curPct}
-                        aria-valuemin={0}
-                        aria-valuemax={100}
-                      >
-                        <div class="prod-mini-fill" style={{ width: `${curPct}%` }} />
-                      </div>
-                    )}
-                  </div>
-                  {isActive ? (
-                    <span class="prod-active-seal num-tabular">Em obra · {curPct}%</span>
-                  ) : (
-                    <button
-                      type="button"
-                      class="prod-order-btn"
-                      disabled={!bestTile}
-                      data-hint={`Distrito: ${d.name} (${itemCost} Prod · ${estTurns}t)|${formatYieldsSummary(d.baseYields)}${adjStr ? ` · Bônus adjacência: ${adjStr}` : ''}. ${d.description}`}
-                      onClick={() =>
-                        bestTile &&
-                        onCommand({
-                          type: 'SET_PRODUCTION',
-                          playerId: player.id,
-                          cityId: city.id,
-                          kind: 'district',
-                          itemId: d.id,
-                          targetCoord: bestTile,
-                        })
-                      }
-                    >
-                      {bestTile ? 'Erguer' : 'Sem hex'}
-                    </button>
-                  )}
-                </div>
-              )
-            })}
-
-          {data.wonderList
-            .filter(w => w.era <= state.maxEra && (!w.requiredTech || player.completedTechs.includes(w.requiredTech)))
-            .map(w => {
-              const elig = canBuildWonderInCity(state, city, w.id, data)
-              const itemCost = getProductionCost(player, 'wonder', w.id, data) ?? w.cost
-              const isActive = cur?.kind === 'wonder' && cur.id === w.id
-              const estTurns = estimateTurns(itemCost)
-              return (
-                <div key={w.id} class={`prod-ledger-row ${isActive ? 'is-producing' : ''}`}>
-                  <ProductionItemIcon kind="wonder" />
-                  <div class="prod-ledger-info">
-                    <div class="prod-ledger-name">Maravilha: {w.name}</div>
-                    <div class="prod-ledger-meta num-tabular">
-                      {itemCost} Prod · {isActive ? `${curTurnsLeft}t rest.` : `${estTurns}t`} · {w.globalEffect}
-                    </div>
-                    {isActive && (
-                      <div
-                        class="prod-mini-track"
-                        role="progressbar"
-                        aria-label={`Andamento de ${w.name}`}
-                        aria-valuenow={curPct}
-                        aria-valuemin={0}
-                        aria-valuemax={100}
-                      >
-                        <div class="prod-mini-fill" style={{ width: `${curPct}%` }} />
-                      </div>
-                    )}
-                  </div>
-                  {isActive ? (
-                    <span class="prod-active-seal num-tabular">Em obra · {curPct}%</span>
-                  ) : (
-                    <button
-                      type="button"
-                      class="prod-order-btn"
-                      disabled={!elig.ok}
-                      data-hint={`Maravilha: ${w.name} (${itemCost} Prod · ${estTurns}t)|${w.globalEffect} (+${w.victoryPoints} pts). ${w.description}`}
-                      onClick={() =>
-                        onCommand({
-                          type: 'SET_PRODUCTION',
-                          playerId: player.id,
-                          cityId: city.id,
-                          kind: 'wonder',
-                          itemId: w.id,
-                        })
-                      }
-                    >
-                      {elig.ok ? 'Erguer' : 'Indisp.'}
-                    </button>
-                  )}
-                </div>
-              )
-            })}
-        </div>
+          </div>
+        ))}
       </section>
     </div>
   )

@@ -1425,7 +1425,7 @@ export class MapMesh {
         c2d.lineWidth = 6
         c2d.strokeStyle = '#F4E9D2'
         c2d.stroke()
-        c2d.font = '800 50px "Trebuchet MS", "Segoe UI", sans-serif'
+        c2d.font = '800 54px "Alegreya Sans", "Segoe UI", sans-serif'
         c2d.textAlign = 'center'
         c2d.textBaseline = 'middle'
         c2d.fillStyle = '#fff1c9'

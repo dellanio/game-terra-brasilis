@@ -318,26 +318,30 @@ export class VfxSystem {
   spawnFloatingText(pos: THREE.Vector3, text: string, color = '#fff4c2'): void {
     if (this.labels.length > 14) return
     const canvas = document.createElement('canvas')
-    canvas.width = 256
-    canvas.height = 80
     const ctx = canvas.getContext('2d')
     if (!ctx) return
-    ctx.clearRect(0, 0, canvas.width, canvas.height)
-    ctx.font = 'bold 40px sans-serif'
+    // A largura acompanha o texto: nome de unidade ou prédio não sai cortado
+    const font = '800 40px "Alegreya Sans", "Segoe UI", sans-serif'
+    ctx.font = font
+    canvas.width = Math.ceil(ctx.measureText(text).width) + 24
+    canvas.height = 80
+    ctx.font = font
     ctx.textAlign = 'center'
     ctx.textBaseline = 'middle'
+    ctx.lineJoin = 'round'
     ctx.lineWidth = 7
     ctx.strokeStyle = 'rgba(26, 16, 8, 0.92)'
-    ctx.strokeText(text, 128, 42)
+    ctx.strokeText(text, canvas.width / 2, 42)
     ctx.fillStyle = color
-    ctx.fillText(text, 128, 42)
+    ctx.fillText(text, canvas.width / 2, 42)
 
     const tex = new THREE.CanvasTexture(canvas)
+    tex.colorSpace = THREE.SRGBColorSpace
     tex.needsUpdate = true
     const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false })
     const sprite = new THREE.Sprite(mat)
     sprite.position.set(pos.x, pos.y + 1.05, pos.z)
-    sprite.scale.set(1.75, 0.55, 1)
+    sprite.scale.set((0.55 * canvas.width) / canvas.height, 0.55, 1)
     sprite.renderOrder = 20
     markAsOverlay(sprite)
     this.dynamicGroup.add(sprite)
@@ -356,7 +360,7 @@ export class VfxSystem {
     const ctx = canvas.getContext('2d')
     if (!ctx) return
     const text = `-${Math.round(amount)}`
-    ctx.font = '900 64px "Trebuchet MS", "Segoe UI", sans-serif'
+    ctx.font = '900 68px "Alegreya Sans", "Segoe UI", sans-serif'
     ctx.textAlign = 'center'
     ctx.textBaseline = 'middle'
     ctx.lineJoin = 'round'

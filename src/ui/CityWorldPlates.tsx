@@ -4,6 +4,7 @@ import type { CityState, GameData, GameState, PlayerState, UnitState } from '../
 import { computeCityYields, coordKey, getProductionName } from '../core'
 import type { SceneManager } from '../render/SceneManager'
 import { getCityPlateAnchor } from '../render/unitPresentation'
+import { Glyph } from './ArtIcons'
 import { getHpTone } from './a11y'
 import { StateFlag } from './StateFlag'
 
@@ -215,66 +216,48 @@ export function CityWorldPlates({
               aria-label={ariaLabel}
               onClick={() => onSelectCity(city)}
             >
-              <span class="city-plate-head">
-                <span class="city-plate-flag" aria-hidden="true">
-                  <StateFlag uf={tribe?.code ?? 'BR'} width={18} height={12} />
-                </span>
-                <span class="city-plate-pop num-tabular" title={`População ${city.population}`}>
-                  {city.population}
-                </span>
-                <span class="city-plate-name">
-                  {city.name}
-                  {city.isCapital && <span class="city-plate-star" aria-hidden="true">★</span>}
-                </span>
+              <span class="city-plate-flag" aria-hidden="true">
+                <StateFlag uf={tribe?.code ?? 'BR'} width={24} height={17} />
               </span>
-
+              <span class="city-plate-pop num-tabular">{city.population}</span>
+              <span class="city-plate-name">
+                {city.name}
+                {city.isCapital && <Glyph name="star" size={12} className="city-plate-star" />}
+              </span>
               {isOwnedByHuman && (
-                <span class="city-plate-prod" data-city-production={city.id}>
-                  {cur && curName ? (
-                    <>
-                      <span class="city-plate-prod-row">
-                        <span class="city-plate-prod-name">{curName}</span>
-                        <span class="city-plate-prod-meta num-tabular">
-                          {pausedByFestival ? (
-                            <span class="city-plate-paused">Festa</span>
-                          ) : blockedBySpace ? (
-                            <span class="city-plate-paused">Sem espaço</span>
-                          ) : (
-                            <>
-                              {showRecentUpdate && recentUpdate?.kind === 'progress' && recentUpdate.delta ? (
-                                <span
-                                  key={`${city.id}-t${state.turn}`}
-                                  class="city-plate-delta"
-                                  title={`Avançou +${recentUpdate.delta} de produção no turno ${state.turn}`}
-                                >
-                                  +{recentUpdate.delta}
-                                </span>
-                              ) : null}
-                              <span class="city-plate-progress-num">
-                                {cur.progress}/{cur.totalCost}
-                              </span>
-                              <span class={`city-plate-eta${turnsLeft === 1 ? ' is-soon' : ''}`}>
-                                {turnsLeft}t
-                              </span>
-                            </>
-                          )}
-                        </span>
-                      </span>
-                      <span class="city-plate-bar" aria-hidden="true">
-                        <span class="city-plate-bar-fill" style={{ width: `${pct}%` }} />
-                      </span>
-                    </>
+                <span class="city-plate-prod num-tabular" data-city-production={city.id}>
+                  {!cur ? (
+                    showRecentUpdate && recentUpdate?.kind === 'completed' ? (
+                      <span class="city-plate-done"><Glyph name="check" size={14} /></span>
+                    ) : (
+                      <Glyph name="alert" size={16} className="city-plate-idle" />
+                    )
+                  ) : pausedByFestival || blockedBySpace ? (
+                    <Glyph name="lock" size={14} />
                   ) : (
-                    <span class="city-plate-idle-row">
-                      {showRecentUpdate && recentUpdate?.kind === 'completed' ? (
-                        <span key={`${city.id}-done-t${state.turn}`} class="city-plate-done-pill">
-                          ✓ {recentUpdate.itemName} pronto!
-                        </span>
-                      ) : (
-                        <span class="city-plate-idle-text">Escolher produção</span>
-                      )}
-                    </span>
+                    <>
+                      <Glyph name="prod" size={14} />
+                      {turnsLeft}
+                    </>
                   )}
+                </span>
+              )}
+              {cur && curName && (
+                <span class="city-plate-bar" aria-hidden="true">
+                  <span style={{ width: `${pct}%` }} />
+                </span>
+              )}
+              {isOwnedByHuman && (
+                <span class="city-plate-label">
+                  {cur && curName
+                    ? pausedByFestival
+                      ? `${curName} · festa`
+                      : blockedBySpace
+                        ? `${curName} · sem espaço`
+                        : curName
+                    : showRecentUpdate && recentUpdate?.kind === 'completed'
+                      ? `${recentUpdate.itemName} concluído`
+                      : 'Escolher produção'}
                 </span>
               )}
             </button>
@@ -295,14 +278,9 @@ export function CityWorldPlates({
                     onSelectUnit(nextUnit)
                   }}
                 >
-                  <span class="city-plate-garrison-top">
-                    <span class="city-plate-garrison-name">
-                      {primaryUnit.isHero ? '★ ' : ''}{primaryUnitName}
-                      {unitsHere.length > 1 ? ` +${unitsHere.length - 1}` : ''}
-                    </span>
-                    <span class="city-plate-garrison-hp num-tabular">
-                      {primaryUnit.hp}/{primaryUnit.maxHp}
-                    </span>
+                  <span class="city-plate-garrison-row">
+                    <Glyph name={primaryUnit.isHero ? 'heroi' : (data.units[primaryUnit.defId]?.unitClass ?? 'infantaria')} size={16} />
+                    {unitsHere.length > 1 && <b class="num-tabular">{unitsHere.length}</b>}
                   </span>
                   <span class={`tb-bar city-plate-garrison-bar ${primaryUnitHpTone}`} aria-hidden="true">
                     <span class="tb-bar-fill" style={{ width: `${primaryUnitHpPct}%` }} />
@@ -314,14 +292,9 @@ export function CityWorldPlates({
                   data-city-garrison={city.id}
                   aria-label={`Guarnição inimiga em ${city.name}: ${primaryUnitName}`}
                 >
-                  <span class="city-plate-garrison-top">
-                    <span class="city-plate-garrison-name">
-                      {primaryUnit.isHero ? '★ ' : ''}{primaryUnitName}
-                      {unitsHere.length > 1 ? ` +${unitsHere.length - 1}` : ''}
-                    </span>
-                    <span class="city-plate-garrison-hp num-tabular">
-                      {primaryUnit.hp}/{primaryUnit.maxHp}
-                    </span>
+                  <span class="city-plate-garrison-row">
+                    <Glyph name={primaryUnit.isHero ? 'heroi' : (data.units[primaryUnit.defId]?.unitClass ?? 'infantaria')} size={16} />
+                    {unitsHere.length > 1 && <b class="num-tabular">{unitsHere.length}</b>}
                   </span>
                   <span class={`tb-bar city-plate-garrison-bar ${primaryUnitHpTone}`} aria-hidden="true">
                     <span class="tb-bar-fill" style={{ width: `${primaryUnitHpPct}%` }} />

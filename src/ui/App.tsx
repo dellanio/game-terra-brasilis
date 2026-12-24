@@ -18,7 +18,6 @@ import {
   getAvailableTechsForPlayer,
   getCityAt,
   getCityGarrisonMilitaryUnit,
-  REGIONAL_DOCTRINES,
   getEndTurnBlockers,
   getMapGiftAt,
   getProductionName,
@@ -51,7 +50,7 @@ import { Minimap } from './Minimap'
 import type { CameraViewBounds } from './Minimap'
 import { CultureModal } from './CultureModal'
 import { ReplayModal } from './ReplayModal'
-import { CampaignModal } from './CampaignModal'
+import { CampaignModal, chapterTitle } from './CampaignModal'
 import { BrazilWarMap } from './BrazilWarMap'
 import { DialogModal } from './DialogModal'
 import { OnlineModal } from './OnlineModal'
@@ -71,37 +70,11 @@ import { TurnChronicle, classifyChronicleKind } from './TurnChronicle'
 import type { ChronicleNotice } from './TurnChronicle'
 import { ToastStack } from './ToastStack'
 import type { SystemToast, SystemToastTone } from './ToastStack'
-import {
-  AnimatedNumber,
-  AzulejoCorner,
-  AttackCmdIcon,
-  BuildImprovementCmdIcon,
-  CodexIcon,
-  CompassRoseSvg,
-  CultureArtIcon,
-  CultureNavIcon,
-  DeforestCmdIcon,
-  DiplomacyIcon,
-  FoodArtIcon,
-  FortifyCmdIcon,
-  FoundCityCmdIcon,
-  GoldArtIcon,
-  HeroAbilityCmdIcon,
-  InteractCmdIcon,
-  MoreUiIcon,
-  ProdArtIcon,
-  PromoteCmdIcon,
-  RoadCmdIcon,
-  SaveIcon,
-  ScienceArtIcon,
-  SettingsIcon,
-  SoundIcon,
-  TechTreeNavIcon,
-  TradeRouteCmdIcon,
-  UnitClassIcon,
-  UpgradeCmdIcon,
-} from './ArtIcons'
-import type { ChronicleKind } from './ArtIcons'
+import { Glyph, UnitPortrait } from './ArtIcons'
+import type { ChronicleKind, GlyphName } from './ArtIcons'
+import { HudTopBar } from './HudTopBar'
+import { LensStrip } from './LensStrip'
+
 import { getHpTone, handleTabListKeyDown, handleToolbarKeyDown, resolveEndTurnKeyAction } from './a11y'
 
 export interface AppProps {
@@ -136,6 +109,16 @@ const WORKER_IMPROVEMENTS: ReadonlyArray<{ id: ImprovementType; label: string; h
   { id: 'garimpo', label: 'Garimpo', hint: 'Garimpo|Extração preciosa (+3 Ouro em colinas/rios com ouro ou diamantes). Consome 1 carga.', tech: 'mineracao' },
   { id: 'forte_isolado', label: 'Forte', hint: 'Forte Isolado|Fortificação de campo (+35% Defesa para qualquer unidade aliada neste hexágono). Consome 1 carga.', tech: 'fortificacao_pedra' },
 ]
+
+const DIPLO_LABEL: Record<string, string> = {
+  guerra: 'Em guerra',
+  paz: 'Em paz',
+  fronteiras_abertas: 'Fronteiras abertas',
+  acordo_comercial: 'Acordo comercial',
+  alianca: 'Aliança',
+}
+
+const IMPROVEMENT_GLYPHS = new Set<string>(['roca', 'curral', 'serraria', 'engenho', 'fazenda', 'seringal', 'salina', 'mina', 'garimpo', 'forte_isolado'])
 
 const FOLIO_TABS = ['city', 'unit'] as const
 
@@ -466,6 +449,8 @@ export function App({ scene, onExposeDebug }: AppProps) {
     const onPointerOver = (e: Event) => {
       const target = (e.target as Element | null)?.closest?.('[data-hint]') as HTMLElement | null
       if (!target) return
+      // No toque não existe passar por cima: o botão age na hora, sem abrir dica
+      if ((e as PointerEvent).pointerType === 'touch' && target.tagName === 'BUTTON') return
       if (target === currentTarget && hoverTimer === null) return
       clearHoverTimer()
       currentTarget = target
@@ -489,7 +474,8 @@ export function App({ scene, onExposeDebug }: AppProps) {
         return
       }
       const target = (e.target as Element | null)?.closest?.('[data-hint]') as HTMLElement | null
-      if (target) {
+      // Clique e toque também dão foco ao botão; a dica só responde ao foco por teclado
+      if (target && (target.tagName !== 'BUTTON' || target.matches(':focus-visible'))) {
         clearHoverTimer()
         showFor(target)
       }
@@ -1709,175 +1695,106 @@ export function App({ scene, onExposeDebug }: AppProps) {
     const autoSaveMetaLine = [autoSaveTurnPart, autoSaveAgoPart].filter(Boolean).join(' · ')
     return (
       <div class="title-overlay" data-screen="title" data-active="true">
-        <div class="panel-paper title-card">
-          <AzulejoCorner position="tl" size={22} />
-          <AzulejoCorner position="tr" size={22} />
-          <AzulejoCorner position="bl" size={22} />
-          <AzulejoCorner position="br" size={22} />
-          <div class="title-split">
-            {leaderboard && profile ? (
-              <div class="title-showcase">
-                <span class="title-showcase-pill">
-                  Mapa 3D Oficial · Temporada {leaderboard.seasonNumber}
+        <main class="title-menu">
+          <header class="title-brand">
+            <h1 class="logo-text">{t(data, 'app.title')}</h1>
+            <p class="tagline">{t(data, 'app.tagline')}</p>
+          </header>
+          <nav class="title-nav" aria-label="Menu principal">
+            {autoSaveSlot && (
+              <button
+                ref={lobbyPrimaryBtnRef}
+                type="button"
+                class="title-continue"
+                data-action="continue"
+                onClick={() => void loadFromSlot(AUTOSAVE_ID)}
+              >
+                <StateFlag uf={autoSaveTribe?.code ?? 'BR'} width={44} height={30} />
+                <span>
+                  <strong>Continuar</strong>
+                  <small class="num-tabular">
+                    {[autoSaveTribe?.name, autoSaveMetaLine].filter(Boolean).join(' · ')}
+                  </small>
                 </span>
-                <BrazilWarMap
-                  leaderboard={leaderboard}
-                  data={data}
-                  heartStateId={profile.heartStateId}
-                  onSelectState={tribeId => {
-                    setSetupTribeId(tribeId)
-                    setScreen('setup')
-                  }}
-                />
-                <button
-                  type="button"
-                  class="title-guerra-banner"
-                  data-action="open-guerra"
-                  data-hint="Guerra dos Estados|Abra o placar completo dos 27 Estados nesta temporada, pontuação ponderada e seu ranking estadual."
-                  onClick={() => {
-                    setOnlineInitialTab('guerra')
-                    setShowOnlineModal(true)
-                  }}
-                >
-                  <div class="guerra-title">
-                    Guerra dos Estados · 27 Unidades Federativas
-                  </div>
-                  <div class="guerra-row">
-                    <StateFlag uf={leaderboard.champion.uf} width={22} height={15} />
-                    <span>
-                      Líder: <strong class="guerra-leader-name">1º {leaderboard.champion.stateName}</strong>
-                    </span>
-                  </div>
-                  <div class="guerra-row">
-                    <StateFlag uf={data.tribes[profile.heartStateId]?.code ?? 'SP'} width={22} height={15} />
-                    <span>
-                      Seu estado:{' '}
-                      <strong class="guerra-heart-name">
-                        #{leaderboard.standings.find(s => s.tribeId === profile.heartStateId)?.rank ?? '-'}{' '}
-                        {data.tribes[profile.heartStateId]?.name ?? profile.heartStateId}
-                      </strong>
-                    </span>
-                  </div>
-                  <div class="guerra-cta-hint">
-                    Clique num estado 3D para comandá-lo ou aqui para o placar →
-                  </div>
-                </button>
-              </div>
-            ) : (
-              <div class="title-showcase" aria-busy="true" aria-label="Carregando mapa 3D da Guerra dos Estados">
-                <span class="title-showcase-pill">Mapa 3D Oficial · Carregando placar</span>
-                <div class="title-skeleton-stage">Preparando mapa dos 27 Estados</div>
-                <div class="title-skeleton-banner" aria-hidden="true" />
-              </div>
+              </button>
             )}
-            <div class="title-command-col">
-              <div class="title-header-block">
-                <h1 class="logo-text">{t(data, 'app.title')}</h1>
-                <div class="logo-sub">{t(data, 'app.subtitle')}</div>
-              </div>
-              <div class="title-frieze" aria-hidden="true" />
-              <p class="tagline">{t(data, 'app.tagline')}</p>
-              <div class="menu-actions">
-                {autoSaveSlot && (
-                  <button
-                    ref={lobbyPrimaryBtnRef}
-                    type="button"
-                    class="btn-continue-autosave"
-                    data-action="continue"
-                    data-hint="Continuar|Retoma exatamente do último salvamento automático gravado no navegador."
-                    onClick={() => void loadFromSlot(AUTOSAVE_ID)}
-                  >
-                    <span class="autosave-thumb" aria-hidden="true">
-                      <StateFlag uf={autoSaveTribe?.code ?? 'BR'} width={44} height={30} />
-                    </span>
-                    <span class="autosave-copy">
-                      <strong class="autosave-title">
-                        {autoSaveTribe ? `Continuar · ${autoSaveTribe.name}` : 'Continuar partida'}
-                      </strong>
-                      {autoSaveMetaLine && <span class="autosave-meta num-tabular">{autoSaveMetaLine}</span>}
-                    </span>
-                  </button>
-                )}
-                <button
-                  ref={hasAutoSave ? undefined : lobbyPrimaryBtnRef}
-                  type="button"
-                  class={hasAutoSave ? 'btn' : 'btn btn-gold btn-cta'}
-                  data-action="setup"
-                  data-hint="Configurar Nova Partida|Escolha cenário, qualquer um dos 27 Estados (com retrato gerado do líder, traços econômicos e bandeira), tipo de mapa e dificuldade."
-                  onClick={() => setScreen('setup')}
-                >
-                  Configurar Nova Partida
-                </button>
-                <button
-                  type="button"
-                  class="btn btn-positive"
-                  data-action="campaign"
-                  data-hint="Campanha|10 capítulos históricos narrados em cordel (1500 a 1960), objetivos de 3 estrelas e cenários 'E Se?' desbloqueáveis."
-                  onClick={() => setShowCampaignModal(true)}
-                >
-                  Campanha · {totalCampaignStars(campaignProgress)} de 30 ★
-                </button>
-                {saves.length > 0 ? (
-                  <div class="menu-actions-pair">
-                    <button
-                      type="button"
-                      class="btn"
-                      data-action="mods"
-                      data-hint="Modos de Jogo|Acesse Mapa Histórico do Brasil, Modo Épico, Desafio do Dia e Partida por Link."
-                      onClick={() => setShowModsModal(true)}
-                    >
-                      Modos
-                    </button>
-                    <button
-                      type="button"
-                      class="btn"
-                      data-action="load-saves"
-                      data-hint="Carregar Salvamento|Gerencie todos os slots salvos localmente no IndexedDB."
-                      onClick={() => setShowSaveModal(true)}
-                    >
-                      Carregar ({saves.length})
-                    </button>
-                  </div>
-                ) : (
-                  <button
-                    type="button"
-                    class="btn"
-                    data-action="mods"
-                    data-hint="Modos de Jogo|Acesse Mapa Histórico do Brasil, Modo Épico, Desafio do Dia e Partida por Link."
-                    onClick={() => setShowModsModal(true)}
-                  >
-                    Modos
-                  </button>
-                )}
-                <div class="menu-actions-pair">
-                  <button
-                    type="button"
-                    class="btn"
-                    data-action="open-encyclopedia"
-                    data-hint="Enciclopédia Terra Brasilis|Guia completo de regras, 27 Estados, biomas, frota naval, Encantados e controles do mouse/teclado."
-                    data-hint-key="H"
-                    onClick={() => setShowEncyclopediaModal(true)}
-                  >
-                    Enciclopédia
-                  </button>
-                  <button
-                    type="button"
-                    class="btn"
-                    data-action="open-options"
-                    data-hint="Configurações e Acessibilidade|Ajuste volume, qualidade 3D (sombras/nuvens), velocidade das animações, dicas e daltonismo."
-                    data-hint-key="O"
-                    onClick={() => setShowOptionsModal(true)}
-                  >
-                    Configurações
-                  </button>
-                </div>
-              </div>
-              <p class="title-footer">
-                Versão 0.1.0 · 27 Estados · 27 Líderes Históricos · 7 Mapas · Guerra dos Estados 3D
-              </p>
+            <button
+              ref={hasAutoSave ? undefined : lobbyPrimaryBtnRef}
+              type="button"
+              class="title-link"
+              data-action="setup"
+              onClick={() => setScreen('setup')}
+            >
+              Nova partida
+            </button>
+            <button type="button" class="title-link" data-action="campaign" onClick={() => setShowCampaignModal(true)}>
+              Campanha
+              <small class="num-tabular">
+                <Glyph name="star" size={12} /> {totalCampaignStars(campaignProgress)}/30
+              </small>
+            </button>
+            <button type="button" class="title-link" data-action="mods" onClick={() => setShowModsModal(true)}>
+              Modos de jogo
+            </button>
+            {saves.length > 0 && (
+              <button type="button" class="title-link" data-action="load-saves" onClick={() => setShowSaveModal(true)}>
+                Carregar partida <small class="num-tabular">{saves.length}</small>
+              </button>
+            )}
+            <div class="title-nav-minor">
+              <button type="button" data-action="open-encyclopedia" aria-keyshortcuts="H" onClick={() => setShowEncyclopediaModal(true)}>
+                Enciclopédia
+              </button>
+              <button type="button" data-action="open-options" aria-keyshortcuts="O" onClick={() => setShowOptionsModal(true)}>
+                Configurações
+              </button>
             </div>
-          </div>
-        </div>
+          </nav>
+          <span class="title-version num-tabular">Versão 0.1.0</span>
+        </main>
+
+        <aside class="title-war" aria-busy={!(leaderboard && profile)} aria-label="Guerra dos Estados">
+          {leaderboard && profile ? (
+            <>
+              <BrazilWarMap
+                leaderboard={leaderboard}
+                data={data}
+                heartStateId={profile.heartStateId}
+                onSelectState={tribeId => {
+                  setSetupTribeId(tribeId)
+                  setScreen('setup')
+                }}
+              />
+              <button
+                type="button"
+                class="title-war-board"
+                data-action="open-guerra"
+                onClick={() => {
+                  setOnlineInitialTab('guerra')
+                  setShowOnlineModal(true)
+                }}
+              >
+                <span class="title-war-head">
+                  <strong>Guerra dos Estados</strong>
+                  <small>Temporada {leaderboard.seasonNumber}</small>
+                </span>
+                <span class="title-war-row">
+                  <StateFlag uf={leaderboard.champion.uf} width={22} height={15} />
+                  <b class="num-tabular">1º</b> {leaderboard.champion.stateName}
+                </span>
+                <span class="title-war-row is-mine">
+                  <StateFlag uf={data.tribes[profile.heartStateId]?.code ?? 'SP'} width={22} height={15} />
+                  <b class="num-tabular">{leaderboard.standings.find(s => s.tribeId === profile.heartStateId)?.rank ?? '–'}º</b>{' '}
+                  {data.tribes[profile.heartStateId]?.name ?? profile.heartStateId}
+                  <small>seu Estado</small>
+                </span>
+                <span class="title-war-cta">Ver placar completo <Glyph name="arrow" size={14} /></span>
+              </button>
+            </>
+          ) : (
+            <p class="title-war-loading">Carregando o placar dos 27 Estados…</p>
+          )}
+        </aside>
 
         {showOptionsModal && (
           <OptionsModal
@@ -1899,106 +1816,71 @@ export function App({ scene, onExposeDebug }: AppProps) {
             id="modal-mods"
             labelledBy="modal-mods-title"
             backdropProps={{ 'data-modal': 'mods' } as Record<string, string>}
-            cardStyle={{ maxWidth: 640 }}
             onClose={() => setShowModsModal(false)}
           >
-              <div class="context-header modal-header-spaced">
-                <div>
-                  <h2 id="modal-mods-title" class="modal-title-lg">Modos de Jogo</h2>
-                  <div class="modal-sub-muted">
-                    Selecione um modo oficial ou especial de Terra Brasilis
-                  </div>
-                </div>
-                <button type="button" class="btn btn-close-x" aria-label="Fechar" onClick={() => setShowModsModal(false)}>
-                  ✕
-                </button>
-              </div>
-              <div class="mods-grid">
-                <div class="mod-card mod-card-featured">
-                  <div class="mod-card-head">
-                    <strong>Mapa Histórico do Brasil</strong>
-                    <span class="mod-badge">Mod Oficial</span>
-                  </div>
-                  <p class="mod-card-desc">
-                    Mod geográfico em escala fiel do Brasil com os 6 biomas autênticos, rios navegáveis, litoral Atlântico e 27 Estados em 80 turnos.
-                  </p>
-                  <button
-                    class="btn btn-positive"
-                    data-action="play"
-                    data-hint="Mapa Histórico do Brasil|Inicia imediatamente no mod geográfico do Brasil com os 6 biomas, 7 Estados e 80 turnos."
-                    onClick={() => {
-                      setShowModsModal(false)
-                      startMatch({ scenarioId: 'm4_brasil_historico', aiCount: 6 })
-                    }}
-                  >
-                    Jogar Mapa Histórico
-                  </button>
-                </div>
-
-                <div class="mod-card">
-                  <div class="mod-card-head">
-                    <strong>Modo Épico</strong>
-                    <span class="mod-badge">150 Turnos</span>
-                  </div>
-                  <p class="mod-card-desc">
-                    Jornada completa pelas 6 Eras, 36 tecnologias, 7 Maravilhas Nacionais, frota naval moderna e Encantados.
-                  </p>
-                  <button
-                    class="btn btn-gold"
-                    data-action="play-epic"
-                    data-hint="Modo Épico|Campanha longa de 150 turnos atravessando todas as 6 Eras até couraçados, porta-aviões e Brasília."
-                    onClick={() => {
-                      setShowModsModal(false)
-                      startMatch({ scenarioId: 'm3_epico', aiCount: 5 })
-                    }}
-                  >
-                    Jogar Modo Épico
-                  </button>
-                </div>
-
-                <div class="mod-card">
-                  <div class="mod-card-head">
-                    <strong>Desafio do Dia</strong>
-                    <span class="mod-badge">30 Turnos</span>
-                  </div>
-                  <p class="mod-card-desc">
-                    Mapa competitivo com semente única do dia igual para todos os jogadores e placar diário compartilhável.
-                  </p>
-                  <button
-                    class="btn btn-positive"
-                    data-action="daily-challenge"
-                    data-hint="Desafio do Dia|Partida rápida de 30 turnos com a mesma semente diária para todos os jogadores."
-                    onClick={() => {
-                      setShowModsModal(false)
-                      startDailyScenario(createDailyScenario(new Date().toISOString().slice(0, 10), data))
-                    }}
-                  >
-                    Iniciar Desafio do Dia
-                  </button>
-                </div>
-
-                <div class="mod-card">
-                  <div class="mod-card-head">
-                    <strong>Partida por Link</strong>
-                    <span class="mod-badge">Multiplayer</span>
-                  </div>
-                  <p class="mod-card-desc">
-                    Crie ou entre em salas multiplayer ao vivo ou assíncronas (passe a rodada por link ou WhatsApp).
-                  </p>
-                  <button
-                    class="btn"
-                    data-action="link-match"
-                    data-hint="Partida por Link|Abre o lobby de salas online para criar ou ingressar em partidas por convite."
-                    onClick={() => {
-                      setShowModsModal(false)
+            <header class="modal-head">
+              <h2 id="modal-mods-title">Modos de jogo</h2>
+              <button type="button" class="btn btn-close-x" aria-label="Fechar" onClick={() => setShowModsModal(false)}><Glyph name="close" size={18} /></button>
+            </header>
+            <div class="modal-body mode-list">
+              {(
+                [
+                  {
+                    action: 'play',
+                    glyph: 'map',
+                    name: 'Mapa histórico do Brasil',
+                    length: '80 turnos',
+                    desc: 'O Brasil em escala, com os seis biomas, os rios navegáveis e o litoral. Sete Estados em disputa.',
+                    run: () => startMatch({ scenarioId: 'm4_brasil_historico', aiCount: 6 }),
+                  },
+                  {
+                    action: 'play-epic',
+                    glyph: 'hourglass',
+                    name: 'Modo épico',
+                    length: '150 turnos',
+                    desc: 'As seis Eras completas, das canoas aos porta-aviões, com todas as maravilhas e Encantados.',
+                    run: () => startMatch({ scenarioId: 'm3_epico', aiCount: 5 }),
+                  },
+                  {
+                    action: 'daily-challenge',
+                    glyph: 'score',
+                    name: 'Desafio do dia',
+                    length: '30 turnos',
+                    desc: 'O mesmo mapa para todo mundo, trocado a cada dia, com placar para comparar.',
+                    run: () => startDailyScenario(createDailyScenario(new Date().toISOString().slice(0, 10), data)),
+                  },
+                  {
+                    action: 'link-match',
+                    glyph: 'people',
+                    name: 'Partida por link',
+                    length: 'Com amigos',
+                    desc: 'Ao vivo ou passando a rodada por link ou WhatsApp, sem cadastro.',
+                    run: () => {
                       setOnlineInitialTab('salas')
                       setShowOnlineModal(true)
-                    }}
-                  >
-                    Abrir Partida por Link
-                  </button>
-                </div>
-              </div>
+                    },
+                  },
+                ] as Array<{ action: string; glyph: GlyphName; name: string; length: string; desc: string; run: () => void }>
+              ).map(m => (
+                <button
+                  key={m.action}
+                  type="button"
+                  class="mode-row"
+                  data-action={m.action}
+                  onClick={() => {
+                    setShowModsModal(false)
+                    m.run()
+                  }}
+                >
+                  <Glyph name={m.glyph} size={32} />
+                  <span class="mode-copy">
+                    <strong>{m.name}</strong>
+                    <span>{m.desc}</span>
+                  </span>
+                  <span class="mode-length num-tabular">{m.length}</span>
+                </button>
+              ))}
+            </div>
           </DialogModal>
         )}
 
@@ -2037,11 +1919,11 @@ export function App({ scene, onExposeDebug }: AppProps) {
             labelledBy="modal-saves-lobby-title"
             onClose={() => setShowSaveModal(false)}
           >
-              <div class="context-header">
-                <h2 id="modal-saves-lobby-title" class="context-title">Partidas Salvas (IndexedDB)</h2>
-                <button type="button" class="btn btn-close-x" aria-label="Fechar" onClick={() => setShowSaveModal(false)}>✕</button>
+              <div class="modal-head">
+                <h2 id="modal-saves-lobby-title">Partidas salvas</h2>
+                <button type="button" class="btn btn-close-x" aria-label="Fechar" onClick={() => setShowSaveModal(false)}><Glyph name="close" size={18} /></button>
               </div>
-              <div class="prod-list">
+              <div class="modal-body prod-list">
                 {saves.map(slot => (
                   <div key={slot.id} class="prod-item">
                     <div>
@@ -2051,9 +1933,9 @@ export function App({ scene, onExposeDebug }: AppProps) {
                       </div>
                     </div>
                     <div class="modal-actions-inline">
-                      <button class="btn btn-positive" onClick={() => void loadFromSlot(slot.id)}>Carregar</button>
+                      <button class="btn btn-gold" onClick={() => void loadFromSlot(slot.id)}>Carregar</button>
                       <button
-                        class="btn btn-danger"
+                        class="btn btn-quiet"
                         onClick={() =>
                           void deleteSaveSlot(slot.id)
                             .then(refreshSaves)
@@ -2082,136 +1964,87 @@ export function App({ scene, onExposeDebug }: AppProps) {
     const activeMapPreset = SELECTABLE_MAPS.find(m => m.id === setupMapType) ?? SELECTABLE_MAPS[0]!
     return (
       <div class="title-overlay" data-screen="setup" data-active="true">
-        <div class="panel-paper title-card setup-card">
-          <div class="cordel-border">
-            <h2 class="setup-title">
-              Configurar Nova Partida
-            </h2>
-          </div>
-          <div class="form-grid">
-            <label class="form-field">
-              Cenário
-              <select value={setupScenarioId} onChange={e => setSetupScenarioId((e.target as HTMLSelectElement).value)}>
-                {data.scenarioList.filter(sc => sc.kind === 'padrao' || sc.kind === 'epico').map(sc => (
-                  <option key={sc.id} value={sc.id}>{sc.name}</option>
-                ))}
-              </select>
-            </label>
-            <label class="form-field">
-              Sua Tribo (Estado)
-              <select value={setupTribeId} onChange={e => setSetupTribeId((e.target as HTMLSelectElement).value)}>
-                {data.tribeList.map(tr => (
-                  <option key={tr.id} value={tr.id}>{tr.name}</option>
-                ))}
-              </select>
-            </label>
-            <label class="form-field">
-              Oponentes IA ({setupAiCount})
-              <select value={setupAiCount} onChange={e => setSetupAiCount(Number((e.target as HTMLSelectElement).value))}>
-                {[1, 2, 3, 4, 5, 6, 8, 11, 15, 26].filter(n => n < data.tribeList.length).map(n => (
-                  <option key={n} value={n}>{n} {n === 1 ? 'adversário IA' : 'adversários IA'}</option>
-                ))}
-              </select>
-            </label>
-            <label class="form-field">
-              Dificuldade da IA
-              <select value={setupDifficulty} onChange={e => setSetupDifficulty((e.target as HTMLSelectElement).value as DifficultyLevel)}>
-                <option value="facil">Fácil (IA -15% rendimentos)</option>
-                <option value="normal">Normal (Equilibrada)</option>
-                <option value="dificil">Difícil (IA +22% rendimentos)</option>
-              </select>
-            </label>
-          </div>
-
-          {/* Faixa interativa com as 27 bandeiras reais dos Estados Brasileiros */}
-          <div class="state-flag-strip" aria-label="Selecionar Estado pela Bandeira">
-            {data.tribeList.map(tr => (
-              <button
-                key={tr.id}
-                type="button"
-                class={`state-flag-chip ${setupTribeId === tr.id ? 'active' : ''}`}
-                aria-pressed={setupTribeId === tr.id}
-                aria-label={tr.name}
-                data-hint={`${tr.name}|Capital: ${tr.capitalName} · Líder: ${data.heroes[tr.heroId]?.name ?? ''}`}
-                onClick={() => setSetupTribeId(tr.id)}
-              >
-                <StateFlag uf={tr.code} width={22} height={15} />
-              </button>
-            ))}
-          </div>
-
-          {/* Seletor visual de Mapas distintos por geografia e biomas */}
-          <div class="map-selector-section">
-            <div class="map-selector-header">
-              <label class="map-selector-title" htmlFor="select-map-dropdown">
-                Selecione Mapa ({SELECTABLE_MAPS.length} tipos distintos)
-              </label>
-              <select
-                id="select-map-dropdown"
-                aria-label="Selecione Mapa"
-                data-control="map-select"
-                class="map-select-dropdown"
-                value={setupMapType ?? 'continente'}
-                onChange={e => setSetupMapType((e.target as HTMLSelectElement).value as ScenarioDef['mapType'])}
-              >
+        <div class="setup">
+          <header class="setup-head">
+            <h2>Nova partida</h2>
+          </header>
+          <div class="setup-options">
+            <section>
+              <h3>Mapa</h3>
+              <div class="setup-maps" role="group" aria-label="Mapa" data-control="map-select">
                 {SELECTABLE_MAPS.map(mp => (
-                  <option key={mp.id} value={mp.id}>
-                    {mp.name} ({mp.tag})
-                  </option>
+                  <button
+                    key={mp.id}
+                    type="button"
+                    class="setup-map"
+                    aria-pressed={setupMapType === mp.id}
+                    data-map-type={mp.id}
+                    onClick={() => setSetupMapType(mp.id)}
+                  >
+                    <strong>{mp.name}</strong>
+                    <span>{mp.biomesLabel}</span>
+                  </button>
                 ))}
-              </select>
-            </div>
-            <div class="map-selector-grid">
-              {SELECTABLE_MAPS.map(mp => (
+              </div>
+              <p class="setup-note">{activeMapPreset.description}</p>
+            </section>
+            <section>
+              <h3>Regras</h3>
+              <label class="setting">
+                <span class="setting-copy">Cenário</span>
+                <select value={setupScenarioId} onChange={e => setSetupScenarioId((e.target as HTMLSelectElement).value)}>
+                  {data.scenarioList.filter(sc => sc.kind === 'padrao' || sc.kind === 'epico').map(sc => (
+                    <option key={sc.id} value={sc.id}>{sc.name}</option>
+                  ))}
+                </select>
+              </label>
+              <label class="setting">
+                <span class="setting-copy">Adversários</span>
+                <select value={setupAiCount} onChange={e => setSetupAiCount(Number((e.target as HTMLSelectElement).value))}>
+                  {[1, 2, 3, 4, 5, 6, 8, 11, 15, 26].filter(n => n < data.tribeList.length).map(n => (
+                    <option key={n} value={n}>{n} {n === 1 ? 'Estado' : 'Estados'}</option>
+                  ))}
+                </select>
+              </label>
+              <label class="setting">
+                <span class="setting-copy">Dificuldade</span>
+                <select value={setupDifficulty} onChange={e => setSetupDifficulty((e.target as HTMLSelectElement).value as DifficultyLevel)}>
+                  <option value="facil">Fácil: rivais rendem 15% menos</option>
+                  <option value="normal">Normal: em pé de igualdade</option>
+                  <option value="dificil">Difícil: rivais rendem 22% mais</option>
+                </select>
+              </label>
+            </section>
+          </div>
+
+          <div class="setup-state">
+            <h3>Seu Estado</h3>
+            <div class="setup-flags" role="group" aria-label="Escolher Estado">
+              {data.tribeList.map(tr => (
                 <button
-                  key={mp.id}
+                  key={tr.id}
                   type="button"
-                  class={`map-preset-btn ${setupMapType === mp.id ? 'active' : ''}`}
-                  aria-pressed={setupMapType === mp.id}
-                  data-map-type={mp.id}
-                  data-hint={`${mp.name}|${mp.description}`}
-                  onClick={() => setSetupMapType(mp.id)}
+                  class="setup-flag"
+                  aria-pressed={setupTribeId === tr.id}
+                  aria-label={tr.name}
+                  data-hint={`${tr.name}|Capital ${tr.capitalName} · Líder ${data.heroes[tr.heroId]?.name ?? ''}`}
+                  onClick={() => setSetupTribeId(tr.id)}
                 >
-                  <div class="map-preset-top">
-                    <span class="map-preset-name">{mp.name}</span>
-                    <span class="map-preset-tag">{mp.tag}</span>
-                  </div>
-                  <span class="map-preset-biomes">{mp.biomesLabel}</span>
+                  <StateFlag uf={tr.code} width={30} height={20} />
                 </button>
               ))}
             </div>
-            <div class="map-preset-desc-bar">
-              <strong>{activeMapPreset.name}:</strong> {activeMapPreset.description}
-            </div>
+            {previewTribe && previewHero && (
+              <HeroPortrait3D tribe={previewTribe} hero={previewHero} biome={previewBiome} uniqueUnit={previewUnit} />
+            )}
           </div>
 
-          {previewTribe && (
-            previewHero ? (
-              <HeroPortrait3D
-                tribe={previewTribe}
-                hero={previewHero}
-                biome={previewBiome}
-                uniqueUnit={previewUnit}
-              />
-            ) : (
-              <div class="setup-fallback-box">
-                <div><strong>Bônus de {previewTribe.name}:</strong> {previewTribe.bonus.description}</div>
-                <div><strong>Doutrina regional — {REGIONAL_DOCTRINES[previewTribe.region].name}:</strong> {REGIONAL_DOCTRINES[previewTribe.region].rule}</div>
-                {previewUnit && <div><strong>Unidade única:</strong> {previewUnit.name}</div>}
-              </div>
-            )
-          )}
-          <div class="setup-actions-row">
-            <button
-              class="btn btn-gold btn-cta"
-              data-action="start-configured"
-              data-hint="Iniciar Partida|Gera o mapa 3D escolhido com seu Estado e seu Líder histórico no turno 1."
-              onClick={() => startMatch()}
-            >
-              Iniciar Partida
+          <footer class="setup-foot">
+            <button type="button" class="btn btn-quiet" onClick={() => setScreen('title')}>Voltar</button>
+            <button type="button" class="btn btn-gold btn-cta" data-action="start-configured" onClick={() => startMatch()}>
+              Iniciar partida
             </button>
-            <button class="btn" data-hint="Voltar|Retorna à tela inicial de Terra Brasilis." onClick={() => setScreen('title')}>Voltar</button>
-          </div>
+          </footer>
         </div>
         {renderGlobalOverlays()}
       </div>
@@ -2292,6 +2125,16 @@ export function App({ scene, onExposeDebug }: AppProps) {
     }
   }
 
+  const focusCapital = () => {
+    const cap = humanCities.find(c => c.isCapital) ?? humanCities[0]
+    if (!cap) return
+    scene.focusOnCoord(cap.coord)
+    setSelectedCoord(cap.coord)
+    setSelectedUnitId(null)
+    setFolioTab('city')
+    audio.playSfx('page')
+  }
+
   const openDrawer = (setter: (v: boolean) => void) => {
     audio.playSfx('page')
     setter(true)
@@ -2305,9 +2148,6 @@ export function App({ scene, onExposeDebug }: AppProps) {
     }
   }
 
-  const currentTechPct = currentTech && currentTechCost > 0
-    ? Math.min(100, Math.round((humanPlayer.scienceStored / currentTechCost) * 100))
-    : 0
   const totalFoodStored = humanCities.reduce((sum, c) => sum + c.foodStored, 0)
   const totalProdStored = humanCities.reduce((sum, c) => sum + (c.currentProduction?.progress ?? 0), 0)
   const hasTileFeatureOrAction = Boolean(
@@ -2401,384 +2241,67 @@ export function App({ scene, onExposeDebug }: AppProps) {
           computeDefenseBonusPct={computeUnitDefenseBonusPct}
         />
       )}
-      {/* Barra Superior — Hierarquia de Estúdio (Recursos · Era/Turno · Menu Silencioso) */}
-      <div class="hud-top">
-        {/* Esquerda: Brasão + 5 Recursos com números grandes tabulares e sub-faixa de economia */}
-        <div class="hud-left-col">
-          {activeRoom && (
-            <div class="panel-paper room-status-pill">
-              <strong>
-                Sala {activeRoom.summary.roomId} ({activeRoom.summary.turnMode === 'assincrono' ? 'Assíncrona' : 'Ao Vivo'})
-              </strong>
-              <span>Vez de: {humanPlayer.name}</span>
-              <button
-                class="btn btn-compact"
-                onClick={async () => {
-                  try {
-                    await navigator.clipboard.writeText(activeRoom.summary.shareUrl)
-                    pushSystemToast('Link da sala copiado', 'Envie o link para convidar outro jogador.', 'success')
-                  } catch {
-                    pushSystemToast('Link da sala', activeRoom.summary.shareUrl, 'info')
-                  }
-                }}
-              >
-                Copiar Link
-              </button>
-              <button
-                class="btn btn-compact"
-                onClick={async () => {
-                  const code = await services.match.exportRoomShareCode(activeRoom.summary.roomId)
-                  if (code) {
-                    try {
-                      await navigator.clipboard.writeText(code)
-                      pushSystemToast('Código da rodada copiado', 'Envie para o próximo jogador no WhatsApp.', 'success')
-                    } catch {
-                      pushSystemToast('Código gerado', 'Consulte a aba Partida por Link.', 'info')
-                    }
-                  }
-                }}
-              >
-                Passar Rodada
-              </button>
-            </div>
-          )}
-
-          <div class="hud-resources-bar" role="group" aria-label="Recursos do Estado">
-            <div
-              class="hud-state-crest"
-              data-hint={(() => {
-                const h = data.heroes[humanTribe.heroId]
-                const doctrine = REGIONAL_DOCTRINES[humanTribe.region]
-                const doctrineText = `Doutrina ${doctrine.name}: ${doctrine.rule}`
-                if (!h) return `${humanTribe.name}|${doctrineText}`
-                return `Líder: ${h.name} (${humanTribe.name})|${doctrineText} · Bônus: ${humanTribe.bonus.description} · Economia: ${h.economyTrait?.name ?? ''} (${h.economyTrait?.description ?? ''}) · Estratégia: ${h.strategyTrait?.name ?? ''} (${h.strategyTrait?.description ?? ''})`
-              })()}
-            >
-              <StateFlag uf={humanTribe.code} width={28} height={20} />
-              <span class="hud-state-name">{humanTribe.name}</span>
-            </div>
-
-            <div class="hud-res-group">
-              <div
-                class={`hud-res-cell hud-res-food${totalFoodStored < 0 || totalYields.food < 0 ? ' is-alert' : ''}`}
-                tabIndex={0}
-                aria-label={`${t(data, 'hud.food')}: ${totalFoodStored}, ${totalYields.food >= 0 ? 'mais' : 'menos'} ${Math.abs(totalYields.food)} por turno`}
-                data-hint={`Comida (${totalFoodStored} estocado · ${totalYields.food >= 0 ? '+' : ''}${totalYields.food} por turno)|Alimenta suas cidades para aumentar a população e trabalhar mais hexágonos no território.`}
-                data-hint-details={`Cidades (${humanCities.length}):${totalYields.food >= 0 ? '+' : ''}${totalYields.food}/t;Estocado:${totalFoodStored}`}
-              >
-                <FoodArtIcon size={26} />
-                <span class="hud-res-copy">
-                  <span class="hud-res-label">{t(data, 'hud.food')}</span>
-                  <span class="hud-res-nums">
-                    <AnimatedNumber value={totalFoodStored} className="hud-res-value" />
-                    <span class={`hud-res-delta num-tabular${totalYields.food < 0 ? ' is-neg' : ''}`}>{totalYields.food >= 0 ? '+' : ''}{totalYields.food}/t</span>
-                  </span>
-                </span>
-              </div>
-
-              <div
-                class={`hud-res-cell hud-res-prod${totalProdStored < 0 || totalYields.production < 0 ? ' is-alert' : ''}`}
-                tabIndex={0}
-                aria-label={`${t(data, 'hud.production')}: ${totalProdStored}, ${totalYields.production >= 0 ? 'mais' : 'menos'} ${Math.abs(totalYields.production)} por turno`}
-                data-hint={`Produção (${totalProdStored} em andamento · ${totalYields.production >= 0 ? '+' : ''}${totalYields.production} por turno)|Velocidade com que suas cidades treinam unidades e erguem edifícios, distritos e maravilhas.`}
-                data-hint-details={`Cidades (${humanCities.length}):${totalYields.production >= 0 ? '+' : ''}${totalYields.production}/t;Em andamento:${totalProdStored}`}
-              >
-                <ProdArtIcon size={26} />
-                <span class="hud-res-copy">
-                  <span class="hud-res-label">{t(data, 'hud.production')}</span>
-                  <span class="hud-res-nums">
-                    <AnimatedNumber value={totalProdStored} className="hud-res-value" />
-                    <span class={`hud-res-delta num-tabular${totalYields.production < 0 ? ' is-neg' : ''}`}>{totalYields.production >= 0 ? '+' : ''}{totalYields.production}/t</span>
-                  </span>
-                </span>
-              </div>
-
-              <div
-                class={`hud-res-cell hud-res-gold${humanPlayer.gold < 0 || totalYields.gold < 0 ? ' is-alert' : ''}`}
-                tabIndex={0}
-                aria-label={`${t(data, 'hud.gold')}: ${humanPlayer.gold}, ${totalYields.gold >= 0 ? 'mais' : 'menos'} ${Math.abs(totalYields.gold)} por turno`}
-                data-hint={`Tesouro de Ouro (${humanPlayer.gold} no caixa · ${totalYields.gold >= 0 ? '+' : ''}${totalYields.gold} por turno)|Compra obras instantaneamente, moderniza tropas, financia acordos e mantém o exército.`}
-                data-hint-details={`Cidades:+${totalYields.gold}/t;Rotas comerciais:${myTradeRoutes.length};Manutenção:-${supply.upkeep}/t;Suprimento:${supply.used}/${supply.limit}`}
-              >
-                <GoldArtIcon size={26} />
-                <span class="hud-res-copy">
-                  <span class="hud-res-label">{t(data, 'hud.gold')}</span>
-                  <span class="hud-res-nums">
-                    <AnimatedNumber value={humanPlayer.gold} className="hud-res-value" />
-                    <span class={`hud-res-delta num-tabular${totalYields.gold < 0 ? ' is-neg' : ''}`}>{totalYields.gold >= 0 ? '+' : ''}{totalYields.gold}/t</span>
-                  </span>
-                </span>
-              </div>
-
-              <button
-                type="button"
-                class={`hud-res-cell hud-res-science is-interactive${showTechModal ? ' is-open' : ''}${!currentTech && availableTechs.length > 0 ? ' is-ready' : ''}`}
-                data-action="open-tech-res"
-                aria-expanded={showTechModal}
-                aria-controls="modal-tech"
-                aria-label={`Abrir Árvore Tecnológica — ${t(data, 'hud.science')}: ${humanPlayer.scienceStored}, mais ${totalYields.science} por turno. Atalho T`}
-                data-hint={`Árvore Tecnológica (${humanPlayer.scienceStored} Ciência · +${totalYields.science}/turno)|Clique aqui ou pressione T para abrir a linha do tempo tecnológica, acompanhar impulsos (-40%) e escolher sua pesquisa.`}
-                data-hint-details={`Produção científica:+${totalYields.science}/t;Pesquisa atual:${currentTech ? `${currentTech.name} (${humanPlayer.scienceStored}/${currentTechCost})` : 'Nenhuma'}`}
-                data-hint-key="T"
-                onClick={toggleTechModal}
-              >
-                <ScienceArtIcon size={26} />
-                <span class="hud-res-copy">
-                  <span class="hud-res-label">{t(data, 'hud.science')}</span>
-                  <span class="hud-res-nums">
-                    <AnimatedNumber value={humanPlayer.scienceStored} className="hud-res-value" />
-                    <span class="hud-res-delta num-tabular">+{totalYields.science}/t</span>
-                  </span>
-                </span>
-              </button>
-
-              <div
-                class="hud-res-cell hud-res-culture"
-                tabIndex={0}
-                aria-label={`${t(data, 'hud.score')}: ${humanPlayer.score} pontos`}
-                data-hint={`Cultura e Prestígio (${humanPlayer.score} pontos · ${humanPlayer.jeitinhoCharges} cargas de Jeitinho)|Soma maravilhas, território, população, tecnologias e feitos do seu Estado.`}
-                data-hint-details={`Pontuação:${humanPlayer.score} pts;Cargas de Jeitinho:${humanPlayer.jeitinhoCharges}`}
-                data-hint-key="K"
-              >
-                <CultureArtIcon size={26} />
-                <span class="hud-res-copy">
-                  <span class="hud-res-label">{t(data, 'hud.score')}</span>
-                  <span class="hud-res-nums">
-                    <AnimatedNumber value={humanPlayer.score} className="hud-res-value" />
-                    <span class="hud-res-delta num-tabular">pts</span>
-                  </span>
-                </span>
-              </div>
-            </div>
-          </div>
-
-          <div class="hud-economy-ribbon">
-            <span
-              class={`hud-economy-chip num-tabular ${supply.overLimit ? 'hud-supply-warn' : 'hud-supply-ok'}`}
-              data-hint="Suprimento Militar|Limite de tropas sustentadas sem penalidade. Acima do limite, a produção sofre redução — cresça cidades ou erga Quartéis."
-            >
-              Suprimento {supply.used}/{supply.limit}
-            </span>
-            <span
-              class="hud-economy-chip"
-              data-hint="Ciclos do Brasil|No auge, o recurso em alta rende o triplo de ouro. Quando o ciclo vira, ele entra em ressaca por 8 turnos: rende metade e tira 2 de estabilidade das cidades que trabalham 2 ou mais hexágonos dele. Diversifique antes da virada."
-            >
-              {myTradeRoutes.length > 0 && `Rotas ${myTradeRoutes.length} · `}
-              Em alta: {state.economicCycle.activeResources.map(id => data.resources[id]?.name ?? id).join(', ')}
-              {state.economicCycle.announced && ` (vira em ${Math.max(1, state.economicCycle.nextShiftTurn - state.turn)}t)`}
-              {(state.economicCycle.hangoverResources?.length ?? 0) > 0 && state.turn < (state.economicCycle.hangoverUntilTurn ?? 0) && (
-                <span class="hud-cycle-hangover">
-                  {' · Ressaca: '}
-                  {state.economicCycle.hangoverResources!.map(id => data.resources[id]?.name ?? id).join(', ')}
-                  {` (${(state.economicCycle.hangoverUntilTurn ?? 0) - state.turn}t)`}
-                </span>
-              )}
-              {monopolies.length > 0 && ` · Monop. ${monopolies.length}`}
-              {humanPlayer.hegemonyTurns > 0 && ` · Hegem. ${humanPlayer.hegemonyTurns}/${hegemonyNeeded}`}
-            </span>
-            <div
-              class="hud-quality-toggle hud-lens-toggle"
-              role="group"
-              aria-label="Lentes do mapa"
-              data-control="lens-toggle"
-              data-hint="Lentes do Mapa|Rendimentos (Y) mostra comida, produção, ouro e ciência de cada hexágono. Recursos (R) destaca os recursos. Político (P) pinta o território de cada Estado."
-            >
-              <span class="hud-quality-label" aria-hidden="true">Lente</span>
-              {(
-                [
-                  ['yields', 'Rend.', 'Y'],
-                  ['resources', 'Recursos', 'R'],
-                  ['political', 'Político', 'P'],
-                ] as const
-              ).map(([lVal, lLabel, lKey]) => (
-                <button
-                  key={lVal}
-                  type="button"
-                  class={`hud-quality-btn${lensMode === lVal ? ' is-active' : ''}`}
-                  data-lens={lVal}
-                  aria-pressed={lensMode === lVal}
-                  aria-keyshortcuts={lKey}
-                  onClick={() => setLensMode(lensMode === lVal ? 'none' : lVal)}
-                >
-                  {lLabel}
-                </button>
-              ))}
-            </div>
-            {lensMode === 'yields' && (
-              <span class="hud-lens-legend" aria-label="Legenda da lente de rendimentos">
-                <i class="lens-pip is-food" /> Comida
-                <i class="lens-pip is-production" /> Produção
-                <i class="lens-pip is-gold" /> Ouro
-                <i class="lens-pip is-science" /> Ciência
-              </span>
-            )}
-          </div>
-        </div>
-
-        {/* Centro: Placa Estática Era & Turno (destaque não-botão) + Pesquisa */}
-        <div class="hud-center-cluster">
-          <div
-            class="hud-chronicle-plaque"
-            role="status"
-            aria-live="polite"
-            aria-label={`Era ${humanPlayer.era}, ${eraName}, Turno ${state.turn} de ${state.maxTurns}`}
-            data-hint={`Era ${eraRoman} — ${eraName}|Turno atual ${state.turn} de ${state.maxTurns}. Avance na árvore tecnológica para inaugurar a próxima Era.`}
-          >
-            <CompassRoseSvg size={30} />
-            <div class="hud-chronicle-text">
-              <span class="hud-era-label">Era {eraRoman} · {eraName}</span>
-              <span class="hud-turn-readout num-tabular">
-                {t(data, 'hud.turn')} {state.turn} <small class="hud-turn-max">/ {state.maxTurns}</small>
-              </span>
-            </div>
-          </div>
-
-          <button
-            type="button"
-            class={`hud-research-btn${!currentTech ? ' is-idle' : ''}${showTechModal ? ' is-open' : ''}`}
-            data-action="open-tech"
-            aria-expanded={showTechModal}
-            aria-controls="modal-tech"
-            aria-label={
-              currentTech
-                ? `Pesquisa: ${currentTech.name}, ${humanPlayer.scienceStored} de ${currentTechCost}. Atalho T`
-                : 'Escolher pesquisa. Atalho T'
-            }
-            data-hint={
-              currentTech
-                ? `Pesquisa: ${currentTech.name} (${humanPlayer.scienceStored}/${currentTechCost})|Clique ou pressione T para abrir a Árvore de Tecnologias (+${totalYields.science} Ciência/turno).`
-                : 'Escolher pesquisa (T)|Escolha qual tecnologia pesquisar com sua Ciência para liberar unidades, edifícios, distritos e novas Eras.'
-            }
-            onClick={toggleTechModal}
-          >
-            <ScienceArtIcon size={22} />
-            <span class="hud-research-copy">
-              <span class="hud-research-name num-tabular">
-                {currentTech ? (
-                  <>
-                    {currentTech.name}{' '}
-                    <span class="hud-research-progress-num">
-                      {humanPlayer.scienceStored}/{currentTechCost}
-                    </span>
-                  </>
-                ) : (
-                  'Escolher pesquisa'
-                )}
-              </span>
-              <span
-                class="hud-research-bar"
-                role="progressbar"
-                aria-label="Progresso da pesquisa"
-                aria-valuenow={currentTech ? humanPlayer.scienceStored : 0}
-                aria-valuemin={0}
-                aria-valuemax={currentTech ? currentTechCost : 100}
-              >
-                <span class="hud-research-fill" style={{ width: `${currentTech ? currentTechPct : 0}%` }} />
-              </span>
-            </span>
-          </button>
-        </div>
-
-        {/* Direita: Menu Secundário Discreto em Ícones 44×44 + Utilidades no Canto */}
-        <nav class="hud-nav-cluster" aria-label="Menu de Estado e Sistema">
-          <button
-            type="button"
-            class={`hud-icon-btn${showTechModal ? ' is-open' : ''}${!currentTech && availableTechs.length > 0 ? ' is-attention' : ''}`}
-            data-action="nav-tech"
-            aria-label="Árvore Tecnológica"
-            aria-expanded={showTechModal}
-            aria-controls="modal-tech"
-            data-hint="Árvore Tecnológica (T)|Abra a linha do tempo horizontal das Eras, veja pré-requisitos, desbloqueios, impulsos (-40%) e escolha sua pesquisa."
-            data-hint-key="T"
-            onClick={toggleTechModal}
-          >
-            <TechTreeNavIcon />
-            {!currentTech && availableTechs.length > 0 && (
-              <span class="hud-icon-pip" aria-hidden="true">!</span>
-            )}
-          </button>
-          <button
-            type="button"
-            class={`hud-icon-btn${showDiplomacyModal ? ' is-open' : ''}`}
-            aria-label="Diplomacia"
-            aria-expanded={showDiplomacyModal}
-            aria-controls="modal-diplomacy"
-            data-hint="Diplomacia (D)|Declare guerra, proponha paz, abra fronteiras, feche acordos comerciais (+2 Ouro) ou alianças com outros Estados."
-            onClick={() => openDrawer(setShowDiplomacyModal)}
-          >
-            <DiplomacyIcon />
-            {incomingProposals.length > 0 && (
-              <span class="hud-icon-pip num-tabular" aria-label={`${incomingProposals.length} propostas recebidas`}>
-                {incomingProposals.length}
-              </span>
-            )}
-          </button>
-          <button
-            type="button"
-            class={`hud-icon-btn${showCultureModal ? ' is-open' : ''}`}
-            aria-label={`Cultura e Jeitinho (${humanPlayer.jeitinhoCharges})`}
-            aria-expanded={showCultureModal}
-            aria-controls="modal-culture"
-            data-hint={`Cultura & Jeitinho Brasileiro (K)|Você possui ${humanPlayer.jeitinhoCharges} cargas de Jeitinho para ações especiais e acompanha Encantados, Festas e vitórias culturais.`}
-            onClick={() => openDrawer(setShowCultureModal)}
-          >
-            <CultureNavIcon />
-            {humanPlayer.jeitinhoCharges > 0 && (
-              <span class="hud-icon-pip num-tabular">
-                {humanPlayer.jeitinhoCharges > 99 ? '99+' : humanPlayer.jeitinhoCharges}
-              </span>
-            )}
-          </button>
-          <button
-            type="button"
-            class={`hud-icon-btn${showEncyclopediaModal ? ' is-open' : ''}`}
-            data-action="hud-encyclopedia"
-            aria-label="Enciclopédia"
-            aria-expanded={showEncyclopediaModal}
-            aria-controls="modal-encyclopedia"
-            data-hint="Enciclopédia Terra Brasilis (H)|Consulte regras detalhadas, controles do mouse, 27 Estados, biomas, unidades e Encantados."
-            onClick={() => openDrawer(setShowEncyclopediaModal)}
-          >
-            <CodexIcon />
-          </button>
-
-          <span class="hud-nav-divider" aria-hidden="true" />
-
-          <button
-            type="button"
-            class={`hud-icon-btn is-utility${showSaveModal ? ' is-open' : ''}`}
-            aria-label="Salvar ou Carregar"
-            aria-expanded={showSaveModal}
-            aria-controls="modal-saves"
-            data-hint="Salvar / Carregar|Salve manualmente sua partida atual em um slot no navegador ou recarregue partidas anteriores."
-            onClick={() => { void refreshSaves(); openDrawer(setShowSaveModal) }}
-          >
-            <SaveIcon />
-          </button>
-          <button
-            type="button"
-            class="hud-icon-btn is-utility"
-            aria-label={muted ? 'Ativar áudio' : 'Silenciar áudio'}
-            aria-pressed={muted}
-            data-hint={muted ? 'Ativar Áudio|Reativa a trilha regional e os efeitos sonoros do jogo.' : 'Silenciar Áudio|Coloca trilha sonora e efeitos sonoros em mudo.'}
-            onClick={toggleMute}
-          >
-            <SoundIcon muted={muted} />
-          </button>
-          <button
-            type="button"
-            class={`hud-icon-btn is-utility${showOptionsModal ? ' is-open' : ''}`}
-            data-action="hud-options"
-            aria-label="Configurações"
-            aria-expanded={showOptionsModal}
-            aria-controls="modal-options"
-            data-hint="Configurações e Acessibilidade (O)|Configure qualidade gráfica 3D (nuvens/sombras), áudio, velocidade das animações, dicas e filtros de daltonismo."
-            onClick={() => openDrawer(setShowOptionsModal)}
-          >
-            <SettingsIcon />
-          </button>
-        </nav>
-      </div>
+      <HudTopBar
+        state={state}
+        data={data}
+        player={humanPlayer}
+        tribe={humanTribe}
+        yields={totalYields}
+        foodStored={totalFoodStored}
+        prodStored={totalProdStored}
+        cityCount={humanCities.length}
+        tradeRouteCount={myTradeRoutes.length}
+        supply={supply}
+        monopolyCount={monopolies.length}
+        hegemonyNeeded={hegemonyNeeded}
+        proposalCount={incomingProposals.length}
+        eraRoman={eraRoman}
+        eraName={eraName}
+        currentTech={currentTech}
+        currentTechCost={currentTechCost}
+        canChooseTech={availableTechs.length > 0}
+        muted={muted}
+        open={{
+          tech: showTechModal,
+          diplomacy: showDiplomacyModal,
+          culture: showCultureModal,
+          encyclopedia: showEncyclopediaModal,
+        }}
+        onCapital={focusCapital}
+        onTech={toggleTechModal}
+        onDiplomacy={() => openDrawer(setShowDiplomacyModal)}
+        onCulture={() => openDrawer(setShowCultureModal)}
+        onEncyclopedia={() => openDrawer(setShowEncyclopediaModal)}
+        onSaves={() => { void refreshSaves(); openDrawer(setShowSaveModal) }}
+        onToggleMute={toggleMute}
+        onOptions={() => openDrawer(setShowOptionsModal)}
+        onQuit={() => { audio.playSfx('page'); setScreen('title') }}
+        room={
+          activeRoom && {
+            label: `Sala ${activeRoom.summary.roomId}`,
+            mode: activeRoom.summary.turnMode === 'assincrono' ? 'Assíncrona' : 'Ao vivo',
+            turnOf: humanPlayer.name,
+            onCopyLink: async () => {
+              try {
+                await navigator.clipboard.writeText(activeRoom.summary.shareUrl)
+                pushSystemToast('Link da sala copiado', 'Envie o link para convidar outro jogador.', 'success')
+              } catch {
+                pushSystemToast('Link da sala', activeRoom.summary.shareUrl, 'info')
+              }
+            },
+            onPassRound: async () => {
+              const code = await services.match.exportRoomShareCode(activeRoom.summary.roomId)
+              if (!code) return
+              try {
+                await navigator.clipboard.writeText(code)
+                pushSystemToast('Código da rodada copiado', 'Envie para o próximo jogador no WhatsApp.', 'success')
+              } catch {
+                pushSystemToast('Código gerado', 'Consulte a aba Partida por Link.', 'info')
+              }
+            },
+          }
+        }
+      />
 
       {/* Gazeta do Turno (diário editorial em pergaminho agrupado por turno) */}
       <TurnChronicle
@@ -2796,7 +2319,7 @@ export function App({ scene, onExposeDebug }: AppProps) {
 
       {/* Legenda de fala tribal */}
       {subtitle && (
-        <div class="panel-wood subtitle-bar" role="status">
+        <div class="subtitle-bar" role="status">
           {subtitle}
         </div>
       )}
@@ -2829,7 +2352,7 @@ export function App({ scene, onExposeDebug }: AppProps) {
                   class={`folio-tab-btn ${folioTab === 'city' ? 'is-active' : ''}`}
                   onClick={() => { audio.playSfx('page'); setFolioTab('city') }}
                 >
-                  <span class="folio-tab-label">Cidade: {selectedCity.name}</span>
+                  <span class="folio-tab-label">{selectedCity.name}</span>
                 </button>
                 <button
                   type="button"
@@ -2841,7 +2364,7 @@ export function App({ scene, onExposeDebug }: AppProps) {
                   class={`folio-tab-btn ${folioTab === 'unit' ? 'is-active' : ''}`}
                   onClick={() => { audio.playSfx('click'); setFolioTab('unit') }}
                 >
-                  <span class="folio-tab-label">Unidade: {selectedUnitName}</span>
+                  <span class="folio-tab-label">{selectedUnitName}</span>
                 </button>
               </div>
             )}
@@ -2896,7 +2419,7 @@ export function App({ scene, onExposeDebug }: AppProps) {
                       ? 'Fundar Cidade|Consome o Colono para criar uma nova cidade neste hexágono (mínimo 3 hexes de outra cidade, em terra firme).'
                       : `Fundar Cidade (indisponível)|${canFound.reason ?? 'Local inválido para fundar cidade.'}`,
                     variant: 'primary',
-                    icon: <FoundCityCmdIcon size={20} />,
+                    icon: <Glyph name="found" size={22} />,
                     disabled: !canFound.ok,
                     disabledReason: canFound.reason ?? 'Local inválido para fundar cidade.',
                     // proposedShortcut: 'B' (aguarda confirmação futura)
@@ -2919,7 +2442,7 @@ export function App({ scene, onExposeDebug }: AppProps) {
                       ? `${heroDef.abilityName} (indisponível)|${abilReason} ${heroDef.abilityDescription}`
                       : `Habilidade Heroica: ${heroDef.abilityName}|${heroDef.abilityDescription}`,
                     variant: !abilDisabled && !hasGoldPrimary ? 'gold' : 'default',
-                    icon: <HeroAbilityCmdIcon size={20} />,
+                    icon: <Glyph name="ability" size={22} />,
                     disabled: abilDisabled,
                     disabledReason: abilReason,
                     onClick: () => dispatchCommand({ type: 'USE_HERO_ABILITY', playerId: humanPlayer.id, heroUnitId: selectedUnit.id }),
@@ -2940,7 +2463,7 @@ export function App({ scene, onExposeDebug }: AppProps) {
                         label: tradeDests.length === 1 ? 'Rota' : dest.name,
                         hint: `Abrir Rota Comercial → ${dest.name}|Estabelece rota de comércio contínua gerando Ouro por turno para sua cidade de origem.`,
                         variant: useGold ? 'gold' : 'default',
-                        icon: <TradeRouteCmdIcon size={20} />,
+                        icon: <Glyph name="trade" size={22} />,
                         onClick: () =>
                           dispatchCommand({
                             type: 'START_TRADE_ROUTE',
@@ -2957,7 +2480,7 @@ export function App({ scene, onExposeDebug }: AppProps) {
                       label: 'Rota',
                       hint: 'Rota Comercial (indisponível)|Descubra outra cidade no mapa para estabelecer uma rota comercial.',
                       variant: 'default',
-                      icon: <TradeRouteCmdIcon size={20} />,
+                      icon: <Glyph name="trade" size={22} />,
                       disabled: true,
                       disabledReason: 'Descubra outra cidade no mapa para estabelecer uma rota comercial.',
                       onClick: () => {},
@@ -2974,7 +2497,7 @@ export function App({ scene, onExposeDebug }: AppProps) {
                     ? 'Fortificar (já ativa)|Esta unidade já está fortificada (+20% Defesa e cura automática no fim do turno).'
                     : 'Fortificar Posição|+20% de Defesa em combate e cura HP automaticamente no fim do turno (+20 em cidade própria, +10 em território próprio, +5 fora). Zera o movimento restante neste turno.',
                   variant: 'default',
-                  icon: <FortifyCmdIcon size={20} />,
+                  icon: <Glyph name="fortify" size={22} />,
                   disabled: alreadyFortified,
                   disabledReason: alreadyFortified ? 'Unidade já está fortificada nesta posição.' : undefined,
                   // proposedShortcut: 'F' (aguarda confirmação futura)
@@ -2992,7 +2515,7 @@ export function App({ scene, onExposeDebug }: AppProps) {
                         ? `${w.label} (indisponível)|Não é possível construir melhorias em água ou serra.`
                         : w.hint,
                       variant: 'default',
-                      icon: <BuildImprovementCmdIcon size={20} />,
+                      icon: <Glyph name={(IMPROVEMENT_GLYPHS.has(w.id) ? w.id : 'improve') as GlyphName} size={22} />,
                       disabled: invalidTerrain,
                       disabledReason: invalidTerrain ? 'Terreno inválido para construir melhoria.' : undefined,
                       // proposedShortcut: 'I' (aguarda confirmação futura)
@@ -3010,7 +2533,7 @@ export function App({ scene, onExposeDebug }: AppProps) {
                       ? `Estrada (indisponível)|${roadReason}`
                       : 'Construir Estrada|Constrói trilha, estrada real ou ferrovia neste hexágono, reduzindo o custo de movimento das tropas e conectando cidades.',
                     variant: 'default',
-                    icon: <RoadCmdIcon size={20} />,
+                    icon: <Glyph name="road" size={22} />,
                     disabled: roadMaxed,
                     disabledReason: roadMaxed ? roadReason : undefined,
                     // proposedShortcut: 'R' (aguarda confirmação futura)
@@ -3030,7 +2553,7 @@ export function App({ scene, onExposeDebug }: AppProps) {
                         label: pr.name.split(' ')[0] ?? 'Promover',
                         hint: `Promoção: ${pr.name}|${pr.description}`,
                         variant: useGold ? 'gold' : 'default',
-                        icon: <PromoteCmdIcon size={20} />,
+                        icon: <Glyph name="promote" size={22} />,
                         // proposedShortcut: 'P' (aguarda confirmação futura)
                         onClick: () => dispatchCommand({ type: 'PROMOTE_UNIT', playerId: humanPlayer.id, unitId: selectedUnit.id, promotionId: pr.id }),
                       })
@@ -3043,7 +2566,7 @@ export function App({ scene, onExposeDebug }: AppProps) {
                       label: 'Promover',
                       hint: `Promover (indisponível)|${reason}`,
                       variant: 'default',
-                      icon: <PromoteCmdIcon size={20} />,
+                      icon: <Glyph name="promote" size={22} />,
                       disabled: true,
                       disabledReason: reason,
                       // proposedShortcut: 'P' (aguarda confirmação futura)
@@ -3072,7 +2595,7 @@ export function App({ scene, onExposeDebug }: AppProps) {
                         ? `Evoluir para ${nextDef.name} (indisponível)|${upgReason}`
                         : `Modernizar para ${nextDef.name}|Custo: ${goldCost} Ouro. Força ${nextDef.strength}${nextDef.rangedStrength ? ` / Dist. ${nextDef.rangedStrength}` : ''}, Mov ${nextDef.movement}. ${nextDef.description}`,
                       variant: !upgDisabled ? 'primary' : 'default',
-                      icon: <UpgradeCmdIcon size={20} />,
+                      icon: <Glyph name="upgrade" size={22} />,
                       disabled: upgDisabled,
                       disabledReason: upgReason,
                       onClick: () => dispatchCommand({ type: 'UPGRADE_UNIT', playerId: humanPlayer.id, unitId: selectedUnit.id }),
@@ -3091,7 +2614,7 @@ export function App({ scene, onExposeDebug }: AppProps) {
                       ? 'Desmatar Floresta (+20 Prod)|Remove a floresta nativa para ganhar +20 Produção imediata na cidade próxima, mas reduz o bônus defensivo e pode atrair a ira dos Encantados.'
                       : `Desmatar (indisponível)|${deforestReason}`,
                     variant: 'danger',
-                    icon: <DeforestCmdIcon size={20} />,
+                    icon: <Glyph name="deforest" size={22} />,
                     disabled: !hasNativeForest,
                     disabledReason: !hasNativeForest ? deforestReason : undefined,
                     onClick: () => dispatchCommand({ type: 'DEFOREST', playerId: humanPlayer.id, unitId: selectedUnit.id }),
@@ -3152,133 +2675,100 @@ export function App({ scene, onExposeDebug }: AppProps) {
                   id={hasBothCityAndUnit ? 'panel-folio-unit' : undefined}
                   aria-labelledby={hasBothCityAndUnit ? 'tab-folio-unit' : undefined}
                 >
-                  <AzulejoCorner position="tl" size={22} />
-                  <AzulejoCorner position="tr" size={22} />
-
-                  <header class={`context-unit-head ${!isOwnUnit ? 'is-enemy' : ''}`}>
-                    <div class="context-unit-portrait" aria-hidden="true">
-                      <UnitClassIcon unitClass={unitClass} size={24} />
-                    </div>
-                    <div class="context-unit-copy">
-                      <h3 class="context-unit-title">{selectedUnitName}</h3>
-                      <div class="context-unit-sub">
-                        {UNIT_CLASS_LABELS[unitClass]} · Nv. {selectedUnit.level} · {ownerTribe?.name ?? ownerPlayer?.name ?? 'Desconhecido'}
-                      </div>
-                    </div>
-                    {!isOwnUnit ? (
-                      <span class="unit-state-badge is-enemy">Inimigo</span>
-                    ) : (
-                      <span class={`unit-state-badge is-${turnActions.statusKind}`}>
-                        {turnActions.badgeLabel}
-                      </span>
-                    )}
-                  </header>
-
-                  <div class="unit-hp-row">
-                    <div
-                      class={`tb-bar ${hpTone}`}
-                      role="meter"
-                      aria-label={`Vida de ${selectedUnitName}`}
-                      aria-valuenow={selectedUnit.hp}
-                      aria-valuemin={0}
-                      aria-valuemax={selectedUnit.maxHp}
-                    >
-                      <span class="tb-bar-fill" style={{ width: `${hpPct}%` }} />
-                      {attGhostWidth > 0 && (
-                        <span
-                          class="tb-bar-ghost"
-                          style={{ left: `${attGhostLeft}%`, width: `${attGhostWidth}%` }}
-                          aria-hidden="true"
-                        />
-                      )}
-                    </div>
-                    <span class="unit-hp-text">{selectedUnit.hp}/{selectedUnit.maxHp}</span>
-                  </div>
-
-                  {isOwnUnit && (
-                    <section
-                      class={`unit-actions-card is-${turnActions.statusKind}`}
-                      aria-label="Ações da unidade neste turno"
-                      data-unit-action-status={turnActions.statusKind}
-                    >
-                      <div class="unit-actions-head">
-                        <span class="unit-actions-title">Ações no Turno</span>
-                        <span class="unit-actions-counter num-tabular">{turnActions.counterLabel}</span>
-                      </div>
-                      <div class="unit-actions-tracks">
-                        <div class={`unit-action-track${turnActions.moveLeft <= 0 ? ' is-empty' : ''}`}>
-                          <span class="unit-action-track-label">Movimento</span>
-                          <span class="unit-action-pips" aria-hidden="true">
-                            {Array.from({ length: turnActions.moveTotal }).map((_, idx) => (
-                              <span
-                                key={`m-${idx}`}
-                                class={`unit-action-pip is-move${idx < turnActions.moveLeft ? ' is-filled' : ''}`}
-                              />
-                            ))}
-                          </span>
-                          <strong class="unit-action-track-val num-tabular">
-                            {turnActions.moveLeft}/{turnActions.moveTotal}
-                          </strong>
-                        </div>
-                        {turnActions.isMilitary && (
-                          <div class={`unit-action-track${turnActions.attacksLeft <= 0 ? ' is-empty' : ''}`}>
-                            <span class="unit-action-track-label">Ataque</span>
-                            <span class="unit-action-pips" aria-hidden="true">
-                              {Array.from({ length: turnActions.attacksTotal }).map((_, idx) => (
-                                <span
-                                  key={`a-${idx}`}
-                                  class={`unit-action-pip is-attack${idx < turnActions.attacksLeft ? ' is-filled' : ''}`}
-                                />
-                              ))}
-                            </span>
-                            <strong class="unit-action-track-val num-tabular">
-                              {turnActions.attacksLeft}/{turnActions.attacksTotal}
-                            </strong>
-                          </div>
+                  <header class={`unit-head${!isOwnUnit ? ' is-enemy' : ''}`}>
+                    <UnitPortrait
+                      kind={selectedUnit.isHero ? 'm' : 'u'}
+                      id={selectedUnit.isHero ? (selectedUnit.heroId ?? '') : selectedUnit.defId}
+                      unitClass={unitClass}
+                      className="unit-head-portrait"
+                    />
+                    <div class="unit-head-copy">
+                      <h3 class="unit-head-name">{selectedUnitName}</h3>
+                      <div class="unit-head-sub">
+                        <span>{UNIT_CLASS_LABELS[unitClass]}</span>
+                        <span>Nível {selectedUnit.level}</span>
+                        {!isOwnUnit && (
+                          <span class="unit-head-foe">{ownerTribe?.name ?? ownerPlayer?.name ?? 'Desconhecido'}</span>
+                        )}
+                        {isOwnUnit && turnActions.statusKind !== 'ready' && (
+                          <span class={`unit-head-state is-${turnActions.statusKind}`}>{turnActions.badgeLabel}</span>
                         )}
                       </div>
-                      <p class="unit-actions-note">{turnActions.detailNote}</p>
-                    </section>
-                  )}
-
-                  <dl class="unit-stats-grid">
-                    {turnActions.isMilitary && isOwnUnit ? (
-                      <div class="unit-stat-item">
-                        <dt>Alcance</dt>
-                        <dd>{unitRange} hex</dd>
+                      <div class="unit-hp-row">
+                        <div
+                          class={`tb-bar ${hpTone}`}
+                          role="meter"
+                          aria-label={`Vida de ${selectedUnitName}`}
+                          aria-valuenow={selectedUnit.hp}
+                          aria-valuemin={0}
+                          aria-valuemax={selectedUnit.maxHp}
+                        >
+                          <span class="tb-bar-fill" style={{ width: `${hpPct}%` }} />
+                          {attGhostWidth > 0 && (
+                            <span
+                              class="tb-bar-ghost"
+                              style={{ left: `${attGhostLeft}%`, width: `${attGhostWidth}%` }}
+                              aria-hidden="true"
+                            />
+                          )}
+                        </div>
+                        <span class="unit-hp-text num-tabular">{selectedUnit.hp}/{selectedUnit.maxHp}</span>
                       </div>
-                    ) : (
-                      <div class={`unit-stat-item ${selectedUnit.movement <= 0 ? 'is-muted' : ''}`}>
-                        <dt>Movimento</dt>
-                        <dd>{selectedUnit.movement}/{selectedUnit.maxMovement}</dd>
+                    </div>
+                  </header>
+
+                  <dl
+                    class="unit-stats num-tabular"
+                    data-unit-action-status={isOwnUnit ? turnActions.statusKind : undefined}
+                  >
+                    <div
+                      class={`unit-stat${selectedUnit.movement <= 0 ? ' is-empty' : ''}`}
+                      data-hint={`Movimento|${selectedUnit.movement} de ${selectedUnit.maxMovement} pontos neste turno.${isOwnUnit ? ` ${turnActions.detailNote} Botão direito do mouse move ou ataca.` : ''}`}
+                    >
+                      <dt><Glyph name="move" size={16} /><span class="sr-only">Movimento</span></dt>
+                      <dd>{selectedUnit.movement}<small>/{selectedUnit.maxMovement}</small></dd>
+                    </div>
+                    {turnActions.isMilitary && (
+                      <div
+                        class={`unit-stat${isOwnUnit && turnActions.attacksLeft <= 0 ? ' is-empty' : ''}`}
+                        data-hint={`Ataques|${turnActions.attacksLeft} de ${turnActions.attacksTotal} neste turno.`}
+                      >
+                        <dt><Glyph name="attack" size={16} /><span class="sr-only">Ataques</span></dt>
+                        <dd>{turnActions.attacksLeft}<small>/{turnActions.attacksTotal}</small></dd>
                       </div>
                     )}
-                    <div class="unit-stat-item">
-                      <dt>Força</dt>
-                      <dd>{strengthLabel}</dd>
-                    </div>
-                    <div class="unit-stat-item">
-                      <dt>XP</dt>
-                      <dd>{xpLabel}</dd>
-                    </div>
-                    <div class="unit-stat-item">
-                      <dt>Defesa</dt>
+                    {(unitStrength > 0 || rangedStrength > 0) && (
+                      <div class="unit-stat" data-hint={rangedStrength > 0 ? 'Força|Corpo a corpo / à distância.' : 'Força|Força base em combate.'}>
+                        <dt><Glyph name="infantaria" size={16} /><span class="sr-only">Força</span></dt>
+                        <dd>{strengthLabel}</dd>
+                      </div>
+                    )}
+                    {unitRange > 1 && (
+                      <div class="unit-stat" data-hint={`Alcance|Atinge alvos a até ${unitRange} hexágonos.`}>
+                        <dt><Glyph name="range" size={16} /><span class="sr-only">Alcance</span></dt>
+                        <dd>{unitRange}</dd>
+                      </div>
+                    )}
+                    <div class="unit-stat" data-hint="Defesa|Bônus do terreno, da fortificação e das promoções nesta posição.">
+                      <dt><Glyph name="fortify" size={16} /><span class="sr-only">Defesa</span></dt>
                       <dd>{defBonusPct > 0 ? `+${defBonusPct}%` : '0%'}</dd>
                     </div>
+                    {turnActions.isMilitary && (
+                      <div class="unit-stat" data-hint="Experiência|Combates rendem experiência; ao subir de nível a unidade pode ser promovida.">
+                        <dt><Glyph name="xp" size={16} /><span class="sr-only">Experiência</span></dt>
+                        <dd>{xpLabel}</dd>
+                      </div>
+                    )}
+                    {selectedUnit.buildCharges > 0 && (
+                      <div class="unit-stat" data-hint="Cargas|Cada melhoria no terreno gasta uma carga.">
+                        <dt><Glyph name="improve" size={16} /><span class="sr-only">Cargas</span></dt>
+                        <dd>{selectedUnit.buildCharges}</dd>
+                      </div>
+                    )}
                   </dl>
 
-                  {(selectedUnit.promotions.length > 0 || selectedUnit.buildCharges > 0) && (
-                    <div class="unit-meta-line num-tabular">
-                      {selectedUnit.buildCharges > 0 && <span>Cargas restantes: {selectedUnit.buildCharges}</span>}
-                      {selectedUnit.promotions.length > 0 && <span>Promoções: {selectedUnit.promotions.join(', ')}</span>}
-                    </div>
-                  )}
-
-                  {isOwnUnit && (
-                    <div class="controls-hint-bar">
-                      <span><strong>Botão Direito:</strong> Mover (dourado) / Atacar (vermelho)</span>
-                      <span><strong>Arrastar Direito:</strong> Girar câmera</span>
-                    </div>
+                  {selectedUnit.promotions.length > 0 && (
+                    <div class="unit-meta-line">Promoções: {selectedUnit.promotions.join(', ')}</div>
                   )}
 
                   {isOwnUnit && unitCommands.length > 0 && (
@@ -3299,7 +2789,7 @@ export function App({ scene, onExposeDebug }: AppProps) {
                               aria-controls="unit-cmd-more-menu"
                               onClick={() => setShowMoreCommands(v => !v)}
                             >
-                              <MoreUiIcon size={20} />
+                              <Glyph name="more" size={22} />
                               <span class="cmd-btn-label">Mais</span>
                             </button>
                           </span>
@@ -3321,10 +2811,10 @@ export function App({ scene, onExposeDebug }: AppProps) {
 
                   {combatPreview && (
                     <div class="combat-preview-box">
-                      <strong>{t(data, 'panel.combatPreview')} vs {combatPreview.targetName}</strong>
+                      <div class="combat-preview-title"><Glyph name="attack" size={16} /> {combatPreview.targetName}</div>
                       {combatPreview.isGarrisonGuard && (
                         <div class="garrison-shield-pill">
-                          GUARNIÇÃO PROTEGENDO A CIDADE — derrote a unidade antes de reduzir o HP da cidade
+                          A guarnição protege a cidade: derrote a unidade antes de atingir as muralhas.
                         </div>
                       )}
                       <div class="combat-preview-hp">
@@ -3349,8 +2839,11 @@ export function App({ scene, onExposeDebug }: AppProps) {
                       </div>
                       {combatPreview.preview.canAttack ? (
                         <>
-                          <div class="num-tabular">Força: {combatPreview.preview.attackerStrength} vs {combatPreview.preview.defenderStrength}</div>
-                          <div class="num-tabular">Dano esperado: {combatPreview.preview.expectedDefenderDamage} · Contra-ataque: {combatPreview.preview.expectedAttackerDamage}</div>
+                          <dl class="combat-preview-odds num-tabular">
+                            <div><dt>Força</dt><dd>{combatPreview.preview.attackerStrength} × {combatPreview.preview.defenderStrength}</dd></div>
+                            <div><dt>Causa</dt><dd class="is-good">{combatPreview.preview.expectedDefenderDamage}</dd></div>
+                            <div><dt>Sofre</dt><dd class="is-bad">{combatPreview.preview.expectedAttackerDamage}</dd></div>
+                          </dl>
                         </>
                       ) : (
                         <div class="combat-preview-reason">{combatPreview.preview.reason ?? 'Alvo fora do alcance.'}</div>
@@ -3364,7 +2857,8 @@ export function App({ scene, onExposeDebug }: AppProps) {
             {selectedFreePeople && (
               <div class={`context-subsection${selectedUnit ? ' has-top-gap' : ''}`}>
                 <div class="context-header">
-                  <span class="context-title">{selectedFreePeople.name} ({selectedFreePeople.type})</span>
+                  <span class="context-title">{selectedFreePeople.name} </span>
+                  <span class="context-kicker">Povo livre · {selectedFreePeople.type}</span>
                 </div>
                 <div class="unit-hp-row">
                   <div
@@ -3390,7 +2884,7 @@ export function App({ scene, onExposeDebug }: AppProps) {
                       class="btn cmd-btn"
                       onClick={() => dispatchCommand({ type: 'INTERACT_FREE_PEOPLE', playerId: humanPlayer.id, freePeopleId: selectedFreePeople.id, action: 'comerciar' })}
                     >
-                      <TradeRouteCmdIcon size={20} />
+                      <Glyph name="trade" size={22} />
                       <span class="cmd-btn-label">Comerciar</span>
                     </button>
                   </span>
@@ -3409,7 +2903,7 @@ export function App({ scene, onExposeDebug }: AppProps) {
                       title={selectedFreePeople.allyId === humanPlayer.id ? 'Este Povo Livre já é seu aliado.' : undefined}
                       onClick={() => dispatchCommand({ type: 'INTERACT_FREE_PEOPLE', playerId: humanPlayer.id, freePeopleId: selectedFreePeople.id, action: 'aliar' })}
                     >
-                      <InteractCmdIcon size={20} />
+                      <Glyph name="diplomacy" size={22} />
                       <span class="cmd-btn-label">Aliar</span>
                     </button>
                   </span>
@@ -3419,7 +2913,7 @@ export function App({ scene, onExposeDebug }: AppProps) {
                       class="btn cmd-btn btn-danger"
                       onClick={() => dispatchCommand({ type: 'INTERACT_FREE_PEOPLE', playerId: humanPlayer.id, freePeopleId: selectedFreePeople.id, action: 'atacar' })}
                     >
-                      <AttackCmdIcon size={20} />
+                      <Glyph name="attack" size={22} />
                       <span class="cmd-btn-label">Atacar</span>
                     </button>
                   </span>
@@ -3435,7 +2929,8 @@ export function App({ scene, onExposeDebug }: AppProps) {
               return (
                 <div class={`context-subsection${showUnitSection ? ' is-divided' : ''}`}>
                   <div class="context-header">
-                    <span class="context-title">Encantado: {encDef.name}</span>
+                    <UnitPortrait kind="e" id={selEnc.defId} unitClass="heroi" className="unit-head-portrait" />
+                    <span class="context-title">{encDef.name}</span>
                   </div>
                   <div class="unit-hp-row">
                     <div
@@ -3460,7 +2955,7 @@ export function App({ scene, onExposeDebug }: AppProps) {
                           class="btn cmd-btn btn-positive"
                           onClick={() => dispatchCommand({ type: 'INTERACT_ENCHANTED', playerId: humanPlayer.id, enchantedId: selEnc.id, action: 'pacto', unitId: selectedUnit?.id })}
                         >
-                          <InteractCmdIcon size={20} />
+                          <Glyph name="diplomacy" size={22} />
                           <span class="cmd-btn-label">Pacto</span>
                         </button>
                       </span>
@@ -3472,7 +2967,7 @@ export function App({ scene, onExposeDebug }: AppProps) {
                           class="btn cmd-btn btn-gold"
                           onClick={() => dispatchCommand({ type: 'INTERACT_ENCHANTED', playerId: humanPlayer.id, enchantedId: selEnc.id, action: 'tributo', unitId: selectedUnit?.id })}
                         >
-                          <HeroAbilityCmdIcon size={20} />
+                          <Glyph name="ability" size={22} />
                           <span class="cmd-btn-label">Tributo</span>
                         </button>
                       </span>
@@ -3484,7 +2979,7 @@ export function App({ scene, onExposeDebug }: AppProps) {
                           class="btn cmd-btn btn-gold"
                           onClick={() => dispatchCommand({ type: 'INTERACT_ENCHANTED', playerId: humanPlayer.id, enchantedId: selEnc.id, action: 'capturar', unitId: selectedUnit?.id })}
                         >
-                          <HeroAbilityCmdIcon size={20} />
+                          <Glyph name="ability" size={22} />
                           <span class="cmd-btn-label">Capturar</span>
                         </button>
                       </span>
@@ -3495,7 +2990,7 @@ export function App({ scene, onExposeDebug }: AppProps) {
                         class="btn cmd-btn btn-danger"
                         onClick={() => dispatchCommand({ type: 'INTERACT_ENCHANTED', playerId: humanPlayer.id, enchantedId: selEnc.id, action: 'atacar', unitId: selectedUnit?.id })}
                       >
-                        <AttackCmdIcon size={20} />
+                        <Glyph name="attack" size={22} />
                         <span class="cmd-btn-label">Enfrentar</span>
                       </button>
                     </span>
@@ -3571,42 +3066,12 @@ export function App({ scene, onExposeDebug }: AppProps) {
             })()}
           </section>
         ) : (
-          <div class="hud-quick-dock">
-            <button
-              class="btn"
-              data-hint="Focar Capital (C)|Centraliza a câmera 3D na sua capital e abre o menu da cidade."
-              onClick={() => {
-                const cap = humanCities[0]
-                if (cap) {
-                  scene.focusOnCoord(cap.coord)
-                  setSelectedCoord(cap.coord)
-                  setSelectedUnitId(null)
-                  setFolioTab('city')
-                  audio.playSfx('page')
-                }
-              }}
-            >
-              Capital
-            </button>
-            <button
-              class="btn"
-              data-hint="Próxima Unidade (N / Tab)|Seleciona e centraliza a câmera na próxima unidade que ainda possui movimento neste turno."
-              onClick={focusNextIdleUnit}
-            >
-              Próx. Unidade (N)
-            </button>
-            <button
-              class="btn"
-              data-hint="Menu Principal|Retorna ao menu inicial de Terra Brasilis (sua partida fica salva no autosave)."
-              onClick={() => { audio.playSfx('page'); setScreen('title') }}
-            >
-              Menu
-            </button>
-          </div>
+          <span />
         )}
 
         <div class="hud-bottom-right">
           <div class="minimap-desktop-slot">
+            <LensStrip mode={lensMode} onChange={setLensMode} />
             <Minimap
               state={state}
               viewerPlayerId={humanPlayer.id}
@@ -3624,7 +3089,7 @@ export function App({ scene, onExposeDebug }: AppProps) {
             aria-controls="modal-mobile-map"
             onClick={() => openDrawer(setShowMobileMap)}
           >
-            Mapa
+            <Glyph name="map" size={22} />
           </button>
           <EndTurnSeal
             turn={state.turn}
@@ -3652,10 +3117,11 @@ export function App({ scene, onExposeDebug }: AppProps) {
           cardStyle={{ width: 'min(420px, 94vw)' }}
           onClose={() => setShowMobileMap(false)}
         >
-          <div class="context-header">
-            <h2 id="modal-mobile-map-title" class="context-title">Mapa Estratégico</h2>
-            <button type="button" class="btn btn-close-x" aria-label="Fechar" onClick={() => setShowMobileMap(false)}>✕</button>
+          <div class="modal-head">
+            <h2 id="modal-mobile-map-title">Mapa</h2>
+            <button type="button" class="btn btn-close-x" aria-label="Fechar" onClick={() => setShowMobileMap(false)}><Glyph name="close" size={18} /></button>
           </div>
+          <LensStrip mode={lensMode} onChange={setLensMode} />
           <Minimap
             state={state}
             viewerPlayerId={humanPlayer.id}
@@ -3692,9 +3158,9 @@ export function App({ scene, onExposeDebug }: AppProps) {
           labelledBy="modal-diplomacy-title"
           onClose={() => setShowDiplomacyModal(false)}
         >
-            <div class="context-header">
-              <h2 id="modal-diplomacy-title" class="context-title">Diplomacia entre Estados</h2>
-              <button type="button" class="btn btn-close-x" aria-label="Fechar" onClick={() => setShowDiplomacyModal(false)}>✕</button>
+            <div class="modal-head">
+              <h2 id="modal-diplomacy-title">Diplomacia</h2>
+              <button type="button" class="btn btn-close-x" aria-label="Fechar" onClick={() => setShowDiplomacyModal(false)}><Glyph name="close" size={18} /></button>
             </div>
             {incomingProposals.length > 0 && (
               <div class="diplomacy-incoming" role="region" aria-label="Propostas recebidas">
@@ -3728,7 +3194,7 @@ export function App({ scene, onExposeDebug }: AppProps) {
                 })}
               </div>
             )}
-            <div class="prod-list">
+            <div class="modal-body diplo-list">
               {state.players
                 .filter(p => p.id !== humanPlayer.id)
                 .map(other => {
@@ -3747,30 +3213,30 @@ export function App({ scene, onExposeDebug }: AppProps) {
                   }
                   const hPaz = proposalHint('paz', 'Paz')
                   const hFront = proposalHint('fronteiras', 'Fronteiras abertas')
-                  const hCom = proposalHint('comercio', 'Acordo comercial')
+                  const hCom = proposalHint('comercio', 'Acordo comercial (+2 de ouro por turno)')
                   const hAli = proposalHint('alianca', 'Aliança')
                   const badgeClass =
                     rel === 'guerra' ? 'badge-war' : rel === 'alianca' || rel === 'paz' || rel === 'acordo_comercial' ? 'badge-peace' : 'badge-neutral'
                   return (
-                    <div key={other.id} class="prod-item">
-                      <div>
-                        <div class="diplomacy-meta-row">
-                          <StateFlag uf={data.tribes[other.tribeId]?.code ?? 'SP'} width={24} height={16} />
+                    <article key={other.id} class={`diplo-row${other.alive ? '' : ' is-out'}`}>
+                      <StateFlag uf={data.tribes[other.tribeId]?.code ?? 'SP'} width={42} height={29} />
+                      <div class="diplo-copy">
+                        <div class="diplo-name">
                           <strong>{other.name}</strong>
-                          <span class="modal-sub-muted">
-                            {!other.alive ? '(Eliminada)' : `Pontos: ${other.score} · Era ${other.era}`}
+                          <span class="num-tabular">
+                            {!other.alive ? 'Eliminado' : `Prestígio ${other.score} · Era ${other.era}`}
                           </span>
                         </div>
-                        <div class="diplomacy-status-row">
-                          <span class={`badge-status ${badgeClass}`}>{rel.toUpperCase()}</span>
+                        <div class="diplo-status">
+                          <span class={`badge-status ${badgeClass}`}>{DIPLO_LABEL[rel] ?? rel}</span>
                           {(humanPlayer.diplomacy[other.id]?.peaceCooldown ?? 0) > 0 && (
-                            <span class="diplomacy-truce-note">
-                              Trégua ({humanPlayer.diplomacy[other.id]!.peaceCooldown}t)
+                            <span class="diplo-truce">
+                              trégua por {humanPlayer.diplomacy[other.id]!.peaceCooldown}t
                             </span>
                           )}
                           {other.alive && (
                             <span
-                              class={`diplomacy-relation ${relTone}`}
+                              class={`diplo-relation ${relTone}`}
                               data-hint={`Relação com ${other.name}: ${fmtSigned(relInfo.total)}|Vai de -100 a +100 e decide o que este Estado aceita. ${relInfo.reasons.length > 0 ? relInfo.reasons.map(r => `${r.label} ${fmtSigned(r.value)}`).join(' · ') : 'Sem histórico entre vocês ainda.'}`}
                             >
                               Relação <strong class="num-tabular">{fmtSigned(relInfo.total)}</strong>
@@ -3778,7 +3244,7 @@ export function App({ scene, onExposeDebug }: AppProps) {
                           )}
                         </div>
                         {other.alive && relInfo.reasons.length > 0 && (
-                          <ul class="diplomacy-reasons">
+                          <ul class="diplo-reasons">
                             {relInfo.reasons.map((r, i) => (
                               <li key={i} class={r.value >= 0 ? 'is-good' : 'is-bad'}>
                                 <span>{r.label}</span>
@@ -3789,22 +3255,14 @@ export function App({ scene, onExposeDebug }: AppProps) {
                         )}
                       </div>
                       {other.alive && (
-                        <div class="modal-actions-inline">
-                          {rel !== 'guerra' ? (
-                            <button
-                              class="btn btn-danger btn-compact"
-                              disabled={(humanPlayer.diplomacy[other.id]?.peaceCooldown ?? 0) > 0}
-                              onClick={() => dispatchCommand({ type: 'DIPLOMACY_ACTION', playerId: humanPlayer.id, targetPlayerId: other.id, action: 'guerra' })}
-                            >
-                              Declarar Guerra
-                            </button>
-                          ) : (
+                        <div class="diplo-actions">
+                          {rel === 'guerra' && (
                             <button
                               class={`btn btn-positive btn-compact${hPaz.ok ? '' : ' is-unlikely'}`}
                               data-hint={hPaz.hint}
                               onClick={() => dispatchCommand({ type: 'DIPLOMACY_ACTION', playerId: humanPlayer.id, targetPlayerId: other.id, action: 'paz' })}
                             >
-                              Propor Paz
+                              Propor paz
                             </button>
                           )}
                           {rel !== 'guerra' && rel !== 'fronteiras_abertas' && rel !== 'alianca' && (
@@ -3822,21 +3280,30 @@ export function App({ scene, onExposeDebug }: AppProps) {
                               data-hint={hCom.hint}
                               onClick={() => dispatchCommand({ type: 'DIPLOMACY_ACTION', playerId: humanPlayer.id, targetPlayerId: other.id, action: 'comercio' })}
                             >
-                              Comércio (+2o)
+                              Comércio
                             </button>
                           )}
                           {rel !== 'guerra' && rel !== 'alianca' && (
                             <button
-                              class={`btn btn-gold btn-compact${hAli.ok ? '' : ' is-unlikely'}`}
+                              class={`btn btn-compact${hAli.ok ? '' : ' is-unlikely'}`}
                               data-hint={hAli.hint}
                               onClick={() => dispatchCommand({ type: 'DIPLOMACY_ACTION', playerId: humanPlayer.id, targetPlayerId: other.id, action: 'alianca' })}
                             >
                               Aliança
                             </button>
                           )}
+                          {rel !== 'guerra' && (
+                            <button
+                              class="btn btn-compact is-war"
+                              disabled={(humanPlayer.diplomacy[other.id]?.peaceCooldown ?? 0) > 0}
+                              onClick={() => dispatchCommand({ type: 'DIPLOMACY_ACTION', playerId: humanPlayer.id, targetPlayerId: other.id, action: 'guerra' })}
+                            >
+                              Declarar guerra
+                            </button>
+                          )}
                         </div>
                       )}
-                    </div>
+                    </article>
                   )
                 })}
             </div>
@@ -3850,13 +3317,13 @@ export function App({ scene, onExposeDebug }: AppProps) {
           labelledBy="modal-saves-title"
           onClose={() => setShowSaveModal(false)}
         >
-            <div class="context-header">
-              <h2 id="modal-saves-title" class="context-title">Salvar e Carregar (IndexedDB)</h2>
-              <button type="button" class="btn btn-close-x" aria-label="Fechar" onClick={() => setShowSaveModal(false)}>✕</button>
+            <div class="modal-head">
+              <h2 id="modal-saves-title">Salvar e carregar</h2>
+              <button type="button" class="btn btn-close-x" aria-label="Fechar" onClick={() => setShowSaveModal(false)}><Glyph name="close" size={18} /></button>
             </div>
             <div class="modal-actions-row">
               <button
-                class="btn btn-positive"
+                class="btn btn-gold"
                 data-action="save-slot"
                 onClick={async () => {
                   try {
@@ -3869,7 +3336,7 @@ export function App({ scene, onExposeDebug }: AppProps) {
                   }
                 }}
               >
-                Salvar Novo Slot
+                Salvar partida
               </button>
               <button
                 type="button"
@@ -3880,10 +3347,10 @@ export function App({ scene, onExposeDebug }: AppProps) {
                   void refreshSaves()
                 }}
               >
-                Voltar ao Menu
+                Menu principal
               </button>
             </div>
-            <div class="prod-list">
+            <div class="modal-body prod-list">
               {saves.map(slot => (
                 <div key={slot.id} class="prod-item">
                   <div>
@@ -3893,9 +3360,9 @@ export function App({ scene, onExposeDebug }: AppProps) {
                     </div>
                   </div>
                   <div class="modal-actions-inline">
-                    <button class="btn btn-positive" onClick={() => void loadFromSlot(slot.id)}>Carregar</button>
+                    <button class="btn btn-gold" onClick={() => void loadFromSlot(slot.id)}>Carregar</button>
                     <button
-                      class="btn btn-danger"
+                      class="btn btn-quiet"
                       onClick={() =>
                         void deleteSaveSlot(slot.id)
                           .then(refreshSaves)
@@ -3950,45 +3417,44 @@ export function App({ scene, onExposeDebug }: AppProps) {
         <DialogModal
           id="modal-cordel-opening"
           labelledBy="modal-cordel-opening-title"
-          cardStyle={{ maxWidth: 620, textAlign: 'center' }}
+          cardClassName="is-opening"
           onClose={() => setOpeningScenario(null)}
         >
-            <div class="cordel-border cordel-opening-box">
-              <div class="cordel-period-kicker">{openingScenario.period}</div>
-              <h2 id="modal-cordel-opening-title" class="cordel-opening-title">{openingScenario.name}</h2>
-              <div class="cordel-stanza-body">
-                {openingScenario.openingCordel?.map((line, i) => <div key={i}>{line}</div>)}
-              </div>
-            </div>
-            {openingScenario.objectives && openingScenario.objectives.length > 0 && (
-              <div class="cordel-objectives-box">
-                <strong>Objetivos do Capítulo (até 3 ★):</strong>
-                {openingScenario.objectives.map(o => (
-                  <div key={o.id} class="cordel-objective-item">
-                    {o.primary ? '★ Principal: ' : '☆ Opcional: '}
-                    {o.description}
-                  </div>
-                ))}
-              </div>
-            )}
-            <div class="modal-actions-center">
-              <button
-                class="btn"
-                onClick={() => {
-                  if (typeof window !== 'undefined' && 'speechSynthesis' in window && openingScenario.openingCordel) {
-                    window.speechSynthesis.cancel()
-                    const utt = new SpeechSynthesisUtterance(openingScenario.openingCordel.join(' '))
-                    utt.lang = 'pt-BR'
-                    window.speechSynthesis.speak(utt)
-                  }
-                }}
-              >
-                Ouvir Cordel
-              </button>
-              <button class="btn btn-positive" onClick={() => setOpeningScenario(null)}>
-                Iniciar Capítulo
-              </button>
-            </div>
+          <p class="modal-sub-muted">
+            {[openingScenario.chapterNumber ? `Capítulo ${openingScenario.chapterNumber}` : '', openingScenario.period].filter(Boolean).join(' · ')}
+          </p>
+          <h2 id="modal-cordel-opening-title" class="opening-title">{chapterTitle(openingScenario.name)}</h2>
+          <div class="cordel">{openingScenario.openingCordel?.map((line, i) => <div key={i}>{line}</div>)}</div>
+          {openingScenario.objectives && openingScenario.objectives.length > 0 && (
+            <ul class="goal-list">
+              {openingScenario.objectives.map(o => (
+                <li key={o.id} class={o.primary ? 'is-primary' : ''}>
+                  <Glyph name="star" size={16} />
+                  <span>{o.description}</span>
+                  {!o.primary && <small class="modal-sub-muted">Opcional</small>}
+                </li>
+              ))}
+            </ul>
+          )}
+          <div class="modal-foot">
+            <button
+              type="button"
+              class="btn btn-quiet"
+              onClick={() => {
+                if (typeof window !== 'undefined' && 'speechSynthesis' in window && openingScenario.openingCordel) {
+                  window.speechSynthesis.cancel()
+                  const utt = new SpeechSynthesisUtterance(openingScenario.openingCordel.join(' '))
+                  utt.lang = 'pt-BR'
+                  window.speechSynthesis.speak(utt)
+                }
+              }}
+            >
+              <Glyph name="sound" size={18} /> Ouvir o cordel
+            </button>
+            <button type="button" class="btn btn-gold btn-cta" onClick={() => setOpeningScenario(null)}>
+              Começar
+            </button>
+          </div>
         </DialogModal>
       )}
 
@@ -4008,23 +3474,17 @@ export function App({ scene, onExposeDebug }: AppProps) {
             closeOnBackdrop={false}
             closeOnEsc={false}
             backdropProps={{ 'data-screen': 'victory', 'data-active': 'true' } as Record<string, string>}
-            cardStyle={{ maxWidth: 740, textAlign: 'left' }}
+            cardClassName="is-wide victory"
           >
-              <div class="victory-masthead">
-                <div class="victory-edition-kicker">{chronicle.editionLabel}</div>
-                <h2 id="modal-victory-title" class="victory-paper-name">{chronicle.paperName}</h2>
-              </div>
-
-              <h3 class="victory-headline">{chronicle.headline}</h3>
-              <p class="victory-subheadline">{chronicle.subheadline}</p>
-              <p class="victory-lead">{chronicle.leadParagraph}</p>
-
-              {lastGuerraNotice && (
-                <div class="victory-guerra-banner">
-                  Guerra dos Estados: {lastGuerraNotice}
-                </div>
-              )}
-
+            <header class="victory-head">
+              <p class="modal-sub-muted">{chronicle.paperName} · {chronicle.editionLabel}</p>
+              <h2 id="modal-victory-title">{chronicle.headline}</h2>
+              <p class="victory-sub">{chronicle.subheadline}</p>
+            </header>
+            <div class="online-cols">
+              <div>
+                <p class="victory-lead">{chronicle.leadParagraph}</p>
+                {lastGuerraNotice && <p class="modal-note">Guerra dos Estados: {lastGuerraNotice}</p>}
               {state.mode === 'desafio_dia' && (() => {
                 const shareUrl =
                   typeof window !== 'undefined'
@@ -4032,16 +3492,13 @@ export function App({ scene, onExposeDebug }: AppProps) {
                     : undefined
                 const grid = buildDailyShareGrid(state, humanPlayer.id, data, shareUrl)
                 return (
-                  <div class="victory-daily-box">
-                    <div class="victory-daily-title">
-                      Resultado Compartilhável — Desafio do Dia ({grid.dateKey})
-                    </div>
+                  <div class="victory-daily">
                     <pre class="victory-daily-grid">
                       {grid.rows.map((r, idx) => (idx % 2 === 1 ? ' ' : '') + r.join('')).join('\n')}
                     </pre>
-                    <div class="modal-actions-center modal-actions-center-spaced">
+                    <div class="online-actions">
                       <button
-                        class="btn btn-positive"
+                        class="btn"
                         onClick={async () => {
                           try {
                             await navigator.clipboard.writeText(grid.text)
@@ -4051,84 +3508,85 @@ export function App({ scene, onExposeDebug }: AppProps) {
                           }
                         }}
                       >
-                        Copiar Grade Hexagonal
+                        Copiar resultado
                       </button>
                       <a
-                        class="btn btn-link-reset"
+                        class="btn"
                         target="_blank"
                         rel="noreferrer"
                         href={`https://wa.me/?text=${encodeURIComponent(grid.text)}`}
                       >
-                        Enviar no WhatsApp
+                        WhatsApp
                       </a>
                     </div>
                   </div>
                 )
               })()}
 
-              {activeScenario?.historicalSheet && (
-                <div class="victory-history-box">
-                  <div class="victory-history-head">
-                    <strong>Ficha Histórica · {activeScenario.historicalSheet.date}</strong>
-                    {activeScenario.kind === 'campanha' && (
-                      <span class="victory-history-stars">
-                        {'★'.repeat(earnedStars)}{'☆'.repeat(3 - earnedStars)}
-                      </span>
-                    )}
-                  </div>
-                  <div class="victory-history-figures">
-                    <strong>Personagens históricos:</strong> {activeScenario.historicalSheet.figures.join(', ')}
-                  </div>
-                  <div><strong>O que aconteceu de fato:</strong> {activeScenario.historicalSheet.whatHappened}</div>
-                </div>
-              )}
-
-              <div class="cordel-border victory-cordel-box">
-                <div class="victory-cordel-title">{chronicle.cordelTitle}</div>
-                <div class="victory-cordel-stanzas">
-                  {chronicle.cordelStanzas.map((stanza, si) => (
-                    <div key={si}>
-                      {stanza.map((line, li) => <div key={li}>{line}</div>)}
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              <div class="prod-list victory-ranking-list">
-                {[...state.players]
-                  .sort((a, b) => b.score - a.score)
-                  .map((p, idx) => (
-                    <div key={p.id} class="prod-item">
-                      <span class="inline-flex-row">
-                        <StateFlag uf={data.tribes[p.tribeId]?.code ?? 'SP'} width={22} height={15} />
-                        <strong>#{idx + 1} {p.name}</strong> {p.alive ? '' : '(Eliminada)'}
-                      </span>
-                      <span>
-                        Pontos: <strong>{p.score}</strong> · Era {p.era} · Techs: {p.completedTechs.length} · Batalhas: {p.feats.battlesWon}
-                      </span>
-                    </div>
-                  ))}
-              </div>
-
-              <div class="modal-actions-center">
-                <button class="btn btn-gold" data-action="open-replay" onClick={() => setShowReplayModal(true)}>
-                  Assistir / Exportar Replay
-                </button>
-                {nextChapter && state.winnerId === humanPlayer.id && (
-                  <button class="btn btn-positive" onClick={() => launchCampaignScenario(nextChapter)}>
-                    Próximo: {nextChapter.name}
-                  </button>
+                {activeScenario?.historicalSheet && (
+                  <section class="victory-history">
+                    <h3 class="modal-subhead">
+                      O que aconteceu de fato
+                      {activeScenario.kind === 'campanha' && (
+                        <span class="chapter-stars" role="img" aria-label={`${earnedStars} de 3 estrelas`}>
+                          {[1, 2, 3].map(n => <span key={n} class={n <= earnedStars ? 'is-on' : ''}><Glyph name="star" size={18} /></span>)}
+                        </span>
+                      )}
+                    </h3>
+                    <p>{activeScenario.historicalSheet.whatHappened}</p>
+                    <p class="modal-sub-muted">{activeScenario.historicalSheet.date} · {activeScenario.historicalSheet.figures.join(', ')}</p>
+                  </section>
                 )}
+                <table class="online-table num-tabular">
+                  <thead>
+                    <tr>
+                      <th aria-label="Posição" />
+                      <th>Estado</th>
+                      <th>Prestígio</th>
+                      <th>Era</th>
+                      <th>Tecnologias</th>
+                      <th>Batalhas</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {[...state.players]
+                      .sort((a, b) => b.score - a.score)
+                      .map((p, idx) => (
+                        <tr key={p.id} class={p.id === humanPlayer.id ? 'is-mine' : p.alive ? '' : 'is-out'}>
+                          <td>{idx + 1}</td>
+                          <td><StateFlag uf={data.tribes[p.tribeId]?.code ?? 'SP'} width={22} height={15} /> {p.name}</td>
+                          <td>{p.score}</td>
+                          <td>{p.era}</td>
+                          <td>{p.completedTechs.length}</td>
+                          <td>{p.feats.battlesWon}</td>
+                        </tr>
+                      ))}
+                  </tbody>
+                </table>
+              </div>
+              <aside>
+                <h3 class="modal-subhead">{chronicle.cordelTitle}</h3>
+                {chronicle.cordelStanzas.map((stanza, si) => (
+                  <div key={si} class="cordel">{stanza.map((line, li) => <div key={li}>{line}</div>)}</div>
+                ))}
+              </aside>
+            </div>
+            <div class="modal-foot">
+              <div class="online-actions">
+                <button type="button" class="btn btn-quiet" onClick={() => setScreen('title')}>Menu principal</button>
+                <button type="button" class="btn btn-quiet" data-action="open-replay" onClick={() => setShowReplayModal(true)}>Ver replay</button>
+              </div>
+              <div class="online-actions">
                 {whatIfVariant && state.winnerId === humanPlayer.id && (
-                  <button class="btn btn-gold" onClick={() => launchCampaignScenario(whatIfVariant)}>
-                    Liberado: {whatIfVariant.name}
-                  </button>
+                  <button type="button" class="btn" data-hint={`${whatIfVariant.name}|${whatIfVariant.description}`} onClick={() => launchCampaignScenario(whatIfVariant)}>E se?</button>
                 )}
-                <button class="btn btn-primary" data-hint="Nova Partida|Gera uma nova semente aleatória e inicia outra disputa em Terra Brasilis." onClick={() => startMatch({ seed: `terra-brasilis-${Date.now()}` })}>
-                  Nova Partida
-                </button>
-                <button class="btn" data-hint="Menu Principal|Retorna à tela inicial." onClick={() => setScreen('title')}>Menu Principal</button>
+                {nextChapter && state.winnerId === humanPlayer.id ? (
+                  <button type="button" class="btn btn-gold" onClick={() => launchCampaignScenario(nextChapter)}>Próximo capítulo</button>
+                ) : (
+                  <button type="button" class="btn btn-gold" onClick={() => startMatch({ seed: `terra-brasilis-${Date.now()}` })}>Nova partida</button>
+                )}
               </div>
+            </div>
           </DialogModal>
         )
       })()}
