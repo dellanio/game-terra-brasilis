@@ -22,7 +22,7 @@ O gerador de imagens integrado ao Codex produziu 12 pranchas. Cada campo `ids` e
 
 As 102 peças foram refeitas a partir dessas artes. O caminho tem três etapas, e cada uma tem fonte editável:
 
-1. **Forma.** Cada PNG gerou uma escultura no Meshy (`meshy-6-lite`, só geometria, sem textura; `meshy-7.5` em `couracado`, `canhoneira_fluvial`, `fragata`, `galeao`, `caravela`, `nau`, `barcaca` e `corveta`). A escultura reduzida a 30 mil faces está em `assets/atlas/formas/<id>.npz`.
+1. **Forma.** Cada PNG gerou uma escultura no Meshy (`meshy-6-lite`, só geometria, sem textura; `meshy-7.5` em `couracado`, `canhoneira_fluvial`, `fragata`, `galeao`, `caravela`, `nau`, `barcaca`, `corveta` e `lanchao_juliano`). A escultura reduzida a 30 mil faces está em `assets/atlas/formas/<id>.npz`. No `lanchao_juliano`, as velas dessa forma foram giradas 35° em torno dos mastros e estreitadas em 20%, para seguir a arte.
 2. **Pintura.** `scripts/atlas/escultura/` acha a câmera da ilustração, ajusta a forma à silhueta, transfere a cor para uma textura UV e completa os lados que a arte não mostra: simetria, cor dos materiais vizinhos e os retoques manuais de `assets/atlas/retoques.json`. A luz pintada é atenuada. O resultado é `assets/atlas/fonte/<id>.glb`, com UV e textura WebP, que abre no Blender.
 3. **Exportação.** `pnpm atlas` lê `assets/atlas/fonte/` e `assets/atlas/fichas.json` (altura, frente, giro de repouso, inclinação da arte) e grava os arquivos do jogo e `src/render/atlasPoses.json`.
 
@@ -49,7 +49,7 @@ Os trajes e acessórios são interpretações visuais. Não houve revisão hist�
 | `couracado` | Lado oculto sem escotilhas e com a superestrutura marrom; emblema da bandeira simplificado |
 | `galeao` | Lado oculto das velas sem costuras; convés com manchas |
 | `fragata` | Escadas de corda claras em alguns trechos; pequenas marcas marrons nas velas junto às vergas; emblema da bandeira simplificado |
-| `lanchao_juliano` | Vela traseira sobreposta à dianteira no ângulo da arte; cordame falhado |
+| `lanchao_juliano` | Vela dianteira ainda encosta na traseira no ângulo da arte; ponta do mastro traseiro clara; lado oculto das velas com manchas |
 | `caravela`, `nau` | Lado oculto das velas sem costuras e com manchas; popa em cor lisa |
 | `barcaca` | Lado oculto: emblema da bandeira ausente e parede da cabine lisa |
 | `lanceiro_cavalo` | Flâmula dividida em tiras, com amarelo e verde fora da divisão original |

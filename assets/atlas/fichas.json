@@ -540,8 +540,8 @@
   "nome": "Lanchão Juliano",
   "altura": 1.05,
   "frente": 90,
-  "pose": 49,
-  "inclinacao": 8
+  "pose": 53,
+  "inclinacao": 9
  },
  "comissao_rondon": {
   "arquivo": "u-comissao_rondon",
