@@ -5,15 +5,21 @@ import type { DistrictType, GameData, GameState, HexTile, ImprovementType } from
 import { SUN_DIR } from './lighting'
 import { getPaintMaterial, ModelCache } from './kit/ModelBuilder'
 import { buildDistrict, buildEraFor, buildImprovement } from './kit/TileModels'
-import { GltfLibrary, KAYKIT_HEX_SCALE } from './assets/GltfLibrary'
-import type { GltfPreloadSpec } from './assets/GltfLibrary'
 import {
   BIOME_ORGANIC_COLORS,
   createBeveledHexTileGeometry,
-  createMapPaperTileMaterial,
-  createMountainRockMaterial,
   createTerrainTileMaterial,
 } from './TileGeometry'
+import {
+  createMountainMaterial,
+  getMountainGeometry,
+  mountainKindOf,
+  MOUNTAIN_HEIGHT,
+  MOUNTAIN_VARIANTS,
+  type MountainKind,
+} from './MountainModels'
+import { buildRiverMesh } from './RiverModels'
+import { createUnknownMap, UNKNOWN_MAP_Y } from './UnknownMap'
 import {
   buildVegetationMeshes,
   collectTileVegetation,
@@ -37,11 +43,6 @@ export type MapMeshQuality = 'baixa' | 'media' | 'alta'
 
 const SHALLOW_WATER_COLOR = new THREE.Color('#46b8c4')
 const DEEP_WATER_COLOR = new THREE.Color('#135869')
-/** Névoa "já visto": escurecer 25% (multiplicador para malhas texturizadas, que não passam pelo HSL) */
-const EXPLORED_ATLAS_TINT = new THREE.Color().setHSL(0, 0, 0.75)
-/** Névoa "nunca visto": papel de mapa antigo escuro */
-const UNSEEN_PAPER_A = new THREE.Color('#7d6b4e')
-const UNSEEN_PAPER_B = new THREE.Color('#6f5e44')
 /** Nível da lâmina d'água: sobreposições em hexágonos de água ficam acima dela */
 const WATER_SURFACE_Y = 0.165
 
@@ -79,8 +80,6 @@ const PIP_ROW_GAP = 0.27
 const REACH_FILL_ALPHA = 0.13
 const HEX_FRAME = createHexFrame(1.0)
 
-/** Altura máxima do topo de uma serra acima do chão do hexágono (a capital com castelo tem 1,5 R) */
-const MOUNTAIN_MAX_HEIGHT = 1.0
 /** Morro com ocupante: quanto sobra da altura (vira um calombo sob o disco) */
 const HILL_OCCUPIED_HEIGHT = 0.12
 /** Serra com ocupante ou recurso: escala e recuo para o fundo do hexágono */
@@ -138,63 +137,6 @@ function applyExploredTreatment(c: THREE.Color): void {
   c.setHSL(hsl.h, hsl.s * 0.4, hsl.l * 0.75)
 }
 
-const PACK_A_BASE = './assets/packs/kaykit-medieval-hexagon'
-const LAND_ATLAS_BIOMES = ['amazonia', 'mata_atlantica', 'cerrado', 'caatinga', 'pantanal', 'pampa'] as const
-type AtlasBiomeId = (typeof LAND_ATLAS_BIOMES)[number] | 'pergaminho'
-
-const PHASE1_MODEL_SPECS: readonly GltfPreloadSpec[] = [
-  { id: 'hex_grass', url: `${PACK_A_BASE}/glb/hex_grass.glb`, scale: KAYKIT_HEX_SCALE, pivotY: 'top', centerXZ: true },
-  { id: 'hill_single_A', url: `${PACK_A_BASE}/glb/hill_single_A.glb`, scale: KAYKIT_HEX_SCALE, pivotY: 'bottom', centerXZ: true },
-  { id: 'hill_single_B', url: `${PACK_A_BASE}/glb/hill_single_B.glb`, scale: KAYKIT_HEX_SCALE, pivotY: 'bottom', centerXZ: true },
-  { id: 'hill_single_C', url: `${PACK_A_BASE}/glb/hill_single_C.glb`, scale: KAYKIT_HEX_SCALE, pivotY: 'bottom', centerXZ: true },
-  { id: 'hills_A', url: `${PACK_A_BASE}/glb/hills_A.glb`, scale: KAYKIT_HEX_SCALE, pivotY: 'bottom', centerXZ: true },
-  { id: 'hills_B', url: `${PACK_A_BASE}/glb/hills_B.glb`, scale: KAYKIT_HEX_SCALE, pivotY: 'bottom', centerXZ: true },
-  { id: 'hills_C', url: `${PACK_A_BASE}/glb/hills_C.glb`, scale: KAYKIT_HEX_SCALE, pivotY: 'bottom', centerXZ: true },
-  { id: 'mountain_A', url: `${PACK_A_BASE}/glb/mountain_A.glb`, scale: KAYKIT_HEX_SCALE, pivotY: 'bottom', centerXZ: true },
-  { id: 'mountain_B', url: `${PACK_A_BASE}/glb/mountain_B.glb`, scale: KAYKIT_HEX_SCALE, pivotY: 'bottom', centerXZ: true },
-  { id: 'mountain_C', url: `${PACK_A_BASE}/glb/mountain_C.glb`, scale: KAYKIT_HEX_SCALE, pivotY: 'bottom', centerXZ: true },
-  { id: 'mountain_A_grass', url: `${PACK_A_BASE}/glb/mountain_A_grass.glb`, scale: KAYKIT_HEX_SCALE, pivotY: 'bottom', centerXZ: true },
-  { id: 'mountain_B_grass', url: `${PACK_A_BASE}/glb/mountain_B_grass.glb`, scale: KAYKIT_HEX_SCALE, pivotY: 'bottom', centerXZ: true },
-  { id: 'mountain_C_grass', url: `${PACK_A_BASE}/glb/mountain_C_grass.glb`, scale: KAYKIT_HEX_SCALE, pivotY: 'bottom', centerXZ: true },
-  { id: 'rock_single_A', url: `${PACK_A_BASE}/glb/rock_single_A.glb`, scale: KAYKIT_HEX_SCALE, pivotY: 'bottom', centerXZ: true },
-  { id: 'rock_single_B', url: `${PACK_A_BASE}/glb/rock_single_B.glb`, scale: KAYKIT_HEX_SCALE, pivotY: 'bottom', centerXZ: true },
-  { id: 'rock_single_C', url: `${PACK_A_BASE}/glb/rock_single_C.glb`, scale: KAYKIT_HEX_SCALE, pivotY: 'bottom', centerXZ: true },
-]
-
-const PHASE1_ATLAS_SPECS: ReadonlyArray<{ readonly id: AtlasBiomeId; readonly url: string }> = [
-  { id: 'amazonia', url: `${PACK_A_BASE}/atlases/atlas_amazonia.png` },
-  { id: 'mata_atlantica', url: `${PACK_A_BASE}/atlases/atlas_mata_atlantica.png` },
-  { id: 'cerrado', url: `${PACK_A_BASE}/atlases/atlas_cerrado.png` },
-  { id: 'caatinga', url: `${PACK_A_BASE}/atlases/atlas_caatinga.png` },
-  { id: 'pantanal', url: `${PACK_A_BASE}/atlases/atlas_pantanal.png` },
-  { id: 'pampa', url: `${PACK_A_BASE}/atlases/atlas_pampa.png` },
-  { id: 'pergaminho', url: `${PACK_A_BASE}/atlases/atlas_pergaminho.png` },
-]
-
-function resolveAtlasBiomeId(biome: string): AtlasBiomeId {
-  if ((LAND_ATLAS_BIOMES as readonly string[]).includes(biome)) {
-    return biome as AtlasBiomeId
-  }
-  return 'mata_atlantica'
-}
-
-function applyVerticalGradientColors(geo: THREE.BufferGeometry, bottomFactor = 0.78, topFactor = 1.0): void {
-  geo.computeBoundingBox()
-  const pos = geo.getAttribute('position')
-  if (!pos || !geo.boundingBox) return
-  const minY = geo.boundingBox.min.y
-  const span = Math.max(1e-4, geo.boundingBox.max.y - minY)
-  const colors = new Float32Array(pos.count * 3)
-  for (let i = 0; i < pos.count; i += 1) {
-    const t = Math.max(0, Math.min(1, (pos.getY(i) - minY) / span))
-    const v = bottomFactor + (topFactor - bottomFactor) * t
-    colors[i * 3] = v
-    colors[i * 3 + 1] = v
-    colors[i * 3 + 2] = v
-  }
-  geo.setAttribute('color', new THREE.BufferAttribute(colors, 3))
-}
-
 export interface HighlightSet {
   selected?: AxialCoord | null
   reachable: Set<HexKey>
@@ -212,21 +154,17 @@ export class MapMesh {
   readonly group = new THREE.Group()
   private tileKeys: HexKey[] = []
   private tileMesh: THREE.InstancedMesh | null = null
-  private tileSkirtMesh: THREE.InstancedMesh | null = null
   private landTileMesh: THREE.InstancedMesh | null = null
-  private fogStoneTileMesh: THREE.InstancedMesh | null = null
-  private rimStoneDecoMesh: THREE.InstancedMesh | null = null
-  private fogUnderlayMesh: THREE.InstancedMesh | null = null
+  private unseenTileMesh: THREE.InstancedMesh | null = null
+  /** Folha de mapa antigo sobre tudo o que nunca foi visto */
+  private unknownMap: THREE.Mesh | null = null
   private beveledHexGeo: THREE.BufferGeometry = createBeveledHexTileGeometry(HEX_RADIUS)
-  private gltfLibrary: GltfLibrary
-  private gltfInstancedMeshes: THREE.InstancedMesh[] = []
-  private gltfOwnedMaterials: THREE.Material[] = []
+  private reliefMeshes: THREE.InstancedMesh[] = []
+  private reliefMaterials: THREE.Material[] = []
   private raycastTargets: THREE.InstancedMesh[] = []
   private raycastKeysMap = new Map<THREE.Object3D, HexKey[]>()
   private quality: MapMeshQuality = 'alta'
   private reducedMotion = false
-  private phase1PreloadStarted = false
-  private phase1Ready = false
   private vegetationMeshes: THREE.InstancedMesh[] = []
   private vegetationMaterials: THREE.Material[] = []
   /** Plantas de cada hexágono (para abrir clareira sem refazer a vegetação) */
@@ -239,7 +177,6 @@ export class MapMesh {
    * fica entre a câmera e um ocupante (`front`/`frontTarget`). Sobrevive ao `rebuild`.
    */
   private vegetationClearings = new Map<HexKey, { cur: number; target: number; front: number; frontTarget: number }>()
-  private hillConeMesh: THREE.InstancedMesh | null = null
   private coastDistTex: THREE.DataTexture | null = null
   private borderGroup = new THREE.Group()
   private riverGroup = new THREE.Group()
@@ -277,8 +214,7 @@ export class MapMesh {
   private animTime = 0
   private colorblindMode: 'nenhum' | 'deuteranopia' | 'protanopia' | 'tritanopia' = 'nenhum'
 
-  constructor(gltfLibrary?: GltfLibrary) {
-    this.gltfLibrary = gltfLibrary ?? new GltfLibrary()
+  constructor() {
     try {
       this.reducedMotion =
         typeof window !== 'undefined' &&
@@ -301,29 +237,6 @@ export class MapMesh {
 
   setQuality(quality: MapMeshQuality): void {
     this.quality = quality
-  }
-
-  isPhase1Ready(): boolean {
-    return this.phase1Ready
-  }
-
-  preloadPhase1Assets(onReady?: () => void): void {
-    if (this.phase1PreloadStarted) {
-      if (this.phase1Ready && onReady) onReady()
-      return
-    }
-    this.phase1PreloadStarted = true
-    void this.gltfLibrary.preload(PHASE1_MODEL_SPECS, PHASE1_ATLAS_SPECS).then(() => {
-      const ok = Boolean(
-        this.gltfLibrary.getTemplate('hex_grass') &&
-          this.gltfLibrary.getAtlasTexture('amazonia') &&
-          this.gltfLibrary.getAtlasTexture('pergaminho'),
-      )
-      if (ok) {
-        this.phase1Ready = true
-        onReady?.()
-      }
-    })
   }
 
   setColorblindMode(mode: 'nenhum' | 'deuteranopia' | 'protanopia' | 'tritanopia'): void {
@@ -395,48 +308,7 @@ export class MapMesh {
     }
 
     // 1. Hexágonos chanfrados (diorama tátil com borda superior levemente biselada + saia de rocha/solo)
-    const hexGrassTpl = this.phase1Ready ? this.gltfLibrary.getTemplate('hex_grass') : null
-    const useGltfTiles = Boolean(hexGrassTpl && this.gltfLibrary.getAtlasTexture('pergaminho'))
-    const hasGltfMountains = Boolean(
-      useGltfTiles && this.gltfLibrary.getTemplate('mountain_A_grass') && this.gltfLibrary.getTemplate('mountain_A'),
-    )
-    const hasGltfHills = Boolean(
-      useGltfTiles && this.gltfLibrary.getTemplate('hill_single_A') && this.gltfLibrary.getTemplate('hills_A'),
-    )
-
-    if (!useGltfTiles) {
-      const hexGeo = new THREE.CylinderGeometry(HEX_RADIUS * 0.945, HEX_RADIUS * 0.992, 1, 6)
-      const hexMat = new THREE.MeshStandardMaterial({
-        roughness: 0.78,
-        metalness: 0.05,
-        flatShading: true,
-      })
-      this.tileMesh = new THREE.InstancedMesh(hexGeo, hexMat, tiles.length)
-      this.tileMesh.receiveShadow = true
-      this.tileMesh.castShadow = true
-      this.tileMesh.userData.isHexGrid = true
-      this.raycastTargets.push(this.tileMesh)
-      this.raycastKeysMap.set(this.tileMesh, this.tileKeys)
-
-      const skirtGeo = new THREE.CylinderGeometry(HEX_RADIUS * 0.992, HEX_RADIUS * 0.995, 1, 6)
-      const skirtMat = new THREE.MeshStandardMaterial({
-        roughness: 0.94,
-        metalness: 0.02,
-        flatShading: true,
-      })
-      this.tileSkirtMesh = new THREE.InstancedMesh(skirtGeo, skirtMat, tiles.length)
-      this.tileSkirtMesh.receiveShadow = true
-      this.tileSkirtMesh.raycast = () => {}
-    }
-
     const dummy = new THREE.Object3D()
-    const col = new THREE.Color()
-    const skirtCol = new THREE.Color()
-
-    const biomeTileBuckets = new Map<
-      AtlasBiomeId,
-      Array<{ key: HexKey; x: number; y: number; z: number; scaleY: number; scaleXZ: number; tint: THREE.Color }>
-    >()
     const landTileEntries: Array<{
       key: HexKey
       x: number
@@ -445,39 +317,15 @@ export class MapMesh {
       scaleY: number
       col: THREE.Color
     }> = []
-    const fogStoneEntries: Array<{
-      key: HexKey
-      x: number
-      y: number
-      z: number
-      scaleY: number
-      col: THREE.Color
-    }> = []
-    const rimDecoStones: Array<{
-      x: number
-      y: number
-      z: number
-      scaleXZ: number
-      scaleY: number
-      col: THREE.Color
-    }> = []
-    const rimVisited = new Set<string>()
+    const unseenEntries: Array<{ key: HexKey; x: number; z: number }> = []
     const waterSeabedEntries: Array<{ key: HexKey; x: number; z: number; col: THREE.Color }> = []
-    const gltfHillBuckets = new Map<
+    const mountainBuckets = new Map<
       string,
-      Array<{ key: HexKey; x: number; y: number; z: number; rotY: number; scaleXZ: number; scaleY: number; tint: THREE.Color }>
-    >()
-    const gltfMountainBuckets = new Map<
-      string,
-      Array<{ key: HexKey; x: number; y: number; z: number; rotY: number; scale: number; maxHeight: number; baseFactor: number; tint: THREE.Color }>
-    >()
-    const parchmentRockBuckets = new Map<
-      string,
-      Array<{ x: number; y: number; z: number; rotY: number; scale: number }>
+      Array<{ key: HexKey; x: number; y: number; z: number; rotY: number; scale: number; height: number; baseFactor: number; tint: THREE.Color }>
     >()
 
     const vegetationPlacements: VegetationPlacement[] = []
-    const mountainPositions: Array<{ x: number; y: number; z: number; scale: number; hScale: number; color: string }> = []
+
 
     let minX = Infinity
     let maxX = -Infinity
@@ -485,7 +333,7 @@ export class MapMesh {
     let maxZ = -Infinity
 
     const structureBuckets = new Map<string, { geometry: THREE.BufferGeometry; explored: boolean; spots: Array<[number, number, number]> }>()
-    tiles.forEach((tile, index) => {
+    tiles.forEach(tile => {
       const { x, z } = axialToWorld(tile, HEX_RADIUS)
       if (x < minX) minX = x
       if (x > maxX) maxX = x
@@ -494,97 +342,13 @@ export class MapMesh {
 
       const fog = viewer ? (viewer.fog[hexKey(tile.q, tile.r)] ?? 0) : 2
       const tileKey = hexKey(tile.q, tile.r)
-      const h = fog === 0 ? 0.2 : this.getTileHeight(tile)
+      const h = fog === 0 ? UNKNOWN_MAP_Y : this.getTileHeight(tile)
       const coastDist = tile.biome === 'agua' ? (waterDistToLand.get(tileKey) ?? 3) : 0
       let treeBaseY = h
 
-      if (!useGltfTiles) {
-        // Fallback procedural enquanto os GLBs carregam
-        const topThick = Math.min(0.14, h * 0.6)
-        dummy.position.set(x, h - topThick / 2, z)
-        const topScaleXZ = fog === 0 ? 1.052 : tile.biome === 'agua' ? 1.055 : 1
-        dummy.scale.set(topScaleXZ, topThick, topScaleXZ)
-        dummy.rotation.set(0, 0, 0)
-        dummy.updateMatrix()
-        this.tileMesh!.setMatrixAt(index, dummy.matrix)
-
-        this.computeTileColor(tile, fog, data, col, coastDist)
-        this.tileMesh!.setColorAt(index, col)
-
-        const skirtH = Math.max(0.06, h - topThick * 0.85)
-        dummy.position.set(x, skirtH / 2, z)
-        dummy.scale.set(1, skirtH, 1)
-        dummy.updateMatrix()
-        this.tileSkirtMesh!.setMatrixAt(index, dummy.matrix)
-
-        if (fog === 0) {
-          skirtCol.copy(UNSEEN_PAPER_B).multiplyScalar(0.7)
-        } else if (tile.relief === 'serra') {
-          skirtCol.set('#635445')
-        } else if (tile.relief === 'colina') {
-          skirtCol.set('#73593e')
-        } else if (tile.biome === 'agua') {
-          skirtCol.set('#135869')
-        } else {
-          skirtCol.copy(col).multiplyScalar(0.68)
-        }
-        if (fog === 1) applyExploredTreatment(skirtCol)
-        this.tileSkirtMesh!.setColorAt(index, skirtCol)
-      } else if (fog === 0) {
-        // Fase 6: Tile de pedra clara chanfrada com variação de altura nas margens (substitui hexágonos lisos)
-        const neighbors = hexNeighbors(tile)
-        const isMapEdge = neighbors.some(nb => !state.tiles[hexKey(nb.q, nb.r)])
-        const isNearWater = neighbors.some(nb => {
-          const nt = state.tiles[hexKey(nb.q, nb.r)]
-          return nt && nt.biome === 'agua' && (viewer ? (viewer.fog[hexKey(nb.q, nb.r)] ?? 0) : 2) > 0
-        })
-        const isFrontier = neighbors.some(nb => {
-          const nk = hexKey(nb.q, nb.r)
-          return Boolean(state.tiles[nk]) && (viewer ? (viewer.fog[nk] ?? 0) : 2) > 0
-        })
-
-        const hSeed = this.hashTile(tile.q, tile.r, 5)
-        const hSeed2 = this.hashTile(tile.q, tile.r, 17)
-        // Papel de mapa antigo: folha plana e escura; só a margem externa sobe um pouco, como borda enrolada
-        void isNearWater
-        void isFrontier
-        const stoneTopY = isMapEdge ? 0.235 + hSeed * 0.05 : 0.2 + hSeed * 0.012
-
-        const stoneCol = UNSEEN_PAPER_A.clone().lerp(UNSEEN_PAPER_B, hSeed2)
-        if (isMapEdge) stoneCol.multiplyScalar(0.92)
-
-        fogStoneEntries.push({
-          key: tileKey,
-          x,
-          y: stoneTopY,
-          z,
-          scaleY: Math.max(0.55, stoneTopY + 0.44),
-          col: stoneCol,
-        })
-
-        // Blocos de pedra clara extras na moldura externa do mapa (fora da grade lógica -> moldura rochosa na água)
-        if (isMapEdge && this.quality !== 'baixa') {
-          for (const nb of neighbors) {
-            const nk = hexKey(nb.q, nb.r)
-            if (state.tiles[nk] || rimVisited.has(nk)) continue
-            rimVisited.add(nk)
-            const rHash = this.hashTile(nb.q, nb.r, 29)
-            // Cria agrupamentos orgânicos de rochedos claros na margem (56% dos slots externos)
-            if (rHash > 0.44) {
-              const pos = axialToWorld(nb, HEX_RADIUS)
-              const rimY = 0.2 + this.hashTile(nb.q, nb.r, 31) * 0.1
-              const rimCol = UNSEEN_PAPER_B.clone().multiplyScalar(0.8 + rHash * 0.12)
-              rimDecoStones.push({
-                x: pos.x,
-                y: rimY,
-                z: pos.z,
-                scaleXZ: 0.94 + (rHash - 0.44) * 0.16,
-                scaleY: Math.max(0.55, rimY + 0.45),
-                col: rimCol,
-              })
-            }
-          }
-        }
+      if (fog === 0) {
+        // Só para o cursor: o que se vê é a folha única de `UnknownMap`
+        unseenEntries.push({ key: tileKey, x, z })
       } else if (tile.biome === 'agua') {
         // Água mantém leito marinho raso->fundo (picking + transparência rasa) sob o shader de oceano
         const waterCol = new THREE.Color()
@@ -592,7 +356,6 @@ export class MapMesh {
         waterSeabedEntries.push({ key: tileKey, x, z, col: waterCol })
       } else {
         // Fase 3: Tile terrestre chanfrado em InstancedMesh único com grama procedural + lateral de terra em camadas
-        const atlasId = resolveAtlasBiomeId(tile.biome)
         const landCol = new THREE.Color()
         this.computeTileColor(tile, fog, data, landCol, coastDist)
         const tileTopY =
@@ -612,61 +375,33 @@ export class MapMesh {
           col: landCol,
         })
         treeBaseY = tileTopY
-
-        if (tile.relief === 'colina' && hasGltfHills && !tile.cityId) {
-          // Colina suave integrada ao topo chanfrado (sem cubos pesados que escondem a grama)
-          treeBaseY = tileTopY + 0.05
-          const hv = this.hashTile(tile.q, tile.r, 11)
-          const hillPool = this.quality === 'baixa' ? ['hill_single_A'] : ['hill_single_A', 'hill_single_B', 'hill_single_C']
-          const modelId = hillPool[Math.floor(hv * 100) % hillPool.length]!
-          const bKey = `${atlasId}|${modelId}`
-          const hb = gltfHillBuckets.get(bKey) ?? []
-          const rotStep = (Math.floor(this.hashTile(tile.q, tile.r, 13) * 6) * Math.PI) / 3
-          hb.push({
-            key: tileKey,
-            x,
-            y: tileTopY - 0.02,
-            z,
-            rotY: rotStep,
-            scaleXZ: 0.92,
-            scaleY: 0.34,
-            tint: landCol.clone(),
-          })
-          gltfHillBuckets.set(bKey, hb)
-        }
-
-        if (tile.relief === 'serra' && hasGltfMountains && !tile.cityId) {
-          const mv = this.hashTile(tile.q, tile.r, 15)
-          const mountainPool =
-            this.quality === 'baixa'
-              ? ['mountain_A']
-              : this.quality === 'media'
-                ? ['mountain_A', 'mountain_B']
-                : ['mountain_A', 'mountain_B', 'mountain_C']
-          const modelId = mountainPool[Math.floor(mv * 100) % mountainPool.length]!
-          const bKey = `${atlasId}|${modelId}`
-          const mb = gltfMountainBuckets.get(bKey) ?? []
-          const rotStep = (Math.floor(this.hashTile(tile.q, tile.r, 16) * 6) * Math.PI) / 3
-          const mtnTint = new THREE.Color('#ffffff').multiplyScalar(0.92 + (mv - 0.5) * 0.16)
-          if (fog === 1) mtnTint.multiply(EXPLORED_ATLAS_TINT)
-          mb.push({
-            key: tileKey,
-            x,
-            y: tileTopY - 0.015,
-            z,
-            rotY: rotStep,
-            scale: 0.84 + (mv - 0.5) * 0.14,
-            // Serra é o relevo mais alto, mas fica abaixo do castelo da capital (hierarquia: cidade > relevo)
-            maxHeight: MOUNTAIN_MAX_HEIGHT - 0.16 + mv * 0.16,
-            // Recurso à vista numa serra: ela nasce menor e recuada, o marcador fica na frente
-            baseFactor: tile.resource && fog > 0 ? 0.4 : 0,
-            tint: mtnTint,
-          })
-          gltfMountainBuckets.set(bKey, mb)
-        }
       }
 
       if (fog === 0) return
+
+      if ((tile.relief === 'serra' || tile.relief === 'colina') && !tile.cityId) {
+        const mv = this.hashTile(tile.q, tile.r, 15)
+        const kind = tile.relief === 'colina' ? 'colina' : mountainKindOf(tile.biome)
+        // As árvores nascem no meio da encosta, não no pé
+        if (kind === 'colina') treeBaseY = h + 0.07
+        const tint = new THREE.Color()
+        this.computeTileColor(tile, fog, data, tint, coastDist)
+        const bKey = `${kind}|${Math.floor(mv * 97) % MOUNTAIN_VARIANTS}|${fog === 1 ? 1 : 0}`
+        const mb = mountainBuckets.get(bKey) ?? []
+        mb.push({
+          key: tileKey,
+          x,
+          y: h - 0.015,
+          z,
+          rotY: (Math.floor(this.hashTile(tile.q, tile.r, 16) * 6) * Math.PI) / 3,
+          scale: 0.92 + this.hashTile(tile.q, tile.r, 19) * 0.06,
+          height: MOUNTAIN_HEIGHT[kind] * (0.84 + mv * 0.16),
+          // Morro com construção vira terraço. Recurso à vista numa serra: ela nasce menor e recuada, o marcador fica na frente
+          baseFactor: kind === 'colina' ? (tile.improvement || tile.district || tile.navigableRiver ? 1 : 0) : tile.resource ? 0.4 : 0,
+          tint,
+        })
+        mountainBuckets.set(bKey, mb)
+      }
 
       // Vegetação multi-espécie (palmeira, árvore grande, arbusto, mata densa + variantes regionais)
       const firstPlant = vegetationPlacements.length
@@ -676,45 +411,6 @@ export class MapMesh {
         plant.tileKey = tileKey
         plant.cx = x
         plant.cz = z
-      }
-
-      // Serras com múltiplos picos rochosos em destaque de diorama
-      if (tile.relief === 'serra' && !hasGltfMountains) {
-        const mh = Math.abs(Math.sin(tile.q * 31.7 + tile.r * 17.3) * 43758.5) % 1
-        const baseColor = tile.biome === 'caatinga' ? '#8e6d4f' : '#7a6a58'
-        const lightColor = tile.biome === 'caatinga' ? '#ad8a67' : '#a08c74'
-        mountainPositions.push({ x, y: h, z, scale: 0.54, hScale: 1.05 + mh * 0.2, color: baseColor })
-        mountainPositions.push({
-          x: x + Math.cos(mh * 6.28) * 0.28,
-          y: h - 0.04,
-          z: z + Math.sin(mh * 6.28) * 0.28,
-          scale: 0.34,
-          hScale: 0.68,
-          color: lightColor,
-        })
-        mountainPositions.push({
-          x: x - Math.cos(mh * 6.28 + 0.9) * 0.26,
-          y: h - 0.06,
-          z: z - Math.sin(mh * 6.28 + 0.9) * 0.26,
-          scale: 0.29,
-          hScale: 0.55,
-          color: baseColor,
-        })
-      }
-
-      // Rio navegável (faixa brilhante com borda clara)
-      if (tile.navigableRiver && fog > 0) {
-        const riverMat = new THREE.MeshStandardMaterial({
-          color: tile.riverBasin === 'negro' ? '#1e3442' : tile.riverBasin === 'solimoes' ? '#9e7a48' : '#2699b5',
-          emissive: tile.riverBasin === 'negro' ? '#07141c' : '#0a3340',
-          emissiveIntensity: 0.25,
-          roughness: 0.18,
-          metalness: 0.22,
-        })
-        const riverRibbon = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.34, 0.045, 6), riverMat)
-        riverRibbon.position.set(x, h + 0.022, z)
-        riverRibbon.raycast = () => {}
-        this.riverGroup.add(riverRibbon)
       }
 
       // Indicador brilhante flutuante de recurso
@@ -793,244 +489,105 @@ export class MapMesh {
       this.structureGroup.add(inst)
     }
 
+    const river = buildRiverMesh(
+      { state, fogOf: k => (viewer ? (viewer.fog[k] ?? 0) : 2), heightOf: t => this.getTileHeight(t), explore: applyExploredTreatment },
+      this.quality,
+      this.waterUniforms.uTime,
+    )
+    if (river) this.riverGroup.add(river)
+
     this.rebuildBorders(state, viewer, data)
 
-    if (!useGltfTiles && this.tileMesh && this.tileSkirtMesh) {
+    // 1a-terreno. InstancedMesh único de tiles terrestres chanfrados com grama procedural + estratos de terra
+    if (landTileEntries.length > 0) {
+      const terrainMat = createTerrainTileMaterial(this.quality)
+      this.landTileMesh = new THREE.InstancedMesh(this.beveledHexGeo, terrainMat, landTileEntries.length)
+      this.landTileMesh.receiveShadow = this.quality !== 'baixa'
+      this.landTileMesh.castShadow = this.quality !== 'baixa'
+      this.landTileMesh.userData.isHexGrid = true
+      const lKeys: HexKey[] = []
+      landTileEntries.forEach((e, idx) => {
+        dummy.position.set(e.x, e.y, e.z)
+        dummy.rotation.set(0, 0, 0)
+        dummy.scale.set(1, e.scaleY, 1)
+        dummy.updateMatrix()
+        this.landTileMesh!.setMatrixAt(idx, dummy.matrix)
+        this.landTileMesh!.setColorAt(idx, e.col)
+        lKeys.push(e.key)
+      })
+      this.landTileMesh.instanceMatrix.needsUpdate = true
+      if (this.landTileMesh.instanceColor) this.landTileMesh.instanceColor.needsUpdate = true
+      this.group.add(this.landTileMesh)
+      this.raycastTargets.push(this.landTileMesh)
+      this.raycastKeysMap.set(this.landTileMesh, lKeys)
+    }
+
+    // 1a. Hexágonos nunca vistos: alvo invisível para o cursor (o raycaster ignora `visible`)
+    if (unseenEntries.length > 0) {
+      this.unseenTileMesh = new THREE.InstancedMesh(this.beveledHexGeo, new THREE.MeshBasicMaterial(), unseenEntries.length)
+      this.unseenTileMesh.visible = false
+      this.unseenTileMesh.userData.isHexGrid = true
+      const fKeys: HexKey[] = []
+      unseenEntries.forEach((e, idx) => {
+        dummy.position.set(e.x, UNKNOWN_MAP_Y, e.z)
+        dummy.rotation.set(0, 0, 0)
+        dummy.scale.set(1, 0.55, 1)
+        dummy.updateMatrix()
+        this.unseenTileMesh!.setMatrixAt(idx, dummy.matrix)
+        fKeys.push(e.key)
+      })
+      this.unseenTileMesh.instanceMatrix.needsUpdate = true
+      this.group.add(this.unseenTileMesh)
+      this.raycastTargets.push(this.unseenTileMesh)
+      this.raycastKeysMap.set(this.unseenTileMesh, fKeys)
+    }
+
+    // 1b. Fundo marinho raso->fundo para tiles de água (picking + cor de profundidade sob o shader)
+    if (waterSeabedEntries.length > 0) {
+      const waterHexGeo = new THREE.CylinderGeometry(HEX_RADIUS * 0.945, HEX_RADIUS * 0.992, 0.1, 6)
+      const waterHexMat =
+        this.quality === 'baixa'
+          ? new THREE.MeshLambertMaterial({ flatShading: true })
+          : new THREE.MeshStandardMaterial({ roughness: 0.82, metalness: 0.04, flatShading: true })
+      this.tileMesh = new THREE.InstancedMesh(waterHexGeo, waterHexMat, waterSeabedEntries.length)
+      this.tileMesh.receiveShadow = this.quality !== 'baixa'
+      this.tileMesh.userData.isHexGrid = true
+      const wKeys: HexKey[] = []
+      waterSeabedEntries.forEach((we, idx) => {
+        dummy.position.set(we.x, 0.05, we.z)
+        dummy.rotation.set(0, 0, 0)
+        dummy.scale.set(1.055, 1, 1.055)
+        dummy.updateMatrix()
+        this.tileMesh!.setMatrixAt(idx, dummy.matrix)
+        this.tileMesh!.setColorAt(idx, we.col)
+        wKeys.push(we.key)
+      })
       this.tileMesh.instanceMatrix.needsUpdate = true
       if (this.tileMesh.instanceColor) this.tileMesh.instanceColor.needsUpdate = true
-      this.tileSkirtMesh.instanceMatrix.needsUpdate = true
-      if (this.tileSkirtMesh.instanceColor) this.tileSkirtMesh.instanceColor.needsUpdate = true
-      this.group.add(this.tileMesh, this.tileSkirtMesh)
-    } else if (useGltfTiles && hexGrassTpl) {
-      // 1a-terreno. InstancedMesh único de tiles terrestres chanfrados com grama procedural + estratos de terra
-      if (landTileEntries.length > 0) {
-        const terrainMat = createTerrainTileMaterial(this.quality)
-        this.landTileMesh = new THREE.InstancedMesh(this.beveledHexGeo, terrainMat, landTileEntries.length)
-        this.landTileMesh.receiveShadow = this.quality !== 'baixa'
-        this.landTileMesh.castShadow = this.quality !== 'baixa'
-        this.landTileMesh.userData.isHexGrid = true
-        const lKeys: HexKey[] = []
-        landTileEntries.forEach((e, idx) => {
-          dummy.position.set(e.x, e.y, e.z)
-          dummy.rotation.set(0, 0, 0)
-          dummy.scale.set(1, e.scaleY, 1)
-          dummy.updateMatrix()
-          this.landTileMesh!.setMatrixAt(idx, dummy.matrix)
-          this.landTileMesh!.setColorAt(idx, e.col)
-          lKeys.push(e.key)
-        })
-        this.landTileMesh.instanceMatrix.needsUpdate = true
-        if (this.landTileMesh.instanceColor) this.landTileMesh.instanceColor.needsUpdate = true
-        this.group.add(this.landTileMesh)
-        this.raycastTargets.push(this.landTileMesh)
-        this.raycastKeysMap.set(this.landTileMesh, lKeys)
-      }
+      this.group.add(this.tileMesh)
+      this.raycastTargets.push(this.tileMesh)
+      this.raycastKeysMap.set(this.tileMesh, wKeys)
+    }
 
-      // 1a-pedra-clara. Tiles de pedra calcária clara chanfrados para fim do mapa / áreas inexploradas
-      if (fogStoneEntries.length > 0) {
-        const limestoneMat = createMapPaperTileMaterial(this.quality)
-        this.fogStoneTileMesh = new THREE.InstancedMesh(this.beveledHexGeo, limestoneMat, fogStoneEntries.length)
-        this.fogStoneTileMesh.receiveShadow = this.quality !== 'baixa'
-        this.fogStoneTileMesh.castShadow = this.quality !== 'baixa'
-        this.fogStoneTileMesh.userData.isHexGrid = true
-        const fKeys: HexKey[] = []
-        fogStoneEntries.forEach((e, idx) => {
-          dummy.position.set(e.x, e.y, e.z)
-          dummy.rotation.set(0, 0, 0)
-          dummy.scale.set(1.0, e.scaleY, 1.0)
-          dummy.updateMatrix()
-          this.fogStoneTileMesh!.setMatrixAt(idx, dummy.matrix)
-          this.fogStoneTileMesh!.setColorAt(idx, e.col)
-          fKeys.push(e.key)
-        })
-        this.fogStoneTileMesh.instanceMatrix.needsUpdate = true
-        if (this.fogStoneTileMesh.instanceColor) this.fogStoneTileMesh.instanceColor.needsUpdate = true
-        this.group.add(this.fogStoneTileMesh)
-        this.raycastTargets.push(this.fogStoneTileMesh)
-        this.raycastKeysMap.set(this.fogStoneTileMesh, fKeys)
-
-        // Forro escuro sob a folha: fecha as frestas entre hexágonos (por onde vazava a espuma clara do mar)
-        // e faz as juntas lerem como linhas de grade discretas
-        const underGeo = new THREE.CircleGeometry(HEX_RADIUS * 1.03, 6)
-        underGeo.rotateX(-Math.PI / 2)
-        underGeo.rotateY(Math.PI / 6)
-        const underMat = new THREE.MeshBasicMaterial({ color: '#4f4230' })
-        this.fogUnderlayMesh = new THREE.InstancedMesh(underGeo, underMat, fogStoneEntries.length)
-        this.fogUnderlayMesh.raycast = () => {}
-        fogStoneEntries.forEach((e, idx) => {
-          dummy.position.set(e.x, 0.178, e.z)
-          dummy.rotation.set(0, 0, 0)
-          dummy.scale.set(1, 1, 1)
-          dummy.updateMatrix()
-          this.fogUnderlayMesh!.setMatrixAt(idx, dummy.matrix)
-        })
-        this.fogUnderlayMesh.instanceMatrix.needsUpdate = true
-        this.group.add(this.fogUnderlayMesh)
-
-        if (rimDecoStones.length > 0) {
-          this.rimStoneDecoMesh = new THREE.InstancedMesh(this.beveledHexGeo, limestoneMat, rimDecoStones.length)
-          this.rimStoneDecoMesh.receiveShadow = this.quality !== 'baixa'
-          this.rimStoneDecoMesh.castShadow = this.quality !== 'baixa'
-          this.rimStoneDecoMesh.raycast = () => {}
-          rimDecoStones.forEach((e, idx) => {
-            dummy.position.set(e.x, e.y, e.z)
-            dummy.rotation.set(0, 0, 0)
-            dummy.scale.set(e.scaleXZ, e.scaleY, e.scaleXZ)
-            dummy.updateMatrix()
-            this.rimStoneDecoMesh!.setMatrixAt(idx, dummy.matrix)
-            this.rimStoneDecoMesh!.setColorAt(idx, e.col)
-          })
-          this.rimStoneDecoMesh.instanceMatrix.needsUpdate = true
-          if (this.rimStoneDecoMesh.instanceColor) this.rimStoneDecoMesh.instanceColor.needsUpdate = true
-          this.group.add(this.rimStoneDecoMesh)
-        }
-      }
-
-      // 1a-pergaminho. InstancedMesh de hex_grass para tiles ainda em pergaminho (fog=0)
-      const biomeMaterials = new Map<AtlasBiomeId, THREE.Material>()
-      const getBiomeMaterial = (atlasId: AtlasBiomeId): THREE.Material => {
-        const existing = biomeMaterials.get(atlasId)
-        if (existing) return existing
-        const atlasTex = this.gltfLibrary.getAtlasTexture(atlasId) ?? this.gltfLibrary.getAtlasTexture('mata_atlantica')
-        const mat =
-          this.quality === 'baixa'
-            ? new THREE.MeshLambertMaterial({ map: atlasTex, flatShading: true })
-            : new THREE.MeshStandardMaterial({ map: atlasTex, roughness: 0.78, metalness: 0.0, flatShading: true })
-        biomeMaterials.set(atlasId, mat)
-        this.gltfOwnedMaterials.push(mat)
-        return mat
-      }
-
-      for (const [atlasId, entries] of biomeTileBuckets.entries()) {
-        if (entries.length === 0) continue
-        const mat = getBiomeMaterial(atlasId)
-        const inst = new THREE.InstancedMesh(hexGrassTpl.geometry, mat, entries.length)
-        inst.receiveShadow = this.quality !== 'baixa'
-        inst.castShadow = this.quality !== 'baixa' && atlasId !== 'pergaminho'
-        inst.userData.isHexGrid = true
-        const keys: HexKey[] = []
-        entries.forEach((e, idx) => {
-          dummy.position.set(e.x, e.y, e.z)
-          dummy.rotation.set(0, 0, 0)
-          dummy.scale.set(e.scaleXZ, e.scaleY, e.scaleXZ)
-          dummy.updateMatrix()
-          inst.setMatrixAt(idx, dummy.matrix)
-          inst.setColorAt(idx, e.tint)
-          keys.push(e.key)
-        })
-        inst.instanceMatrix.needsUpdate = true
-        if (inst.instanceColor) inst.instanceColor.needsUpdate = true
-        this.group.add(inst)
-        this.gltfInstancedMeshes.push(inst)
-        this.raycastTargets.push(inst)
-        this.raycastKeysMap.set(inst, keys)
-      }
-
-      // 1b. Fundo marinho raso->fundo para tiles de água (picking + cor de profundidade sob o shader)
-      if (waterSeabedEntries.length > 0) {
-        const waterHexGeo = new THREE.CylinderGeometry(HEX_RADIUS * 0.945, HEX_RADIUS * 0.992, 0.1, 6)
-        const waterHexMat =
-          this.quality === 'baixa'
-            ? new THREE.MeshLambertMaterial({ flatShading: true })
-            : new THREE.MeshStandardMaterial({ roughness: 0.82, metalness: 0.04, flatShading: true })
-        this.tileMesh = new THREE.InstancedMesh(waterHexGeo, waterHexMat, waterSeabedEntries.length)
-        this.tileMesh.receiveShadow = this.quality !== 'baixa'
-        this.tileMesh.userData.isHexGrid = true
-        const wKeys: HexKey[] = []
-        waterSeabedEntries.forEach((we, idx) => {
-          dummy.position.set(we.x, 0.05, we.z)
-          dummy.rotation.set(0, 0, 0)
-          dummy.scale.set(1.055, 1, 1.055)
-          dummy.updateMatrix()
-          this.tileMesh!.setMatrixAt(idx, dummy.matrix)
-          this.tileMesh!.setColorAt(idx, we.col)
-          wKeys.push(we.key)
-        })
-        this.tileMesh.instanceMatrix.needsUpdate = true
-        if (this.tileMesh.instanceColor) this.tileMesh.instanceColor.needsUpdate = true
-        this.group.add(this.tileMesh)
-        this.raycastTargets.push(this.tileMesh)
-        this.raycastKeysMap.set(this.tileMesh, wKeys)
-      }
-
-      // 1c. Colinas suaves instanciadas (usando material de grama orgânica coerente com os tiles)
-      let hillMat: THREE.MeshStandardMaterial | null = null
-      for (const [bKey, entries] of gltfHillBuckets.entries()) {
-        if (entries.length === 0) continue
-        const [, modelId] = bKey.split('|') as [AtlasBiomeId, string]
-        const tpl = this.gltfLibrary.getTemplate(modelId)
-        if (!tpl) continue
-        if (!hillMat) {
-          hillMat = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.90, metalness: 0.02, flatShading: true })
-          this.gltfOwnedMaterials.push(hillMat)
-        }
-        const inst = new THREE.InstancedMesh(tpl.geometry, hillMat, entries.length)
-        inst.castShadow = this.quality !== 'baixa'
-        inst.receiveShadow = this.quality !== 'baixa'
-        inst.raycast = () => {}
-        entries.forEach((e, idx) => {
-          const ref: ReliefInstanceRef = { mesh: inst, index: idx, kind: 'hill', x: e.x, y: e.y, z: e.z, rotY: e.rotY, scaleXZ: e.scaleXZ, scaleY: e.scaleY, baseFactor: 0 }
-          this.reliefByTile.set(e.key, ref)
-          writeReliefInstance(ref, this.vegetationClearings.get(e.key)?.cur ?? 0)
-          inst.setColorAt(idx, e.tint)
-        })
-        inst.instanceMatrix.needsUpdate = true
-        if (inst.instanceColor) inst.instanceColor.needsUpdate = true
-        this.group.add(inst)
-        this.gltfInstancedMeshes.push(inst)
-      }
-
-      // 1d. Serras KayKit instanciadas com material rochoso-terroso quente em estratos
-      let mountainRockMat: THREE.MeshStandardMaterial | null = null
-      for (const [bKey, entries] of gltfMountainBuckets.entries()) {
-        if (entries.length === 0) continue
-        const [, modelId] = bKey.split('|') as [AtlasBiomeId, string]
-        const tpl = this.gltfLibrary.getTemplate(modelId)
-        if (!tpl) continue
-        if (!mountainRockMat) {
-          mountainRockMat = createMountainRockMaterial(this.quality)
-          this.gltfOwnedMaterials.push(mountainRockMat)
-        }
-        const inst = new THREE.InstancedMesh(tpl.geometry, mountainRockMat, entries.length)
-        inst.castShadow = this.quality !== 'baixa'
-        inst.receiveShadow = this.quality !== 'baixa'
-        inst.raycast = () => {}
-        if (!tpl.geometry.boundingBox) tpl.geometry.computeBoundingBox()
-        const rawHeight = Math.max(0.01, tpl.geometry.boundingBox?.max.y ?? 1)
-        entries.forEach((e, idx) => {
-          // Só a altura é limitada: a base continua enchendo o hexágono
-          const scaleY = Math.min(e.scale, e.maxHeight / rawHeight)
-          const ref: ReliefInstanceRef = { mesh: inst, index: idx, kind: 'mountain', x: e.x, y: e.y, z: e.z, rotY: e.rotY, scaleXZ: e.scale, scaleY, baseFactor: e.baseFactor }
-          this.reliefByTile.set(e.key, ref)
-          writeReliefInstance(ref, this.vegetationClearings.get(e.key)?.cur ?? 0)
-          inst.setColorAt(idx, e.tint)
-        })
-        inst.instanceMatrix.needsUpdate = true
-        if (inst.instanceColor) inst.instanceColor.needsUpdate = true
-        this.group.add(inst)
-        this.gltfInstancedMeshes.push(inst)
-      }
-
-      // 1e. Pedras de borda em tom de pergaminho na fronteira do inexplorado (alta/media)
-      for (const [modelId, entries] of parchmentRockBuckets.entries()) {
-        if (entries.length === 0) continue
-        const tpl = this.gltfLibrary.getTemplate(modelId)
-        if (!tpl) continue
-        const inst = new THREE.InstancedMesh(tpl.geometry, getBiomeMaterial('pergaminho'), entries.length)
-        inst.castShadow = false
-        inst.receiveShadow = this.quality !== 'baixa'
-        inst.raycast = () => {}
-        entries.forEach((e, idx) => {
-          dummy.position.set(e.x, e.y, e.z)
-          dummy.rotation.set(0, e.rotY, 0)
-          dummy.scale.set(e.scale, e.scale, e.scale)
-          dummy.updateMatrix()
-          inst.setMatrixAt(idx, dummy.matrix)
-        })
-        inst.instanceMatrix.needsUpdate = true
-        this.group.add(inst)
-        this.gltfInstancedMeshes.push(inst)
-      }
+    // 1c. Colinas e serras (geometria própria: não esperam os GLBs)
+    for (const [bKey, entries] of mountainBuckets.entries()) {
+      const [kind, variant, explored] = bKey.split('|') as [MountainKind, string, string]
+      const mat = kind === 'colina' ? createTerrainTileMaterial(this.quality) : createMountainMaterial(kind, this.quality, explored === '1')
+      this.reliefMaterials.push(mat)
+      const inst = new THREE.InstancedMesh(getMountainGeometry(kind, Number(variant), this.quality), mat, entries.length)
+      inst.castShadow = this.quality !== 'baixa'
+      inst.receiveShadow = this.quality !== 'baixa'
+      inst.raycast = () => {}
+      entries.forEach((e, idx) => {
+        const ref: ReliefInstanceRef = { mesh: inst, index: idx, kind: kind === 'colina' ? 'hill' : 'mountain', x: e.x, y: e.y, z: e.z, rotY: e.rotY, scaleXZ: e.scale, scaleY: e.height, baseFactor: e.baseFactor }
+        this.reliefByTile.set(e.key, ref)
+        writeReliefInstance(ref, this.vegetationClearings.get(e.key)?.cur ?? 0)
+        inst.setColorAt(idx, e.tint)
+      })
+      inst.instanceMatrix.needsUpdate = true
+      if (inst.instanceColor) inst.instanceColor.needsUpdate = true
+      this.group.add(inst)
+      this.reliefMeshes.push(inst)
     }
 
     // 2. Vegetação instanciada (4 espécies: palmeiras, árvores grandes, arbustos e mata densa)
@@ -1054,28 +611,10 @@ export class MapMesh {
       }
     }
 
-    // 3. Picos de serra instanciados (múltiplos picos com sombras reais)
-    if (mountainPositions.length > 0) {
-      const peakGeo = new THREE.ConeGeometry(0.55, 0.74, 6)
-      applyVerticalGradientColors(peakGeo, 0.78, 1.0)
-      const peakMat = new THREE.MeshStandardMaterial({ roughness: 0.84, metalness: 0.05, flatShading: true, vertexColors: true })
-      this.hillConeMesh = new THREE.InstancedMesh(peakGeo, peakMat, mountainPositions.length)
-      this.hillConeMesh.castShadow = true
-      this.hillConeMesh.receiveShadow = true
-      this.hillConeMesh.raycast = () => {}
-      mountainPositions.forEach((mp, idx) => {
-        const s = mp.scale / 0.55
-        dummy.position.set(mp.x, mp.y + 0.32 * mp.hScale, mp.z)
-        dummy.scale.set(s, mp.hScale, s)
-        dummy.rotation.set(0, idx * 0.65, 0)
-        dummy.updateMatrix()
-        this.hillConeMesh!.setMatrixAt(idx, dummy.matrix)
-        col.set(mp.color)
-        this.hillConeMesh!.setColorAt(idx, col)
-      })
-      this.hillConeMesh.instanceMatrix.needsUpdate = true
-      if (this.hillConeMesh.instanceColor) this.hillConeMesh.instanceColor.needsUpdate = true
-      this.group.add(this.hillConeMesh)
+    // 3. Folha de mapa antigo sobre o que nunca foi visto
+    if (viewer) {
+      this.unknownMap = createUnknownMap({ tiles, fog: viewer.fog, bounds: { minX, maxX, minZ, maxZ }, quality: this.quality })
+      if (this.unknownMap) this.group.add(this.unknownMap)
     }
 
     // 4. Plano de oceano tropical com distance-field à costa (gradiente raso->fundo, espuma costeira e brilho solar)
@@ -1088,7 +627,6 @@ export class MapMesh {
       minZ,
       maxZ,
       this.quality === 'baixa' ? 96 : 160,
-      rimDecoStones,
     )
     this.coastDistTex = coastField.texture
     this.waterUniforms.uCoastMap.value = coastField.texture
@@ -1563,7 +1101,8 @@ export class MapMesh {
     if (!tile || !key) return
     if (!this.lifted.has(key)) {
       const parts: LiftedPart[] = []
-      if (tile.biome !== 'agua') {
+      // Hexágono de rio não sobe: o leito é uma malha só e ficaria coberto
+      if (tile.biome !== 'agua' && !tile.navigableRiver) {
         for (const [obj, keys] of this.raycastKeysMap) {
           if (!(obj instanceof THREE.InstancedMesh)) continue
           keys.forEach((k, index) => {
@@ -1730,12 +1269,6 @@ export class MapMesh {
     target: THREE.Color,
     coastDist = 0,
   ): void {
-    if (fog === 0) {
-      // Papel de mapa antigo escuro para hexágonos ainda não explorados
-      target.copy(UNSEEN_PAPER_A)
-      return
-    }
-
     const hsl = { h: 0, s: 0, l: 0 }
     if (tile.biome === 'agua') {
       const depthT = Math.max(0, Math.min(3, coastDist)) / 3
@@ -1792,9 +1325,8 @@ export class MapMesh {
       else m.material.dispose()
     }
     disposeMesh(this.tileMesh)
-    disposeMesh(this.tileSkirtMesh)
-    disposeMesh(this.fogUnderlayMesh)
-    this.fogUnderlayMesh = null
+    disposeMesh(this.unknownMap)
+    this.unknownMap = null
     if (this.landTileMesh) {
       this.group.remove(this.landTileMesh)
       // beveledHexGeo é reutilizada entre rebuilds; descartar só o material
@@ -1802,16 +1334,11 @@ export class MapMesh {
       else this.landTileMesh.material.dispose()
       this.landTileMesh = null
     }
-    if (this.rimStoneDecoMesh) {
-      this.group.remove(this.rimStoneDecoMesh)
-      // Compartilha beveledHexGeo e limestoneMat com fogStoneTileMesh
-      this.rimStoneDecoMesh = null
-    }
-    if (this.fogStoneTileMesh) {
-      this.group.remove(this.fogStoneTileMesh)
-      if (Array.isArray(this.fogStoneTileMesh.material)) this.fogStoneTileMesh.material.forEach(mat => mat.dispose())
-      else this.fogStoneTileMesh.material.dispose()
-      this.fogStoneTileMesh = null
+    if (this.unseenTileMesh) {
+      this.group.remove(this.unseenTileMesh)
+      if (Array.isArray(this.unseenTileMesh.material)) this.unseenTileMesh.material.forEach(mat => mat.dispose())
+      else this.unseenTileMesh.material.dispose()
+      this.unseenTileMesh = null
     }
     for (const vm of this.vegetationMeshes) {
       this.group.remove(vm)
@@ -1824,28 +1351,25 @@ export class MapMesh {
       vmat.dispose()
     }
     this.vegetationMaterials = []
-    disposeMesh(this.hillConeMesh)
     disposeMesh(this.waterPlane)
     if (this.coastDistTex) {
       this.coastDistTex.dispose()
       this.coastDistTex = null
     }
-    for (const inst of this.gltfInstancedMeshes) {
+    for (const inst of this.reliefMeshes) {
       this.group.remove(inst)
-      // Geometrias e texturas pertencem ao cache de GltfLibrary e não são descartadas aqui
+      // As geometrias ficam no cache de MountainModels
     }
-    this.gltfInstancedMeshes = []
-    for (const mat of this.gltfOwnedMaterials) {
+    this.reliefMeshes = []
+    for (const mat of this.reliefMaterials) {
       mat.dispose()
     }
-    this.gltfOwnedMaterials = []
+    this.reliefMaterials = []
     this.raycastTargets = []
     this.raycastKeysMap.clear()
     this.setHoveredTile(null)
     this.lifted.clear()
     this.tileMesh = null
-    this.tileSkirtMesh = null
-    this.hillConeMesh = null
     this.waterPlane = null
     this.animatedResources = []
 
