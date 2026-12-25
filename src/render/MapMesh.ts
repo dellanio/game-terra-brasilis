@@ -1,8 +1,10 @@
 import * as THREE from 'three'
 import { axialToWorld, coordKey, hexKey, hexNeighbors } from '../core/hex'
 import type { AxialCoord, HexKey } from '../core/hex'
-import type { GameData, GameState, HexTile } from '../core/types'
+import type { DistrictType, GameData, GameState, HexTile, ImprovementType } from '../core/types'
 import { SUN_DIR } from './lighting'
+import { getPaintMaterial, ModelCache } from './kit/ModelBuilder'
+import { buildDistrict, buildEraFor, buildImprovement } from './kit/TileModels'
 import { GltfLibrary, KAYKIT_HEX_SCALE } from './assets/GltfLibrary'
 import type { GltfPreloadSpec } from './assets/GltfLibrary'
 import {
@@ -19,6 +21,8 @@ import {
   type VegetationInstanceRef,
   type VegetationPlacement,
 } from './VegetationBuilder'
+import { frameUniforms } from './pbr/environment'
+import { markAsOverlay } from './PostProcessingPipeline'
 import { createHexFrame, createOverlayMaterial, displayColor, OverlayBuilder } from './HexOverlay'
 import {
   buildCoastDistanceTexture,
@@ -41,9 +45,18 @@ const UNSEEN_PAPER_B = new THREE.Color('#6f5e44')
 /** Nível da lâmina d'água: sobreposições em hexágonos de água ficam acima dela */
 const WATER_SURFACE_Y = 0.165
 
-const REACH_COLOR = new THREE.Color('#42e0c8')
-const ATTACK_COLOR = new THREE.Color('#ff4d5a')
-const SELECT_COLOR = new THREE.Color('#ffe97d')
+const REACH_COLOR = displayColor('#e9b949')
+// Sem compensar o ACES: compensado passaria de 1 e o bloom lavaria a cor dos discos vizinhos
+const REACH_RIM_COLOR = new THREE.Color('#fff3c4')
+/** Sombra fina fora do contorno creme: separa a linha do capim seco e da areia */
+const REACH_SHADE_COLOR = displayColor('#3a2412')
+const ATTACK_COLOR = displayColor('#c93b2b')
+const SELECT_COLOR = displayColor('#f4a261')
+/** Voltas por segundo do aro de seleção */
+const SELECT_SPIN = 0.09
+/** Quanto o hexágono sob o cursor sobe (em raios) e a rapidez da subida */
+const HOVER_LIFT = 0.045
+const HOVER_RATE = 14
 // Cores compensadas para o tone mapping: na tela saem exatamente estes valores (ver `displayColor`)
 const PIP_BACKING = displayColor('#140C07')
 const YIELD_COLORS = {
@@ -63,7 +76,7 @@ const PIP_ROW_GAP = 0.27
  * ANTES do tone mapping, onde o terreno vale pouco: 5% de verde-água aqui equivale na tela a um véu de ~16%
  * (com 16% de alfa o terreno ficava leitoso).
  */
-const REACH_FILL_ALPHA = 0.05
+const REACH_FILL_ALPHA = 0.13
 const HEX_FRAME = createHexFrame(1.0)
 
 /** Altura máxima do topo de uma serra acima do chão do hexágono (a capital com castelo tem 1,5 R) */
@@ -188,6 +201,13 @@ export interface HighlightSet {
   attackable: Set<HexKey>
 }
 
+/** Instância do chão que sobe com o cursor, e a altura de onde saiu */
+interface LiftedPart {
+  readonly mesh: THREE.InstancedMesh
+  readonly index: number
+  readonly baseY: number
+}
+
 export class MapMesh {
   readonly group = new THREE.Group()
   private tileKeys: HexKey[] = []
@@ -225,6 +245,13 @@ export class MapMesh {
   private riverGroup = new THREE.Group()
   private resourceGroup = new THREE.Group()
   private highlightGroup = new THREE.Group()
+  private selectionRing: THREE.Mesh | null = null
+  private hoverKey: HexKey | null = null
+  private hoverOutline: THREE.Mesh | null = null
+  private lifted = new Map<HexKey, { parts: LiftedPart[]; k: number }>()
+  /** Distritos e melhorias (geometria da memória compartilhada: só as instâncias são descartadas) */
+  private structureGroup = new THREE.Group()
+  private structureCache = new ModelCache()
   private hoverPathGroup = new THREE.Group()
   private lensGroup = new THREE.Group()
   private pathPreviewGroup = new THREE.Group()
@@ -241,6 +268,11 @@ export class MapMesh {
     uCoastMap: { value: null as THREE.DataTexture | null },
     uWaterBounds: { value: new THREE.Vector4(-20, -20, 1 / 40, 1 / 40) },
     uHexRadius: { value: HEX_RADIUS },
+    // Preenchidos pelo three a partir da névoa da cena
+    fogColor: { value: new THREE.Color() },
+    fogNear: { value: 1 },
+    fogFar: { value: 1000 },
+    ...frameUniforms,
   }
   private animTime = 0
   private colorblindMode: 'nenhum' | 'deuteranopia' | 'protanopia' | 'tritanopia' = 'nenhum'
@@ -259,6 +291,7 @@ export class MapMesh {
       this.riverGroup,
       this.borderGroup,
       this.resourceGroup,
+      this.structureGroup,
       this.highlightGroup,
       this.hoverPathGroup,
       this.lensGroup,
@@ -451,6 +484,7 @@ export class MapMesh {
     let minZ = Infinity
     let maxZ = -Infinity
 
+    const structureBuckets = new Map<string, { geometry: THREE.BufferGeometry; explored: boolean; spots: Array<[number, number, number]> }>()
     tiles.forEach((tile, index) => {
       const { x, z } = axialToWorld(tile, HEX_RADIUS)
       if (x < minX) minX = x
@@ -707,71 +741,31 @@ export class MapMesh {
         this.animatedResources.push({ mesh: marker, baseY, phase: tile.q * 0.9 + tile.r * 1.3 })
       }
 
-      // Melhorias de terreno construídas por Trabalhador
-      if (tile.improvement && fog > 0) {
-        const impColorMap: Record<string, string> = {
-          roca: '#8ab846',
-          fazenda: '#d4b44a',
-          curral: '#9e6b3b',
-          engenho: '#d97b29',
-          mina: '#6b6f78',
-          garimpo: '#f2c12e',
-          seringal: '#397349',
-          serraria: '#7d4d25',
-          salina: '#e6ecee',
-          poco_petroleo: '#2a2a30',
-          forte_isolado: '#7c786e',
+      // Melhorias e distritos: maquetes próprias, instanciadas no fim do laço
+      const structure = tile.district && tile.district !== 'centro' ? tile.district : tile.improvement
+      if (structure && fog > 0) {
+        const isDistrict = Boolean(tile.district && tile.district !== 'centro')
+        const owner = state.players.find(p => p.id === tile.ownerId)
+        const tribe = owner ? data.tribes[owner.tribeId] : undefined
+        const era = buildEraFor(owner?.era ?? 1)
+        const primary = tribe?.primaryColor ?? '#b59a6a'
+        const secondary = tribe?.secondaryColor ?? '#e3b341'
+        const key = isDistrict ? `d|${structure}|${era}|${primary}|${secondary}` : `m|${structure}|${era}`
+        const bucketKey = `${key}|${fog === 1 ? 'explored' : 'normal'}`
+        let bucket = structureBuckets.get(bucketKey)
+        if (!bucket) {
+          bucket = {
+            geometry: this.structureCache.get(key, b =>
+              isDistrict
+                ? buildDistrict(b, structure as DistrictType, era, primary, secondary)
+                : buildImprovement(b, structure as ImprovementType, era),
+            ),
+            explored: fog === 1,
+            spots: [],
+          }
+          structureBuckets.set(bucketKey, bucket)
         }
-        const impColor = impColorMap[tile.improvement] ?? '#a67c52'
-        if (tile.improvement === 'forte_isolado') {
-          const fortTower = new THREE.Mesh(
-            new THREE.CylinderGeometry(0.24, 0.29, 0.36, 6),
-            new THREE.MeshStandardMaterial({ color: '#8a857b', roughness: 0.82, flatShading: true }),
-          )
-          fortTower.position.set(x, h + 0.18, z)
-          fortTower.castShadow = true
-          fortTower.raycast = () => {}
-          this.resourceGroup.add(fortTower)
-        } else {
-          const impMesh = new THREE.Mesh(
-            tile.improvement === 'mina' || tile.improvement === 'garimpo'
-              ? new THREE.ConeGeometry(0.19, 0.24, 5)
-              : new THREE.BoxGeometry(0.28, 0.13, 0.22),
-            new THREE.MeshStandardMaterial({ color: impColor, roughness: 0.76, flatShading: true }),
-          )
-          impMesh.position.set(x - 0.3, h + 0.085, z + 0.26)
-          impMesh.castShadow = true
-          impMesh.raycast = () => {}
-          this.resourceGroup.add(impMesh)
-        }
-      }
-
-      // Distritos especializados visíveis no mapa 3D
-      if (tile.district && tile.district !== 'centro' && fog > 0) {
-        const distColors: Record<string, string> = {
-          engenho: '#d98a2b',
-          porto: '#2f7ca8',
-          quartel: '#9e342c',
-          oficina: '#6c7078',
-          liceu: '#3a66b8',
-        }
-        const dCol = distColors[tile.district] ?? '#c29952'
-        const distBase = new THREE.Mesh(
-          new THREE.BoxGeometry(0.42, 0.24, 0.36),
-          new THREE.MeshStandardMaterial({ color: '#e8dbc2', roughness: 0.82, flatShading: true }),
-        )
-        distBase.position.set(x, h + 0.12, z)
-        distBase.castShadow = true
-        distBase.raycast = () => {}
-        const distRoof = new THREE.Mesh(
-          new THREE.ConeGeometry(0.32, 0.22, 4),
-          new THREE.MeshStandardMaterial({ color: dCol, roughness: 0.68, flatShading: true }),
-        )
-        distRoof.position.set(x, h + 0.35, z)
-        distRoof.rotation.y = Math.PI / 4
-        distRoof.castShadow = true
-        distRoof.raycast = () => {}
-        this.resourceGroup.add(distBase, distRoof)
+        bucket.spots.push([x, Math.max(h, WATER_SURFACE_Y) + 0.004, z])
       }
 
       // Estrada / Ferrovia
@@ -787,6 +781,17 @@ export class MapMesh {
       }
 
     })
+
+    for (const bucket of structureBuckets.values()) {
+      const inst = new THREE.InstancedMesh(bucket.geometry, getPaintMaterial(bucket.explored ? 'explored' : 'normal'), bucket.spots.length)
+      const m = new THREE.Matrix4()
+      bucket.spots.forEach(([sx, sy, sz], i) => inst.setMatrixAt(i, m.makeTranslation(sx, sy, sz)))
+      inst.instanceMatrix.needsUpdate = true
+      inst.castShadow = this.quality !== 'baixa'
+      inst.receiveShadow = this.quality !== 'baixa'
+      inst.raycast = () => {}
+      this.structureGroup.add(inst)
+    }
 
     this.rebuildBorders(state, viewer, data)
 
@@ -1098,6 +1103,7 @@ export class MapMesh {
       vertexShader: WATER_VERTEX_SHADER,
       fragmentShader: WATER_FRAGMENT_SHADER,
       uniforms: this.waterUniforms,
+      fog: true,
       transparent: true,
       depthWrite: false,
     })
@@ -1419,7 +1425,7 @@ export class MapMesh {
         c2d.lineWidth = 6
         c2d.strokeStyle = '#F4E9D2'
         c2d.stroke()
-        c2d.font = '800 50px "Trebuchet MS", "Segoe UI", sans-serif'
+        c2d.font = '800 54px "Alegreya Sans", "Segoe UI", sans-serif'
         c2d.textAlign = 'center'
         c2d.textBaseline = 'middle'
         c2d.fillStyle = '#fff1c9'
@@ -1433,19 +1439,21 @@ export class MapMesh {
         badge.position.set(end.x, end.y + 0.62, end.z)
         badge.scale.set(0.5, 0.5, 1)
         badge.renderOrder = 10
+        markAsOverlay(badge)
         this.pathPreviewGroup.add(badge)
       }
     }
   }
 
   /**
-   * Seleção, alcance e alvos em geometria fundida (2 malhas no total, em vez de um anel por hexágono):
-   * alcance = véu leve (REACH_FILL_ALPHA) + contorno fino só no perímetro da região; alvo = contorno de 0,06 R
-   * pulsando a 1,2 Hz.
+   * Seleção, alcance e alvos em geometria fundida (3 malhas no total, em vez de um anel por hexágono):
+   * alcance = véu ocre + contorno creme só no perímetro da região; alvo = contorno urucum pulsando a 1,2 Hz;
+   * seleção = aro âmbar tracejado que gira.
    */
   updateHighlights(state: GameState, highlights: HighlightSet): void {
     this.clearGroup(this.highlightGroup)
     this.attackPulseMaterial = null
+    this.selectionRing = null
 
     const region = new Set<HexKey>(highlights.reachable)
     const selectedKey = highlights.selected ? coordKey(highlights.selected) : null
@@ -1464,9 +1472,11 @@ export class MapMesh {
       const active = (j: number): boolean => isRim[j] === true
       for (let i = 0; i < 6; i += 1) {
         if (isRim[i]) {
-          base.addEdgeStrip(x, y + 0.002, z, i, 0.012, 0.062, active, REACH_COLOR, 0.96)
-          // Esfumado curto para dentro: reforça o perímetro sem pintar o miolo
-          base.addEdgeStrip(x, y + 0.001, z, i, 0.062, 0.2, active, REACH_COLOR, 0.14, 0)
+          base.addEdgeStrip(x, y + 0.002, z, i, 0.02, 0.075, active, REACH_RIM_COLOR, 1)
+          // Sombra dos dois lados da linha e brilho ocre para dentro
+          base.addEdgeStrip(x, y + 0.001, z, i, -0.012, 0.02, active, REACH_SHADE_COLOR, 0.6)
+          base.addEdgeStrip(x, y + 0.001, z, i, 0.075, 0.1, active, REACH_SHADE_COLOR, 0.4)
+          base.addEdgeStrip(x, y + 0.001, z, i, 0.1, 0.3, active, REACH_COLOR, 0.32, 0)
         }
       }
     }
@@ -1474,11 +1484,13 @@ export class MapMesh {
       const tile = state.tiles[selectedKey]
       if (tile) {
         const { x, z } = axialToWorld(tile, HEX_RADIUS)
-        base.addHexOutline(x, this.overlayY(tile, 0.056), z, 0.07, 0.13, SELECT_COLOR, 0.96)
+        this.addSelectionRing(x, this.overlayY(tile, 0.06), z)
       }
     }
     if (!base.isEmpty) {
-      const mesh = new THREE.Mesh(base.build(), createOverlayMaterial({ offset: -3 }))
+      const mat = createOverlayMaterial({ offset: -3 })
+      mat.toneMapped = true
+      const mesh = new THREE.Mesh(base.build(), mat)
       mesh.raycast = () => {}
       mesh.renderOrder = 3
       this.highlightGroup.add(mesh)
@@ -1489,14 +1501,106 @@ export class MapMesh {
       const tile = state.tiles[k]
       if (!tile) continue
       const { x, z } = axialToWorld(tile, HEX_RADIUS)
-      attack.addHexOutline(x, this.overlayY(tile, 0.058), z, 0.025, 0.085, ATTACK_COLOR, 1)
+      attack.addHexOutline(x, this.overlayY(tile, 0.058), z, 0.02, 0.11, ATTACK_COLOR, 1)
+      attack.addHexFill(x, this.overlayY(tile, 0.057), z, ATTACK_COLOR, 0.22, 0.11)
     }
     if (!attack.isEmpty) {
       this.attackPulseMaterial = createOverlayMaterial({ offset: -4 })
+      this.attackPulseMaterial.toneMapped = true
       const mesh = new THREE.Mesh(attack.build(), this.attackPulseMaterial)
       mesh.raycast = () => {}
       mesh.renderOrder = 4
       this.highlightGroup.add(mesh)
+    }
+  }
+
+  /** Aro âmbar tracejado em volta da unidade escolhida; gira devagar em `updateAnimation`. */
+  private addSelectionRing(x: number, y: number, z: number): void {
+    const positions: number[] = []
+    const colors: number[] = []
+    const put = (a: number, r: number, h: number, c: THREE.Color, alpha: number): void => {
+      positions.push(Math.cos(a) * r, h, Math.sin(a) * r)
+      colors.push(c.r, c.g, c.b, alpha)
+    }
+    const arc = (a0: number, a1: number, r0: number, r1: number, h: number, c: THREE.Color, alpha: number): void => {
+      const steps = 5
+      for (let i = 0; i < steps; i += 1) {
+        const p = a0 + ((a1 - a0) * i) / steps
+        const q = a0 + ((a1 - a0) * (i + 1)) / steps
+        for (const [a, r] of [[p, r0], [p, r1], [q, r1], [p, r0], [q, r1], [q, r0]] as const) put(a, r, h, c, alpha)
+      }
+    }
+    const DASHES = 8
+    const slot = (Math.PI * 2) / DASHES
+    for (let d = 0; d < DASHES; d += 1) {
+      arc(d * slot, d * slot + slot * 0.68, 0.7, 0.82, 0, REACH_SHADE_COLOR, 0.7)
+      arc(d * slot + 0.025, d * slot + slot * 0.68 - 0.025, 0.72, 0.8, 0.004, SELECT_COLOR, 1)
+    }
+    const geo = new THREE.BufferGeometry()
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
+    geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 4))
+    const mat = createOverlayMaterial({ offset: -5 })
+    mat.toneMapped = true
+    const ring = new THREE.Mesh(geo, mat)
+    ring.position.set(x, y, z)
+    ring.renderOrder = 5
+    ring.raycast = () => {}
+    this.highlightGroup.add(ring)
+    this.selectionRing = ring
+  }
+
+  /** Hexágono sob o cursor: a peça sobe de leve e ganha um contorno creme. `null` devolve ao lugar. */
+  setHoveredTile(tile: HexTile | null): void {
+    const key = tile ? coordKey(tile) : null
+    if (key === this.hoverKey) return
+    this.hoverKey = key
+    if (this.hoverOutline) {
+      this.group.remove(this.hoverOutline)
+      this.hoverOutline.geometry.dispose()
+      ;(this.hoverOutline.material as THREE.Material).dispose()
+      this.hoverOutline = null
+    }
+    if (!tile || !key) return
+    if (!this.lifted.has(key)) {
+      const parts: LiftedPart[] = []
+      if (tile.biome !== 'agua') {
+        for (const [obj, keys] of this.raycastKeysMap) {
+          if (!(obj instanceof THREE.InstancedMesh)) continue
+          keys.forEach((k, index) => {
+            if (k === key) parts.push({ mesh: obj, index, baseY: obj.instanceMatrix.array[index * 16 + 13]! })
+          })
+        }
+      }
+      this.lifted.set(key, { parts, k: 0 })
+    }
+    const { x, z } = axialToWorld(tile, HEX_RADIUS)
+    const b = new OverlayBuilder(HEX_FRAME)
+    b.addHexOutline(0, 0, 0, 0.012, 0.045, REACH_RIM_COLOR, 0.8)
+    b.addHexFill(0, -0.001, 0, REACH_RIM_COLOR, 0.045, 0.045)
+    const mat = createOverlayMaterial({ offset: -4 })
+    mat.toneMapped = true
+    this.hoverOutline = new THREE.Mesh(b.build(), mat)
+    this.hoverOutline.position.set(x, this.overlayY(tile, 0.064), z)
+    this.hoverOutline.renderOrder = 4
+    this.hoverOutline.raycast = () => {}
+    this.group.add(this.hoverOutline)
+  }
+
+  private stepHoverLift(dt: number): void {
+    for (const [key, item] of this.lifted) {
+      const goal = key === this.hoverKey ? 1 : 0
+      if (item.k === goal) {
+        if (goal === 0) this.lifted.delete(key)
+        continue
+      }
+      const next = item.k + (goal - item.k) * (this.reducedMotion ? 1 : Math.min(1, dt * HOVER_RATE))
+      item.k = Math.abs(goal - next) < 0.01 ? goal : next
+      for (const p of item.parts) {
+        const attr = p.mesh.instanceMatrix
+        attr.array[p.index * 16 + 13] = p.baseY + HOVER_LIFT * item.k
+        attr.addUpdateRange(p.index * 16, 16)
+        attr.needsUpdate = true
+      }
     }
   }
 
@@ -1525,7 +1629,7 @@ export class MapMesh {
     const fromVec = new THREE.Vector3(a.x, this.getTileSurfaceY(fromTile) + 0.22, a.z)
     const toVec = new THREE.Vector3(b.x, this.getTileSurfaceY(toTile) + 0.22, b.z)
 
-    const color = mode === 'attack' ? '#ff4d5a' : '#4df5d0'
+    const color = mode === 'attack' ? '#e0492f' : '#ffe9a0'
     const dist = fromVec.distanceTo(toVec)
     const dots = Math.max(4, Math.min(12, Math.round(dist * 3.5)))
 
@@ -1595,6 +1699,8 @@ export class MapMesh {
     }
     this.animTime += dt
     this.stepVegetationClearings(dt)
+    this.stepHoverLift(dt)
+    if (this.selectionRing && !this.reducedMotion) this.selectionRing.rotation.y = -this.animTime * Math.PI * 2 * SELECT_SPIN
 
     // Subtle floating spin on resource crystals
     for (const item of this.animatedResources) {
@@ -1602,10 +1708,10 @@ export class MapMesh {
       item.mesh.position.y = item.baseY + Math.sin(this.animTime * 2.2 + item.phase) * 0.045
     }
 
-    // Alvos atacáveis pulsam a 1,2 Hz (opacidade entre 45% e 100%)
+    // Alvos atacáveis pulsam a 1,2 Hz (opacidade entre 55% e 100%)
     if (this.attackPulseMaterial) {
       const pulse = this.reducedMotion ? 1 : 0.5 + 0.5 * Math.sin(this.animTime * Math.PI * 2 * 1.2)
-      this.attackPulseMaterial.opacity = 0.45 + 0.55 * pulse
+      this.attackPulseMaterial.opacity = 0.55 + 0.45 * pulse
     }
 
     // Bounce hover target chevron
@@ -1735,11 +1841,18 @@ export class MapMesh {
     this.gltfOwnedMaterials = []
     this.raycastTargets = []
     this.raycastKeysMap.clear()
+    this.setHoveredTile(null)
+    this.lifted.clear()
     this.tileMesh = null
     this.tileSkirtMesh = null
     this.hillConeMesh = null
     this.waterPlane = null
     this.animatedResources = []
+
+    for (const inst of [...this.structureGroup.children]) {
+      this.structureGroup.remove(inst)
+      ;(inst as THREE.InstancedMesh).dispose()
+    }
 
     this.attackPulseMaterial = null
     for (const grp of [this.borderGroup, this.riverGroup, this.resourceGroup, this.highlightGroup, this.hoverPathGroup]) {

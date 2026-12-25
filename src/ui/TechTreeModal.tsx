@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import type { GameData, GameState, PlayerState, TechDef } from '../core'
 import { DialogModal } from './DialogModal'
-import { ScienceArtIcon, UnitClassIcon } from './ArtIcons'
+import { Glyph } from './ArtIcons'
+import type { GlyphName } from './ArtIcons'
 import {
   buildTechTreeLayout,
   getEraUnlockProgress,
@@ -23,135 +24,29 @@ export interface TechTreeModalProps {
   onClose: () => void
 }
 
-function TechMedallionGlyph({ tech }: { tech: TechDef }) {
-  const id = tech.id
-  const stroke = '#23170d'
-  const accent = '#c99532'
+const TECH_GLYPH: Record<string, GlyphName> = {
+  roca_mandioca: 'roca', pesca_canoagem: 'naval', arco_borduna: 'distancia', palicada_tech: 'fortify',
+  ceramica: 'improve', trilhas: 'road', extrativismo: 'seringal', engenho_acucar: 'engenho',
+  metalurgia: 'prod', polvora: 'attack', navegacao: 'naval', cartografia: 'map', mineracao: 'mina',
+  tropeirismo: 'cavalaria', fortificacao_pedra: 'forte_isolado', artilharia: 'cerco', estrada_real: 'road',
+  casa_fundicao: 'garimpo', cafeicultura: 'fazenda', banco: 'gold', exercito_regular: 'infantaria',
+  marinha_guerra: 'naval', imprensa: 'news', jardim_botanico: 'serraria', borracha_tech: 'seringal',
+  industrializacao: 'building', telegrafo: 'news', artilharia_moderna: 'cerco', ferrovia: 'road',
+  sanitarismo: 'people', petroleo_tech: 'resource', agronegocio: 'food', motorizacao: 'cavalaria',
+  guerra_selva: 'serraria', hidreletrica: 'science', pesquisa_cientifica: 'tech',
+}
 
-  // Ícones temáticos específicos para reconhecimento instantâneo na timeline
-  if (id === 'pesca_canoagem' || id === 'navegacao' || id === 'marinha_guerra') {
-    return (
-      <svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true">
-        <path d="M12 4v14M8.5 7.5h7M6 14.5c1.5 3 4 4.5 6 4.5s4.5-1.5 6-4.5" fill="none" stroke={stroke} stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" />
-        <circle cx="12" cy="4.8" r="1.7" fill={accent} stroke={stroke} stroke-width="1.1" />
-      </svg>
-    )
-  }
-  if (id === 'roca_mandioca' || id === 'cafeicultura' || id === 'agronegocio' || id === 'jardim_botanico' || id === 'borracha_tech' || id === 'extrativismo') {
-    return (
-      <svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true">
-        <path d="M12 19V7.5" stroke={stroke} stroke-width="1.8" stroke-linecap="round" />
-        <path d="M12 14.5c-4-.3-6-3-5.2-6 3 .5 4.9 2.4 5.2 6z" fill="#3e8c57" stroke={stroke} stroke-width="1.1" />
-        <path d="M12 13c4-.3 6-3 5.2-6-3 .5-4.9 2.4-5.2 6z" fill="#52a86e" stroke={stroke} stroke-width="1.1" />
-      </svg>
-    )
-  }
-  if (id === 'palicada_tech' || id === 'fortificacao_pedra') {
-    return (
-      <svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true">
-        <path d="M5 19V8h3v3h2V8h4v3h2V8h3v11H5z" fill="#a88b62" stroke={stroke} stroke-width="1.5" stroke-linejoin="round" />
-        <path d="M10 19v-4h4v4" fill="#4f3722" stroke={stroke} stroke-width="1.2" />
-      </svg>
-    )
-  }
-  if (id === 'polvora' || id === 'artilharia' || id === 'artilharia_moderna' || id === 'motorizacao') {
-    return (
-      <svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true">
-        <path d="M5 14l11-6 2.5 4.2-11 6z" fill="#5b4634" stroke={stroke} stroke-width="1.4" stroke-linejoin="round" />
-        <circle cx="9.5" cy="16.5" r="3.2" fill={accent} stroke={stroke} stroke-width="1.4" />
-        <path d="M17.5 6.5l2-1.8M19 9.5l2.2-.3" stroke="#b93a2f" stroke-width="1.7" stroke-linecap="round" />
-      </svg>
-    )
-  }
-  if (id === 'arco_borduna' || id === 'metalurgia' || id === 'exercito_regular' || id === 'guerra_selva') {
-    return (
-      <svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true">
-        <path d="M5 19L18 6M13.5 5.5H18.5V10.5" fill="none" stroke={stroke} stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
-        <path d="M6.5 14.5l3 3M11.5 13l6.5 6" fill="none" stroke="#8f2c24" stroke-width="1.8" stroke-linecap="round" />
-      </svg>
-    )
-  }
-  if (id === 'trilhas' || id === 'estrada_real' || id === 'ferrovia' || id === 'tropeirismo') {
-    return (
-      <svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true">
-        <path d="M7.5 4L4.5 20M16.5 4l3 16" stroke={stroke} stroke-width="1.9" stroke-linecap="round" />
-        <path d="M8 8h8M7 12.5h10M6 17h12" stroke={accent} stroke-width="1.6" stroke-linecap="round" />
-      </svg>
-    )
-  }
-  if (id === 'mineracao' || id === 'industrializacao' || id === 'petroleo_tech' || id === 'hidreletrica') {
-    return (
-      <svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true">
-        <circle cx="12" cy="12" r="4.2" fill={accent} stroke={stroke} stroke-width="1.5" />
-        <path d="M12 3.8v2.6M12 17.6v2.6M3.8 12h2.6M17.6 12h2.6M6.2 6.2l1.8 1.8M16 16l1.8 1.8M17.8 6.2L16 8M8 16l-1.8 1.8" stroke={stroke} stroke-width="1.8" stroke-linecap="round" />
-      </svg>
-    )
-  }
-  if (id === 'casa_fundicao' || id === 'banco' || id === 'engenho_acucar' || id === 'ceramica') {
-    return (
-      <svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true">
-        <circle cx="12" cy="12" r="7.5" fill={accent} stroke={stroke} stroke-width="1.5" />
-        <path d="M12 7.5v9M9.6 9.8h3.7a1.8 1.8 0 0 1 0 3.6h-2.6a1.8 1.8 0 0 0 0 3.6h3.9" fill="none" stroke={stroke} stroke-width="1.5" stroke-linecap="round" />
-      </svg>
-    )
-  }
-  if (id === 'sanitarismo') {
-    return (
-      <svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true">
-        <path d="M10 5h4v5h5v4h-5v5h-4v-5H5v-4h5z" fill="#2d7a4b" stroke={stroke} stroke-width="1.4" stroke-linejoin="round" />
-      </svg>
-    )
-  }
-  // Cartografia, Imprensa, Telégrafo, Pesquisa Científica
-  return (
-    <svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true">
-      <circle cx="12" cy="12" r="7.2" fill="none" stroke="#1e5687" stroke-width="1.5" />
-      <ellipse cx="12" cy="12" rx="7.2" ry="2.8" transform="rotate(-28 12 12)" fill="none" stroke={stroke} stroke-width="1.35" />
-      <ellipse cx="12" cy="12" rx="2.8" ry="7.2" transform="rotate(-28 12 12)" fill="none" stroke={accent} stroke-width="1.35" />
-      <circle cx="12" cy="12" r="1.9" fill="#1e5687" />
-    </svg>
-  )
+function TechMedallionGlyph({ tech }: { tech: TechDef }) {
+  return <Glyph name={TECH_GLYPH[tech.id] ?? 'tech'} size={24} />
 }
 
 function UnlockGlyph({ badge }: { badge: TechUnlockBadge }) {
-  if (badge.category === 'unit') {
-    return <UnitClassIcon unitClass={badge.unitClass ?? 'infantaria'} size={15} />
-  }
-  if (badge.category === 'building') {
-    return (
-      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <path d="M4 20h16M6 20V10l6-5 6 5v10" />
-        <path d="M10 20v-5h4v5" />
-      </svg>
-    )
-  }
-  if (badge.category === 'district') {
-    return (
-      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true">
-        <polygon points="12,3 20,7.5 20,16.5 12,21 4,16.5 4,7.5" />
-        <circle cx="12" cy="12" r="2.2" fill="currentColor" stroke="none" />
-      </svg>
-    )
-  }
-  if (badge.category === 'wonder') {
-    return (
-      <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-        <path d="M12 3l2.6 5.8 6.4.6-4.8 4.2 1.5 6.3L12 16.6 6.3 19.9l1.5-6.3L3 9.4l6.4-.6z" />
-      </svg>
-    )
-  }
-  if (badge.category === 'improvement') {
-    return (
-      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <path d="M4 20l8-8M14 4l6 6-3 3-6-6z" />
-      </svg>
-    )
-  }
-  return (
-    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" aria-hidden="true">
-      <path d="M12 5v14M5 12h14" />
-    </svg>
-  )
+  const name =
+    badge.category === 'unit' ? (badge.unitClass ?? 'infantaria')
+      : badge.category === 'improvement' ? 'improve'
+        : badge.category === 'bonus' ? 'upgrade'
+          : badge.category
+  return <Glyph name={name} size={15} />
 }
 
 const UNLOCK_CATEGORY_LABEL: Record<TechUnlockBadge['category'], string> = {
@@ -320,8 +215,6 @@ export function TechTreeModal({
 
   const selectedNode = selectedTechId ? layout.nodeById[selectedTechId] ?? null : null
   const selectedInfo = selectedNode ? nodeStates[selectedNode.tech.id] ?? null : null
-  const activeTech = player.currentTechId ? data.technologies[player.currentTechId] ?? null : null
-  const activeTechInfo = activeTech ? nodeStates[activeTech.id] ?? null : null
   const completedCount = layout.nodes.filter(n => player.completedTechs.includes(n.tech.id)).length
   const totalCount = layout.nodes.length
   const currentEraMeta = TECH_ERA_META[player.era] ?? { roman: String(player.era), name: `Era ${player.era}` }
@@ -336,7 +229,7 @@ export function TechTreeModal({
       {/* Cabeçalho da Árvore Tecnológica */}
       <header class="tech-tree-header">
         <div class="tech-tree-header-left">
-          <ScienceArtIcon size={34} />
+          <Glyph name="tech" size={28} />
           <div class="tech-tree-title-block">
             <h2 id="modal-tech-title" class="tech-tree-title">
               Árvore Tecnológica
@@ -347,14 +240,6 @@ export function TechTreeModal({
               <span class="tech-rate-pill">+{sciencePerTurn} Ciência/turno</span>
               <span class="tech-sep" aria-hidden="true">·</span>
               <span>{completedCount}/{totalCount} concluídas</span>
-              {activeTech && activeTechInfo && (
-                <>
-                  <span class="tech-sep" aria-hidden="true">·</span>
-                  <span class="tech-current-pill">
-                    Pesquisando: <strong>{activeTech.name}</strong> ({activeTechInfo.scienceStored}/{activeTechInfo.cost} · {activeTechInfo.turnsRemaining}t)
-                  </span>
-                </>
-              )}
             </div>
           </div>
         </div>
@@ -363,9 +248,7 @@ export function TechTreeModal({
           class="btn btn-close-x"
           aria-label="Fechar Árvore Tecnológica"
           onClick={onClose}
-        >
-          ✕
-        </button>
+        ><Glyph name="close" size={18} /></button>
       </header>
 
       {/* Navegação rápida por Eras + Legenda */}
@@ -437,7 +320,7 @@ export function TechTreeModal({
               >
                 <div class="tech-era-band-head" style={{ height: `${TECH_ERA_HEADER_H}px` }}>
                   <div class="tech-era-band-title">
-                    <span class="tech-era-roman-tag">ERA {band.roman}</span>
+                    <span class="tech-era-roman-tag">Era {band.roman}</span>
                     <strong>{band.name}</strong>
                   </div>
                   <div class="tech-era-band-meta num-tabular">
@@ -529,7 +412,7 @@ export function TechTreeModal({
 
             const statusBadge =
               info.status === 'completed'
-                ? '✓ Concluída'
+                ? 'Concluída'
                 : info.status === 'active'
                   ? `${info.turnsRemaining}t · ${info.scienceStored}/${info.cost}`
                   : info.status === 'available'
@@ -630,11 +513,11 @@ export function TechTreeModal({
 
                   {/* Faixa inferior de Impulso (Eureka), no estilo da referência */}
                   <div class={`tech-node-boost${info.boosted ? ' is-boosted' : ''}`}>
-                    <span class="tech-boost-arrow" aria-hidden="true">{info.boosted ? '✓' : '↳'}</span>
+                    <span class="tech-boost-arrow" aria-hidden="true"><Glyph name={info.boosted ? 'check' : 'arrow'} size={12} /></span>
                     <span class="tech-boost-text">
                       {info.boosted
-                        ? 'Impulso ativo (-40% custo)'
-                        : `Impulso (-40%): ${node.tech.impulseDescription}`}
+                        ? 'Impulso ativo: 40% mais barata'
+                        : `Impulso: ${node.tech.impulseDescription}`}
                     </span>
                   </div>
                 </button>
@@ -654,7 +537,7 @@ export function TechTreeModal({
                 Era {TECH_ERA_META[selectedNode.tech.era]?.roman ?? selectedNode.tech.era} · {TECH_BRANCH_META[selectedNode.tech.branch].label}
               </span>
               <span class="tech-inspector-cost num-tabular">
-                Custo: {selectedInfo.cost} Ciência
+                {selectedInfo.cost} de ciência
                 {selectedInfo.cost < selectedInfo.baseCost ? ` (base ${selectedInfo.baseCost})` : ''}
                 {selectedInfo.status !== 'completed' && selectedInfo.turnsRemaining
                   ? ` · ~${selectedInfo.turnsRemaining} ${selectedInfo.turnsRemaining === 1 ? 'turno' : 'turnos'}`
@@ -693,19 +576,19 @@ export function TechTreeModal({
                 data-action="confirm-select-tech"
                 onClick={() => onSelectTech(selectedNode.tech.id)}
               >
-                Pesquisar Agora
+                Pesquisar
               </button>
             ) : selectedInfo.status === 'active' ? (
               <span class="tech-inspector-state is-active num-tabular">
                 Pesquisando ({selectedInfo.scienceStored}/{selectedInfo.cost})
               </span>
             ) : selectedInfo.status === 'completed' ? (
-              <span class="tech-inspector-state is-completed">✓ Concluída</span>
+              <span class="tech-inspector-state is-completed">Concluída</span>
             ) : (
               <span class="tech-inspector-state is-locked">Bloqueada</span>
             )}
             <button type="button" class="btn" onClick={onClose}>
-              Voltar ao Mapa
+              Voltar ao mapa
             </button>
           </div>
         </footer>

@@ -1,9 +1,12 @@
+import type { ComponentChildren } from 'preact'
+import { Glyph, ProductionItemIcon, UnitPortrait } from './ArtIcons'
 import { useState } from 'preact/hooks'
 import type { GameData } from '../core'
 import { REGIONAL_DOCTRINES } from '../core/regions'
 import { DialogModal } from './DialogModal'
 import { StateFlag } from './StateFlag'
 import { handleTabListKeyDown } from './a11y'
+import { TECH_BRANCH_META } from './techTreeLayout'
 
 export type EncyclopediaTab =
   | 'tribos'
@@ -50,6 +53,74 @@ const ENCYCLOPEDIA_TABS: readonly EncyclopediaTab[] = [
   'atalhos',
 ]
 
+const TAB_LABELS: Record<EncyclopediaTab, string> = {
+  tribos: 'Estados',
+  biomas: 'Biomas',
+  unidades: 'Unidades',
+  herois: 'Líderes',
+  techs: 'Tecnologias',
+  maravilhas: 'Obras',
+  cultura: 'Encantados e cozinha',
+  atalhos: 'Como jogar',
+}
+
+const CLASS_LABELS: Record<string, string> = {
+  infantaria: 'Infantaria',
+  distancia: 'Distância',
+  cavalaria: 'Cavalaria',
+  cerco: 'Cerco',
+  naval: 'Naval',
+  apoio: 'Apoio',
+  heroi: 'Líder',
+}
+
+const HERO_CLASS_LABELS: Record<string, string> = {
+  general: 'General',
+  governador: 'Governador',
+  desbravador: 'Desbravador',
+}
+
+const yieldsText = (y: { food: number; production: number; gold: number; science: number }) =>
+  [
+    y.food ? `Comida ${y.food}` : '',
+    y.production ? `Produção ${y.production}` : '',
+    y.gold ? `Ouro ${y.gold}` : '',
+    y.science ? `Ciência ${y.science}` : '',
+  ]
+    .filter(Boolean)
+    .join(' · ')
+
+function Entry({ media, title, meta, children }: {
+  media?: ComponentChildren
+  title: ComponentChildren
+  meta?: ComponentChildren
+  children: ComponentChildren
+}) {
+  return (
+    <article class={`enc-entry${media ? '' : ' no-media'}`}>
+      {media && <div class="enc-media">{media}</div>}
+      <div class="enc-copy">
+        <h3>{title}</h3>
+        {meta && <div class="enc-meta num-tabular">{meta}</div>}
+        {children}
+      </div>
+    </article>
+  )
+}
+
+function Facts({ rows }: { rows: Array<[string, ComponentChildren] | null | undefined> }) {
+  return (
+    <dl class="enc-facts">
+      {rows.map(row => row && (
+        <div key={row[0]}>
+          <dt>{row[0]}</dt>
+          <dd>{row[1]}</dd>
+        </div>
+      ))}
+    </dl>
+  )
+}
+
 export function EncyclopediaModal({ data, initialTab = 'tribos', onClose }: EncyclopediaModalProps) {
   const [tab, setTab] = useState<EncyclopediaTab>(initialTab)
   const [query, setQuery] = useState('')
@@ -60,384 +131,248 @@ export function EncyclopediaModal({ data, initialTab = 'tribos', onClose }: Ency
     return fields.some(f => f && f.toLowerCase().includes(q))
   }
 
-  return (
-    <DialogModal
-      id="modal-encyclopedia"
-      labelledBy="modal-encyclopedia-title"
-      onClose={onClose}
-      cardStyle={{ width: 'min(960px, 96vw)', maxHeight: '88vh', display: 'flex', flexDirection: 'column', gap: 10 }}
-    >
-        <div class="context-header">
-          <div>
-            <h2 id="modal-encyclopedia-title" style={{ margin: 0, fontSize: '1.5rem' }}>Enciclopédia Terra Brasilis</h2>
-            <div style={{ fontSize: '0.875rem', color: 'var(--ink-muted)' }}>
-              Gerada automaticamente das tabelas de dados JSON: {data.tribeList.length} tribos ·{' '}
-              {data.biomeList.length} biomas · {data.unitList.length} unidades · {data.techList.length} tecnologias ·{' '}
-              {data.enchantedList.length} encantados · {data.recipeList.length} receitas
-            </div>
-          </div>
-          <button type="button" class="btn btn-close-x" aria-label="Fechar" onClick={onClose}>
-            ✕
-          </button>
-        </div>
-
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
-          <div
-            class="folio-switch-bar is-modal-tabs"
-            role="tablist"
-            aria-label="Seções da Enciclopédia"
-            style={{ flex: '1 1 100%', marginBottom: 4 }}
-            onKeyDown={e => handleTabListKeyDown(e, ENCYCLOPEDIA_TABS, tab, setTab)}
-          >
-            {(
-              [
-                ['tribos', `Tribos (${data.tribeList.length})`],
-                ['biomas', `Biomas (${data.biomeList.length})`],
-                ['unidades', `Unidades (${data.unitList.length})`],
-                ['herois', `Heróis (${data.heroList.length})`],
-                ['techs', `Techs (${data.techList.length})`],
-                ['maravilhas', `Maravilhas & Obras`],
-                ['cultura', `Encantados & Cozinha`],
-                ['atalhos', `Teclado`],
-              ] as Array<[EncyclopediaTab, string]>
-            ).map(([id, label]) => (
-              <button
-                key={id}
-                type="button"
-                id={`tab-enc-${id}`}
-                role="tab"
-                aria-selected={tab === id}
-                aria-controls={`panel-enc-${id}`}
-                tabIndex={tab === id ? 0 : -1}
-                class={`folio-tab-btn ${tab === id ? 'is-active' : ''}`}
-                onClick={() => setTab(id)}
+  const renderTab = (): ComponentChildren => {
+    switch (tab) {
+      case 'tribos':
+        return data.tribeList
+          .filter(tr =>
+            matches(
+              tr.name,
+              tr.code,
+              tr.capitalName,
+              tr.bonus.description,
+              REGIONAL_DOCTRINES[tr.region].name,
+              data.heroes[tr.heroId]?.name,
+              data.units[tr.uniqueUnitId]?.name,
+            ),
+          )
+          .map(tr => {
+            const unit = data.units[tr.uniqueUnitId]
+            return (
+              <Entry
+                key={tr.id}
+                media={<StateFlag uf={tr.code} width={72} height={50} />}
+                title={tr.name}
+                meta={`Capital ${tr.capitalName} · ${data.biomes[tr.primaryBiome]?.name ?? tr.primaryBiome}`}
               >
-                {label}
-              </button>
-            ))}
-          </div>
-          {tab !== 'atalhos' && (
+                <p>{tr.bonus.description}</p>
+                <Facts
+                  rows={[
+                    [REGIONAL_DOCTRINES[tr.region].name, REGIONAL_DOCTRINES[tr.region].rule],
+                    ['Líder', data.heroes[tr.heroId]?.name ?? tr.heroId],
+                    ['Só deste Estado', `${unit?.name ?? tr.uniqueUnitId} e ${data.buildings[tr.uniqueBuildingId]?.name ?? tr.uniqueBuildingId}`],
+                    ['Festa', data.festivals[tr.festivalId]?.name ?? tr.festivalId],
+                  ]}
+                />
+                {tr.voiceLines[0] && <p class="enc-quote">“{tr.voiceLines[0]}”</p>}
+              </Entry>
+            )
+          })
+
+      case 'biomas':
+        return data.biomeList
+          .filter(b => b.enabled && matches(b.name, b.description, b.architectureStyle))
+          .map(b => (
+            <Entry
+              key={b.id}
+              media={<span class="enc-swatch" style={{ background: b.palette.primary }} />}
+              title={b.name}
+              meta={`Custo de movimento ${b.moveCost} · Defesa +${Math.round(b.defenseBonus * 100)}%`}
+            >
+              <p>{b.description}</p>
+              <Facts rows={[['Rende', yieldsText(b.baseYields) || 'Nada sem melhoria'], ['Arquitetura', b.architectureStyle]]} />
+            </Entry>
+          ))
+
+      case 'unidades':
+        return data.unitList
+          .filter(u => matches(u.name, CLASS_LABELS[u.unitClass], u.description, u.uniqueToTribe ? data.tribes[u.uniqueToTribe]?.name : undefined, u.navalRole))
+          .map(u => (
+            <Entry
+              key={u.id}
+              media={<UnitPortrait id={u.id} unitClass={u.unitClass} />}
+              title={u.name}
+              meta={`Era ${u.era} · ${CLASS_LABELS[u.unitClass] ?? u.unitClass}${u.uniqueToTribe ? ` · só ${data.tribes[u.uniqueToTribe]?.name ?? u.uniqueToTribe}` : ''}`}
+            >
+              <p>{u.description}</p>
+              <ul class="enc-stats num-tabular">
+                {u.strength > 0 && <li><Glyph name="infantaria" size={14} /> Força {u.strength}</li>}
+                {u.rangedStrength > 0 && <li><Glyph name="range" size={14} /> Distância {u.rangedStrength}, alcance {u.range}</li>}
+                <li><Glyph name="move" size={14} /> Movimento {u.movement}</li>
+                <li><Glyph name="prod" size={14} /> Custo {u.cost}</li>
+                {u.upkeep > 0 && <li><Glyph name="gold" size={14} /> Manutenção {u.upkeep}</li>}
+              </ul>
+            </Entry>
+          ))
+
+      case 'herois':
+        return data.heroList
+          .filter(h => matches(h.name, h.heroClass, h.abilityName, h.abilityDescription, h.bio, h.economyTrait?.name, h.strategyTrait?.name))
+          .map(h => (
+            <Entry
+              key={h.id}
+              media={<img class="enc-leader" src={h.portraitUrl ?? `/assets/heroes/${h.id}.jpg`} alt="" loading="lazy" />}
+              title={h.name}
+              meta={`${data.tribes[h.tribeId]?.name ?? h.tribeId} · ${HERO_CLASS_LABELS[h.heroClass] ?? h.heroClass} · Força ${h.strength}`}
+            >
+              <p>{h.bio}</p>
+              <Facts
+                rows={[
+                  h.economyTrait && [h.economyTrait.name, h.economyTrait.description],
+                  h.strategyTrait && [h.strategyTrait.name, h.strategyTrait.description],
+                  [h.abilityName, `${h.abilityDescription} Liberada no nível 3, recarrega em ${h.abilityCooldown} turnos.`],
+                ]}
+              />
+            </Entry>
+          ))
+
+      case 'techs':
+        return data.techList
+          .filter(tech => matches(tech.name, TECH_BRANCH_META[tech.branch]?.label, tech.effectDescription, tech.impulseDescription))
+          .map(tech => (
+            <Entry key={tech.id} title={tech.name} meta={`Era ${tech.era} · ${TECH_BRANCH_META[tech.branch]?.label ?? tech.branch} · ${tech.cost} de ciência`}>
+              <p>{tech.effectDescription}</p>
+              {tech.impulseDescription && <Facts rows={[['Fica 40% mais barata', tech.impulseDescription]]} />}
+            </Entry>
+          ))
+
+      case 'maravilhas':
+        return (
+          <>
+            <h3 class="enc-group">Maravilhas nacionais <small>uma de cada por partida</small></h3>
+            {data.wonderList
+              .filter(w => matches(w.name, w.globalEffect, w.description))
+              .map(w => (
+                <Entry key={w.id} media={<ProductionItemIcon kind="wonder" />} title={w.name} meta={`Era ${w.era} · Custo ${w.cost}`}>
+                  <p><strong>{w.globalEffect}</strong> {w.description}</p>
+                </Entry>
+              ))}
+            <h3 class="enc-group">Edifícios</h3>
+            {data.buildingList
+              .filter(b => matches(b.name, b.description))
+              .map(b => (
+                <Entry
+                  key={b.id}
+                  media={<ProductionItemIcon kind="building" />}
+                  title={b.name}
+                  meta={[`Era ${b.era}`, `Custo ${b.cost}`, yieldsText(b.yields)].filter(Boolean).join(' · ')}
+                >
+                  <p>{b.description}</p>
+                </Entry>
+              ))}
+          </>
+        )
+
+      case 'cultura':
+        return (
+          <>
+            <h3 class="enc-group">Encantados</h3>
+            {data.enchantedList
+              .filter(e => matches(e.name, e.mechanicDescription, e.folkloreNote))
+              .map(e => (
+                <Entry
+                  key={e.id}
+                  media={<UnitPortrait kind="e" id={e.id} unitClass="heroi" />}
+                  title={e.name}
+                  meta={e.biomes.map(id => data.biomes[id]?.name ?? id).join(', ')}
+                >
+                  <p>{e.mechanicDescription}</p>
+                  <p class="enc-quote">{e.folkloreNote}</p>
+                </Entry>
+              ))}
+            <h3 class="enc-group">Cozinha regional</h3>
+            {data.recipeList
+              .filter(r => matches(r.name, r.description, r.ingredients.join(' ')))
+              .map(r => (
+                <Entry key={r.id} title={r.name} meta={`${r.ingredients.map(i => data.resources[i]?.name ?? i).join(' + ')} · ${r.duration} turnos`}>
+                  <p>{r.description}</p>
+                </Entry>
+              ))}
+          </>
+        )
+
+      case 'atalhos':
+        return (
+          <>
+            <h3 class="enc-group">Combate</h3>
+            <Entry title="Guarnição">
+              <p>Uma unidade militar dentro da cidade sempre defende primeiro. Enquanto ela resistir, o ataque não atinge as muralhas.</p>
+            </Entry>
+            <Entry title="Fortificar">
+              <p>+20% de defesa e cura por turno: 20 de vida em cidade própria, 10 em território próprio, 5 fora dele.</p>
+            </Entry>
+            <Entry title="No mar">
+              <p>
+                Submarinos levam 35% de vantagem sobre couraçados, galeões e porta-aviões. Navios capitais levam 25% sobre escoltas e fluviais e de 35% a 55%
+                contra cidades. Escoltas, destróieres e corvetas levam 35% contra submarinos.
+              </p>
+            </Entry>
+            <Entry title="Rios e portos">
+              <p>
+                Embarcações fluviais ganham 20% em rio navegável. Tropas embarcadas perdem 25% de defesa contra navios. Navio parado ao lado de cidade costeira
+                própria recupera 20 de vida por turno, ou 25 com Porto.
+              </p>
+            </Entry>
+            <h3 class="enc-group">Controles</h3>
+            <dl class="enc-keys">
+              {KEYBOARD_SHORTCUTS.map(sc => (
+                <div key={sc.keys}>
+                  <dt>{sc.keys}</dt>
+                  <dd>{sc.desc}</dd>
+                </div>
+              ))}
+            </dl>
+          </>
+        )
+    }
+  }
+
+  return (
+    <DialogModal id="modal-encyclopedia" labelledBy="modal-encyclopedia-title" cardClassName="is-wide enc" onClose={onClose}>
+      <header class="modal-head">
+        <h2 id="modal-encyclopedia-title">Enciclopédia</h2>
+        {tab !== 'atalhos' && (
+          <label class="enc-search">
+            <Glyph name="search" size={16} />
             <input
-              class="input"
-              style={{ marginLeft: 'auto', minWidth: 190, fontSize: '0.875rem', padding: '5px 8px' }}
-              placeholder="Buscar por nome, bioma, efeito..."
+              type="search"
+              placeholder="Buscar"
               aria-label="Buscar na enciclopédia"
               value={query}
               onInput={e => setQuery((e.target as HTMLInputElement).value)}
             />
-          )}
-        </div>
+          </label>
+        )}
+        <button type="button" class="btn btn-close-x" aria-label="Fechar" onClick={onClose}><Glyph name="close" size={18} /></button>
+      </header>
 
+      <div class="enc-layout">
         <div
-          role="tabpanel"
-          id={`panel-enc-${tab}`}
-          aria-labelledby={`tab-enc-${tab}`}
-          style={{ overflowY: 'auto', flex: 1, paddingRight: 4, display: 'grid', gap: 8 }}
+          class="enc-tabs"
+          role="tablist"
+          aria-label="Seções da Enciclopédia"
+          onKeyDown={e => handleTabListKeyDown(e, ENCYCLOPEDIA_TABS, tab, setTab)}
         >
-          {/* TRIBOS */}
-          {tab === 'tribos' &&
-            data.tribeList
-              .filter(tr =>
-                matches(
-                  tr.name,
-                  tr.code,
-                  tr.capitalName,
-                  tr.bonus.description,
-                  REGIONAL_DOCTRINES[tr.region].name,
-                  data.heroes[tr.heroId]?.name,
-                  data.units[tr.uniqueUnitId]?.name,
-                ),
-              )
-              .map(tr => {
-                const hero = data.heroes[tr.heroId]
-                const unit = data.units[tr.uniqueUnitId]
-                const bld = data.buildings[tr.uniqueBuildingId]
-                const fest = data.festivals[tr.festivalId]
-                const biome = data.biomes[tr.primaryBiome]
-                return (
-                  <div key={tr.id} class="prod-item" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 4 }}>
-                    <div class="context-header" style={{ marginBottom: 0 }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                        <StateFlag uf={tr.code} width={28} height={19} />
-                        <strong style={{ color: '#ffffff' }}>
-                          {tr.name} — Capital: {tr.capitalName}
-                        </strong>
-                      </div>
-                      <span style={{ fontSize: '0.875rem', color: 'var(--ink-muted)' }}>
-                        Bioma: {biome?.name ?? tr.primaryBiome} · Região: {tr.region.replace('_', '-')}
-                      </span>
-                    </div>
-                    <div style={{ fontSize: '0.875rem' }}>
-                      <b>Bônus:</b> {tr.bonus.description}
-                    </div>
-                    <div style={{ fontSize: '0.875rem' }}>
-                      <b>Doutrina {REGIONAL_DOCTRINES[tr.region].name}:</b> {REGIONAL_DOCTRINES[tr.region].rule}
-                    </div>
-                    <div style={{ fontSize: '0.875rem', color: '#cfe0fa' }}>
-                      <b>Unidade única:</b> {unit?.name ?? tr.uniqueUnitId} · <b>Construção única:</b>{' '}
-                      {bld?.name ?? tr.uniqueBuildingId} · <b>Festa:</b> {fest?.name ?? tr.festivalId} ·{' '}
-                      <b>Líder / Herói:</b> {hero?.name ?? tr.heroId}
-                    </div>
-                    {hero?.economyTrait && hero?.strategyTrait && (
-                      <div style={{ fontSize: '0.875rem', color: '#9bd8ff' }}>
-                        <b style={{ color: '#5efca8' }}>Economia ({hero.economyTrait.name}):</b> {hero.economyTrait.description} ·{' '}
-                        <b style={{ color: '#7dd3fc' }}>Estratégia ({hero.strategyTrait.name}):</b> {hero.strategyTrait.description}
-                      </div>
-                    )}
-                    {tr.voiceLines.length > 0 && (
-                      <div style={{ fontSize: '0.875rem', fontStyle: 'italic', color: 'var(--gold-bright)' }}>
-                        Fala regional: “{tr.voiceLines[0]}”
-                      </div>
-                    )}
-                  </div>
-                )
-              })}
-
-          {/* BIOMAS */}
-          {tab === 'biomas' &&
-            data.biomeList
-              .filter(b => matches(b.name, b.description, b.architectureStyle))
-              .map(b => (
-                <div key={b.id} class="prod-item" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 3 }}>
-                  <div class="context-header" style={{ marginBottom: 0 }}>
-                    <strong>
-                      <span
-                        style={{
-                          display: 'inline-block',
-                          width: 10,
-                          height: 10,
-                          borderRadius: 2,
-                          background: b.palette.primary,
-                          marginRight: 6,
-                          border: '1px solid #3a2713',
-                        }}
-                      />
-                      {b.name} {!b.enabled && '(Expansão América do Sul — desativado no jogo base)'}
-                    </strong>
-                    <span style={{ fontSize: '0.875rem' }}>
-                      Mov: {b.moveCost} · Defesa: +{Math.round(b.defenseBonus * 100)}%
-                    </span>
-                  </div>
-                  <div style={{ fontSize: '0.875rem', color: '#cfe0fa' }}>
-                    Rendimentos base: Comida {b.baseYields.food} · Produção {b.baseYields.production} · Ouro{' '}
-                    {b.baseYields.gold} · Ciência {b.baseYields.science} · Arquitetura: {b.architectureStyle}
-                  </div>
-                  <div style={{ fontSize: '0.875rem', color: 'var(--ink-muted)' }}>{b.description}</div>
-                </div>
-              ))}
-
-          {/* UNIDADES */}
-          {tab === 'unidades' &&
-            <>
-              <div class="prod-item" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 4, background: 'rgba(18, 42, 68, 0.85)', borderColor: 'rgba(56, 189, 248, 0.55)' }}>
-                <strong style={{ color: '#7dd3fc' }}>Sistema de Batalha, Guarnição & Balanceamento Naval</strong>
-                <div style={{ fontSize: '0.875rem', color: '#d8eafd', lineHeight: 1.45 }}>
-                  <b>Guarnição da Cidade:</b> Uma unidade militar posicionada sobre uma cidade sempre defende primeiro (com cobertura da cidade) antes que qualquer ataque reduza o HP da cidade.
-                  <br />
-                  <b>Triângulo Tático:</b> Submarinos (+35% vs Couraçados, Galeões e Porta-Aviões) &gt; Navios Capitais (+25% vs Escoltas e Fluviais; +35% a +55% contra cidades e derrubam Muralhas Nv. 4) &gt; Escoltas/Destróieres/Corvetas (+35% guerra antissubmarino).
-                  <br />
-                  <b>Rios, Alto-Mar e Reparo:</b> Fluviais ganham +20% em rios navegáveis; tropas terrestres embarcadas sofrem -25% defesa contra navios; navios descansando ao lado de cidade costeira própria reparam +20 HP/turno (+25 HP com Porto).
-                </div>
-              </div>
-            {data.unitList
-              .filter(u => matches(u.name, u.unitClass, u.description, u.uniqueToTribe, u.navalRole))
-              .map(u => (
-                <div key={u.id} class="prod-item">
-                  <div>
-                    <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                      {u.uniqueToTribe && data.tribes[u.uniqueToTribe] && (
-                        <StateFlag uf={data.tribes[u.uniqueToTribe]!.code} width={20} height={14} />
-                      )}
-                      <strong>{u.name}</strong>
-                    </div>{' '}
-                    <span style={{ fontSize: '0.875rem', color: 'var(--ink-muted)' }}>
-                      Era {u.era} · {u.unitClass}{u.navalRole ? ` (${u.navalRole})` : ''} · Custo {u.cost} · Manutenção {u.upkeep}o/t
-                    </span>
-                    <div style={{ fontSize: '0.875rem', color: '#cfe0fa' }}>{u.description}</div>
-                  </div>
-                  <div style={{ fontSize: '0.875rem', fontWeight: 700, whiteSpace: 'nowrap', color: '#ffe066' }}>
-                    Força {u.strength}
-                    {u.rangedStrength > 0 ? ` / Dist ${u.rangedStrength} (alc ${u.range})` : ''} · Mov {u.movement}
-                  </div>
-                </div>
-              ))}
-            </>
-          }
-
-          {/* HERÓIS */}
-          {tab === 'herois' &&
-            data.heroList
-              .filter(h => matches(h.name, h.heroClass, h.abilityName, h.abilityDescription, h.bio, h.economyTrait?.name, h.strategyTrait?.name))
-              .map(h => {
-                const tribe = data.tribes[h.tribeId]
-                return (
-                  <div key={h.id} class="prod-item" style={{ alignItems: 'flex-start', gap: 12 }}>
-                    <img
-                      src={h.portraitUrl ?? `/assets/heroes/${h.id}.jpg`}
-                      alt={h.name}
-                      style={{
-                        width: 62,
-                        height: 82,
-                        objectFit: 'cover',
-                        objectPosition: 'center top',
-                        borderRadius: 6,
-                        border: '1.5px solid rgba(255, 190, 36, 0.65)',
-                        flexShrink: 0,
-                      }}
-                    />
-                    <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 3 }}>
-                      <div class="context-header" style={{ marginBottom: 0 }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
-                          {tribe && <StateFlag uf={tribe.code} width={22} height={15} />}
-                          <strong style={{ color: '#ffe066' }}>
-                            {h.name} — {tribe?.name ?? h.tribeId}
-                          </strong>
-                        </div>
-                        <span style={{ fontSize: '0.875rem', color: 'var(--ink-muted)' }}>
-                          {h.heroClass.toUpperCase()} · Força {h.strength} · Recarga {h.abilityCooldown}t
-                        </span>
-                      </div>
-                      {h.economyTrait && h.strategyTrait && (
-                        <div style={{ fontSize: '0.875rem', color: '#dbe8fd' }}>
-                          <b style={{ color: '#5efca8' }}>Economia ({h.economyTrait.name}):</b> {h.economyTrait.description} ·{' '}
-                          <b style={{ color: '#7dd3fc' }}>Estratégia ({h.strategyTrait.name}):</b> {h.strategyTrait.description}
-                        </div>
-                      )}
-                      <div style={{ fontSize: '0.875rem' }}>
-                        <b>Habilidade Nv. 3 ({h.abilityName}):</b> {h.abilityDescription}
-                      </div>
-                      <div style={{ fontSize: '0.875rem', color: 'var(--ink-muted)', fontStyle: 'italic' }}>{h.bio}</div>
-                    </div>
-                  </div>
-                )
-              })}
-
-          {/* TECNOLOGIAS */}
-          {tab === 'techs' &&
-            data.techList
-              .filter(tech => matches(tech.name, tech.branch, tech.effectDescription, tech.impulseDescription))
-              .map(tech => (
-                <div key={tech.id} class="prod-item" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 2 }}>
-                  <div class="context-header" style={{ marginBottom: 0 }}>
-                    <strong>
-                      Era {tech.era} · {tech.name} ({tech.branch})
-                    </strong>
-                    <span style={{ fontSize: '0.875rem', color: '#7dd3fc' }}>Custo: {tech.cost} Ciência</span>
-                  </div>
-                  <div style={{ fontSize: '0.875rem' }}>{tech.effectDescription}</div>
-                  {tech.impulseDescription && (
-                    <div style={{ fontSize: '0.875rem', color: '#5efca8' }}>
-                      Impulso (-40%): {tech.impulseDescription}
-                    </div>
-                  )}
-                </div>
-              ))}
-
-          {/* MARAVILHAS E CONSTRUÇÕES */}
-          {tab === 'maravilhas' && (
-            <>
-              <div style={{ fontWeight: 700, fontSize: '0.9rem' }}>7 Maravilhas Nacionais (únicas por partida)</div>
-              {data.wonderList
-                .filter(w => matches(w.name, w.globalEffect, w.description))
-                .map(w => (
-                  <div key={w.id} class="prod-item" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 2 }}>
-                    <div class="context-header" style={{ marginBottom: 0 }}>
-                      <strong>
-                        ★ {w.name} (Era {w.era})
-                      </strong>
-                      <span style={{ fontSize: '0.875rem' }}>Custo {w.cost} Produção</span>
-                    </div>
-                    <div style={{ fontSize: '0.875rem' }}>{w.globalEffect}</div>
-                    <div style={{ fontSize: '0.875rem', color: 'var(--ink-muted)' }}>{w.description}</div>
-                  </div>
-                ))}
-              <div style={{ fontWeight: 700, fontSize: '0.9rem', marginTop: 8 }}>
-                Construções e Fortificações ({data.buildingList.length})
-              </div>
-              {data.buildingList
-                .filter(b => matches(b.name, b.description))
-                .map(b => (
-                  <div key={b.id} class="prod-item">
-                    <div>
-                      <strong>{b.name}</strong> (Era {b.era} · Custo {b.cost})
-                      <div style={{ fontSize: '0.875rem', color: 'var(--ink-muted)' }}>{b.description}</div>
-                    </div>
-                    <span style={{ fontSize: '0.875rem', whiteSpace: 'nowrap', color: '#ffe066' }}>
-                      +{b.yields.food}C +{b.yields.production}P +{b.yields.gold}O +{b.yields.science}Ci
-                    </span>
-                  </div>
-                ))}
-            </>
-          )}
-
-          {/* ENCANTADOS & COZINHA REGIONAL */}
-          {tab === 'cultura' && (
-            <>
-              <div style={{ fontWeight: 700, fontSize: '0.9rem' }}>
-                Os 8 Encantados do Folclore Brasileiro
-              </div>
-              {data.enchantedList
-                .filter(e => matches(e.name, e.mechanicDescription, e.folkloreNote))
-                .map(e => (
-                  <div key={e.id} class="prod-item" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 3 }}>
-                    <div class="context-header" style={{ marginBottom: 0 }}>
-                      <strong>{e.name}</strong>
-                      <span style={{ fontSize: '0.875rem', color: 'var(--ink-muted)' }}>
-                        Biomas: {e.biomes.map(id => data.biomes[id]?.name ?? id).join(', ')}
-                      </span>
-                    </div>
-                    <div style={{ fontSize: '0.875rem' }}>{e.mechanicDescription}</div>
-                    <div style={{ fontSize: '0.875rem', fontStyle: 'italic', color: 'var(--ink-muted)' }}>{e.folkloreNote}</div>
-                  </div>
-                ))}
-
-              <div style={{ fontWeight: 700, fontSize: '0.9rem', marginTop: 8 }}>
-                Cozinha Regional ({data.recipeList.length} Receitas)
-              </div>
-              {data.recipeList
-                .filter(r => matches(r.name, r.description, r.ingredients.join(' ')))
-                .map(r => (
-                  <div key={r.id} class="prod-item">
-                    <div>
-                      <strong>{r.name}</strong> ({r.ingredients.map(i => data.resources[i]?.name ?? i).join(' + ')})
-                      <div style={{ fontSize: '0.875rem', color: 'var(--ink-muted)' }}>{r.description}</div>
-                    </div>
-                    <span style={{ fontSize: '0.875rem', fontWeight: 700, whiteSpace: 'nowrap', color: '#ffe066' }}>
-                      {r.duration} turnos
-                    </span>
-                  </div>
-                ))}
-            </>
-          )}
-
-          {/* ATALHOS DE TECLADO */}
-          {tab === 'atalhos' && (
-            <div style={{ display: 'grid', gap: 6 }}>
-              <p style={{ fontSize: '0.875rem', color: 'var(--ink-muted)', marginBottom: 4 }}>
-                Terra Brasilis suporta comandos pelo mouse (esquerdo seleciona, direito move/ataca) e navegação completa pelo teclado, com foco visível em Tab/Shift+Tab.
-                {' '}Unidades fortificadas recebem +20% defesa e se curam a cada turno (+20 HP em cidade própria, +10 HP em território próprio, +5 HP fora).
-              </p>
-              {KEYBOARD_SHORTCUTS.map(sc => (
-                <div key={sc.keys} class="prod-item">
-                  <kbd
-                    style={{
-                      padding: '3px 8px',
-                      borderRadius: 4,
-                      border: '1px solid rgba(255, 190, 36, 0.55)',
-                      background: '#0b1426',
-                      color: '#ffe066',
-                      fontWeight: 700,
-                      fontSize: '0.875rem',
-                    }}
-                  >
-                    {sc.keys}
-                  </kbd>
-                  <span style={{ fontSize: '0.875rem' }}>{sc.desc}</span>
-                </div>
-              ))}
-            </div>
-          )}
+          {ENCYCLOPEDIA_TABS.map(id => (
+            <button
+              key={id}
+              type="button"
+              id={`tab-enc-${id}`}
+              role="tab"
+              aria-selected={tab === id}
+              aria-controls={`panel-enc-${id}`}
+              tabIndex={tab === id ? 0 : -1}
+              onClick={() => setTab(id)}
+            >
+              {TAB_LABELS[id]}
+            </button>
+          ))}
         </div>
+        <div key={tab} class="enc-body" role="tabpanel" id={`panel-enc-${tab}`} aria-labelledby={`tab-enc-${tab}`} tabIndex={0}>
+          {renderTab()}
+          <p class="enc-empty">Nada encontrado para “{query}”.</p>
+        </div>
+      </div>
     </DialogModal>
   )
 }

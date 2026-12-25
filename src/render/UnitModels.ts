@@ -1,19 +1,20 @@
 import * as THREE from 'three'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js'
-import type { UnitClass, UnitDef } from '../core/types'
+import { getPaintMaterial, ModelBuilder } from './kit/ModelBuilder'
+import { standard } from './kit/UnitKit'
+import type { KitColors } from './kit/UnitKit'
+import { buildUnitLook } from './unitLooks'
+import type { AtlasId, UnitLook, UnitModelId } from './unitLooks'
 import { UNIT_MAX_FOOTPRINT_RADIUS } from './unitPresentation'
 
 /**
- * Miniaturas GLB das unidades (public/assets/units/<arquivo>.glb), estáticas e sem esqueleto.
- *
- * Para acrescentar um modelo (eras 4–6, unidade única de um estado):
- *   1. ponha o .glb em public/assets/units/;
- *   2. registre-o em UNIT_MODEL_SPECS (altura alvo em raios de hexágono e giro para olhar para +Z);
- *   3. aponte a classe/era para ele em UNIT_CLASS_MODELS (ou a unidade em UNIT_DEF_MODELS).
- * Nada mais muda: carga, normalização (pés no chão, centro, escala) e reserva procedural são automáticas.
+ * Miniaturas das unidades. O que cada unidade mostra está em `unitLooks.ts`: uma GLB estática
+ * (public/assets/units/<arquivo>.glb), uma peça procedural (`kit/UnitKit.ts`) ou as duas somadas.
+ * Aqui ficam a carga e a normalização das GLB (pés no chão, centro, escala) e a montagem final.
  */
 
+type ModelKey = UnitModelId | AtlasId
 const UNIT_MODEL_BASE = './assets/units'
 
 /** Lado máximo da textura na GPU: o GLB bruto traz 2k, exagero para uma peça de ~100 px na tela. */
@@ -23,20 +24,10 @@ const MAX_TEXTURE_SIZE = 1024
  * escurece os meios-tons. Sem o ganho as peças ficam mais escuras que o terreno em volta.
  */
 const ALBEDO_GAIN = 1.7
-
-export type UnitModelId =
-  | 'guerreiro'
-  | 'lanceiro'
-  | 'arqueiro'
-  | 'cavaleiro'
-  | 'canhao'
-  | 'canoa'
-  | 'caravela'
-  | 'colono'
-  | 'mosqueteiro'
-  | 'fuzileiro'
-  | 'blindado'
-  | 'couracado'
+/** As miniaturas do atlas já trazem a cor da pintura de referência: precisam de um ganho bem menor. */
+const ATLAS_GAIN = 1.25
+/** Pasta das versões de perto (mesma peça e mesmo pivô, mais triângulos e textura maior) */
+const ATLAS_NEAR_DIR = 'atlas-perto'
 
 export interface UnitModelSpec {
   readonly file: string
@@ -44,81 +35,26 @@ export interface UnitModelSpec {
   readonly height: number
   /** Giro em Y (rad) aplicado ao arquivo para a frente de ação (arma, proa, cano) apontar para +Z */
   readonly yaw: number
-  /** Giro de descanso (rad): como a peça fica parada antes de andar ou atacar. 0 = de frente para a câmera */
-  readonly idleYaw: number
 }
 
 export const UNIT_MODEL_SPECS: Readonly<Record<UnitModelId, UnitModelSpec>> = {
-  guerreiro: { file: 'guerreiro.glb', height: 1.05, yaw: 0, idleYaw: 0 },
-  lanceiro: { file: 'lanceiro.glb', height: 1.08, yaw: 0, idleYaw: 0 },
+  guerreiro: { file: 'guerreiro.glb', height: 1.05, yaw: 0 },
+  lanceiro: { file: 'lanceiro.glb', height: 1.08, yaw: 0 },
   // No arquivo o arco aponta para +X: gira para a flecha sair pela frente; parado fica em 3/4
-  arqueiro: { file: 'arqueiro.glb', height: 1.05, yaw: -Math.PI / 2, idleYaw: 0.95 },
-  colono: { file: 'colono.glb', height: 1.02, yaw: 0, idleYaw: 0 },
-  cavaleiro: { file: 'cavaleiro.glb', height: 1.2, yaw: 0, idleYaw: 0.5 },
+  arqueiro: { file: 'arqueiro.glb', height: 1.05, yaw: -Math.PI / 2 },
+  colono: { file: 'colono.glb', height: 1.02, yaw: 0 },
+  cavaleiro: { file: 'cavaleiro.glb', height: 1.2, yaw: 0 },
   // Cano e proa apontam para -X no arquivo
-  canhao: { file: 'canhao.glb', height: 0.66, yaw: Math.PI / 2, idleYaw: -0.95 },
-  canoa: { file: 'canoa.glb', height: 0.46, yaw: 0, idleYaw: 0.8 },
+  canhao: { file: 'canhao.glb', height: 0.66, yaw: Math.PI / 2 },
+  canoa: { file: 'canoa.glb', height: 0.46, yaw: 0 },
   // Proa para a direita: o sol vem da esquerda e pega as velas de frente (do outro lado elas ficam na sombra)
-  caravela: { file: 'caravela.glb', height: 1.15, yaw: Math.PI / 2, idleYaw: 1.0 },
+  caravela: { file: 'caravela.glb', height: 1.15, yaw: Math.PI / 2 },
   // Mosquete para +X no arquivo e um pouco para a frente (medido por captura: ~0,55 rad além do arco); parado mira em 3/4
-  mosqueteiro: { file: 'mosqueteiro.glb', height: 1.05, yaw: -1.0, idleYaw: 0.8 },
-  fuzileiro: { file: 'fuzileiro.glb', height: 1.1, yaw: 0, idleYaw: 0 },
+  mosqueteiro: { file: 'mosqueteiro.glb', height: 1.05, yaw: -1.0 },
+  fuzileiro: { file: 'fuzileiro.glb', height: 1.1, yaw: 0 },
   // Cano e proa para -X no arquivo (como canhão e caravela)
-  blindado: { file: 'blindado.glb', height: 0.62, yaw: Math.PI / 2, idleYaw: -0.95 },
-  couracado: { file: 'couracado.glb', height: 0.85, yaw: Math.PI / 2, idleYaw: 1.0 },
-}
-
-export function getUnitModelIdleYaw(id: UnitModelId | null): number {
-  return id ? UNIT_MODEL_SPECS[id].idleYaw : 0
-}
-
-/** Classe usada só para escolher o modelo: unidade embarcada conta como naval, seja qual for a classe de regra. */
-type ModelClass = Exclude<UnitClass, 'heroi'>
-
-/**
- * Mapeamento classe -> modelo, por era mínima (vale a regra de maior `minEra` que não passe da era da unidade).
- * Herói não entra: segue com a miniatura procedural.
- */
-export const UNIT_CLASS_MODELS: Readonly<Record<ModelClass, ReadonlyArray<{ readonly minEra: number; readonly model: UnitModelId }>>> = {
-  infantaria: [
-    { minEra: 1, model: 'guerreiro' },
-    { minEra: 2, model: 'lanceiro' },
-    { minEra: 4, model: 'fuzileiro' },
-  ],
-  distancia: [
-    { minEra: 1, model: 'arqueiro' },
-    // Arcabuzeiro, caçador, atirador (e, por ora, o morteiro da era 6)
-    { minEra: 3, model: 'mosqueteiro' },
-  ],
-  cavalaria: [
-    { minEra: 1, model: 'cavaleiro' },
-    { minEra: 6, model: 'blindado' },
-  ],
-  cerco: [{ minEra: 1, model: 'canhao' }],
-  naval: [
-    { minEra: 1, model: 'canoa' },
-    { minEra: 2, model: 'caravela' },
-    { minEra: 5, model: 'couracado' },
-  ],
-  apoio: [{ minEra: 1, model: 'colono' }],
-}
-
-/** Exceções por id de unidade (têm prioridade sobre a classe). Vazio por enquanto. */
-export const UNIT_DEF_MODELS: Readonly<Record<string, UnitModelId>> = {}
-
-type UnitModelDef = Pick<UnitDef, 'id' | 'unitClass' | 'era' | 'naval'>
-
-export function resolveUnitModelId(def: UnitModelDef | null | undefined): UnitModelId | null {
-  if (!def || def.unitClass === 'heroi') return null
-  const byDef = UNIT_DEF_MODELS[def.id]
-  if (byDef) return byDef
-  const cls: ModelClass = def.naval ? 'naval' : def.unitClass
-  const rules = UNIT_CLASS_MODELS[cls]
-  let best: { readonly minEra: number; readonly model: UnitModelId } | null = null
-  for (const rule of rules) {
-    if (rule.minEra <= def.era && (!best || rule.minEra > best.minEra)) best = rule
-  }
-  return best?.model ?? rules[0]?.model ?? null
+  blindado: { file: 'blindado.glb', height: 0.62, yaw: Math.PI / 2 },
+  couracado: { file: 'couracado.glb', height: 0.85, yaw: Math.PI / 2 },
 }
 
 export interface UnitModelPart {
@@ -129,7 +65,6 @@ export interface UnitModelPart {
 }
 
 export interface UnitModelTemplate {
-  readonly id: UnitModelId
   readonly parts: readonly UnitModelPart[]
   /** Altura final (R) */
   readonly height: number
@@ -191,40 +126,113 @@ function prepareMaterial(source: THREE.Material): THREE.Material {
  */
 export class UnitModelLibrary {
   private loader: GLTFLoader
-  private templates = new Map<UnitModelId, UnitModelTemplate>()
-  private pending = new Set<UnitModelId>()
-  private failed = new Set<UnitModelId>()
+  private templates = new Map<ModelKey, UnitModelTemplate>()
+  private pending = new Set<ModelKey>()
+  private failed = new Set<ModelKey>()
+  private composed = new Map<string, UnitModelTemplate>()
+  private near = new Map<AtlasId, UnitModelPart | null>()
+  private kitGeometries: THREE.BufferGeometry[] = []
+  private tints = new Map<string, THREE.Material>()
   /** Chamado quando um modelo acabou de chegar (para trocar a reserva procedural pelas miniaturas) */
-  onModelReady: ((id: UnitModelId) => void) | null = null
+  onModelReady: ((id: ModelKey) => void) | null = null
+
+  /** Chamado quando a versão de perto de uma peça chegou */
+  onNearReady: ((id: AtlasId) => void) | null = null
 
   constructor() {
     this.loader = new GLTFLoader()
     this.loader.setMeshoptDecoder(MeshoptDecoder)
   }
 
-  get(id: UnitModelId): UnitModelTemplate | null {
-    return this.templates.get(id) ?? null
+  /**
+   * Peça pronta de um visual nas cores do estado. Se a GLB de base ainda não chegou, devolve a reserva
+   * procedural com `pending: true` e a carga segue em segundo plano (`onModelReady` avisa).
+   */
+  compose(look: UnitLook, colors: KitColors): { template: UnitModelTemplate; pending: boolean } {
+    // O atlas já contém a roupa e os acessórios. Só o estandarte é dinâmico.
+    if (look.atlasId && !this.failed.has(look.atlasId)) {
+      const ready = this.request(look.atlasId)
+      if (ready) {
+        if (!look.standard) return { template: ready, pending: false }
+        const key = [look.atlasId, colors.primary, colors.secondary].join('|')
+        let template = this.composed.get(key)
+        if (!template) {
+          const b = new ModelBuilder()
+          standard(b, colors, ...look.standard)
+          const geometry = b.build()
+          this.kitGeometries.push(geometry)
+          template = {
+            parts: [...ready.parts, { geometry, material: getPaintMaterial(), matrix: new THREE.Matrix4() }],
+            height: Math.max(ready.height, geometry.boundingBox!.max.y),
+            radius: Math.max(ready.radius, Math.hypot(Math.abs(look.standard[0]) + 0.15, look.standard[1])),
+          }
+          this.composed.set(key, template)
+        }
+        return { template, pending: false }
+      }
+    }
+    const waiting = !!look.atlasId && this.pending.has(look.atlasId)
+    const base = look.base && !waiting ? this.request(look.base) : null
+    const pending = waiting || (look.base !== undefined && !base && !this.failed.has(look.base))
+    const key = `${look.label}|${colors.primary}|${colors.secondary}|${pending ? 'reserva' : ''}`
+    let template = this.composed.get(key)
+    if (!template) {
+      template = this.assemble(look, colors, base, !base && !!look.base)
+      this.composed.set(key, template)
+    }
+    return { template, pending }
+  }
+
+  private assemble(look: UnitLook, colors: KitColors, base: UnitModelTemplate | null, reserve: boolean): UnitModelTemplate {
+    const parts: UnitModelPart[] = (base?.parts ?? []).map(p => ({ ...p, material: look.tint ? this.tinted(p.material, look.tint) : p.material }))
+    const b = new ModelBuilder()
+    buildUnitLook(b, look, colors, reserve)
+    if (b.triangles > 0) {
+      const geometry = b.build()
+      const pos = geometry.getAttribute('position')
+      let r = 0
+      for (let i = 0; i < pos.count; i += 1) r = Math.max(r, Math.hypot(pos.getX(i), pos.getZ(i)))
+      // Só a peça inteira é encolhida para caber no hexágono; acessório já nasce na escala da GLB
+      const k = base ? 1 : Math.min(1, UNIT_MAX_FOOTPRINT_RADIUS / Math.max(1e-4, r))
+      this.kitGeometries.push(geometry)
+      parts.push({ geometry, material: getPaintMaterial(), matrix: new THREE.Matrix4().makeScale(k, k, k) })
+    }
+    const height = Math.max(look.height, look.standard ? look.standard[2] : 0)
+    return { parts, height, radius: base?.radius ?? UNIT_MAX_FOOTPRINT_RADIUS }
+  }
+
+  private tinted(source: THREE.Material, tint: string): THREE.Material {
+    const key = `${source.uuid}|${tint}`
+    let m = this.tints.get(key)
+    if (!m) {
+      m = source.clone()
+      if (m instanceof THREE.MeshStandardMaterial) m.color.multiply(new THREE.Color(tint))
+      this.tints.set(key, m)
+    }
+    return m
   }
 
   /** Devolve o modelo se já chegou; senão dispara a carga em segundo plano e devolve null. */
-  request(id: UnitModelId): UnitModelTemplate | null {
+  request(id: ModelKey): UnitModelTemplate | null {
     const ready = this.templates.get(id)
     if (ready) return ready
     if (this.pending.has(id) || this.failed.has(id)) return null
     this.pending.add(id)
-    const spec = UNIT_MODEL_SPECS[id]
+    const spec = UNIT_MODEL_SPECS[id as UnitModelId]
+    const file = spec?.file ?? `atlas/${encodeURIComponent(id)}.glb`
     this.loader.load(
-      `${UNIT_MODEL_BASE}/${spec.file}`,
+      `${UNIT_MODEL_BASE}/${file}`,
       gltf => {
         this.pending.delete(id)
         let template: UnitModelTemplate | null = null
         try {
-          template = this.buildTemplate(id, spec, gltf.scene)
+          template = spec ? this.buildTemplate(spec, gltf.scene) : this.atlasTemplate(gltf.scene)
         } catch {
           template = null
         }
         if (!template) {
           this.failed.add(id)
+          this.onModelReady?.(id)
           return
         }
         this.templates.set(id, template)
@@ -234,9 +242,66 @@ export class UnitModelLibrary {
       () => {
         this.pending.delete(id)
         this.failed.add(id)
+        this.onModelReady?.(id)
       },
     )
     return null
+  }
+
+  /**
+   * Corpo detalhado de uma peça do atlas, para a câmera próxima e a galeria. Carrega à parte e só quando
+   * pedido; até chegar (ou se falhar) devolve null e a peça segue com a versão do tabuleiro.
+   */
+  requestNear(id: AtlasId): UnitModelPart | null {
+    const known = this.near.get(id)
+    if (known !== undefined) return known
+    this.near.set(id, null)
+    this.loader.load(`${UNIT_MODEL_BASE}/${ATLAS_NEAR_DIR}/${encodeURIComponent(id)}.glb`, gltf => {
+      try {
+        const part = this.atlasTemplate(gltf.scene)?.parts[0]
+        if (!part) return
+        this.near.set(id, part)
+        this.onNearReady?.(id)
+      } catch {
+        // Fica a versão do tabuleiro
+      }
+    }, undefined, () => {})
+    return null
+  }
+
+  /** O exportador já centralizou e normalizou a malha: pés em Y = 0, frente em +Z, escala do hexágono. */
+  private atlasTemplate(root: THREE.Object3D): UnitModelTemplate | null {
+    const mesh = root.children[0]
+    if (!(mesh instanceof THREE.Mesh)) return null
+    const geometry: THREE.BufferGeometry = mesh.geometry
+    const surface = geometry.getAttribute('_surface')
+    if (!surface || !geometry.getAttribute('color')) return null
+    geometry.setAttribute('surface', surface)
+    geometry.deleteAttribute('_surface')
+    let material: THREE.Material = getPaintMaterial()
+    const source = mesh.material as THREE.MeshStandardMaterial
+    if (source.map) {
+      // Pintura em textura: a cor por vértice só escurece as reentrâncias
+      source.map.anisotropy = 4
+      source.color.setScalar(ATLAS_GAIN)
+      source.metalness = 0
+      source.side = THREE.DoubleSide
+      source.shadowSide = THREE.BackSide
+      source.defines = { ...source.defines, TB_SURFACE_ATTRIBUTE: '' }
+      material = source
+    } else if (geometry.getAttribute('uv')) {
+      return null // a textura não abriu: melhor a peça de reserva do que uma figura branca
+    } else {
+      source.dispose()
+    }
+    geometry.computeBoundingBox()
+    const p = geometry.getAttribute('position')
+    let radius = 0
+    for (let i = 0; i < p.count; i++) radius = Math.max(radius, Math.hypot(p.getX(i), p.getZ(i)))
+    return {
+      parts: [{ geometry, material, matrix: new THREE.Matrix4() }],
+      height: geometry.boundingBox!.max.y, radius,
+    }
   }
 
   /** Malhas novas (uma por parte) apontando para a geometria e o material compartilhados do modelo. */
@@ -254,20 +319,28 @@ export class UnitModelLibrary {
   }
 
   dispose(): void {
-    for (const tpl of this.templates.values()) {
-      for (const part of tpl.parts) {
+    const near = [...this.near.values()].filter(p => p !== null)
+    for (const parts of [...[...this.templates.values()].map(t => t.parts), near]) {
+      for (const part of parts) {
         part.geometry.dispose()
         const mat = part.material as THREE.MeshStandardMaterial
+        if (mat === getPaintMaterial()) continue
         mat.map?.dispose()
         mat.dispose()
       }
     }
+    for (const g of this.kitGeometries) g.dispose()
+    for (const m of this.tints.values()) m.dispose()
+    this.kitGeometries = []
+    this.tints.clear()
+    this.composed.clear()
     this.templates.clear()
+    this.near.clear()
     this.pending.clear()
     this.failed.clear()
   }
 
-  private buildTemplate(id: UnitModelId, spec: UnitModelSpec, root: THREE.Object3D): UnitModelTemplate | null {
+  private buildTemplate(spec: UnitModelSpec, root: THREE.Object3D): UnitModelTemplate | null {
     root.updateMatrixWorld(true)
     const meshes: THREE.Mesh[] = []
     root.traverse(obj => {
@@ -324,6 +397,6 @@ export class UnitModelLibrary {
         matrix: new THREE.Matrix4().multiplyMatrices(normalize, oriented[i]!),
       }
     })
-    return { id, parts, height: rawHeight * scale, radius: rawRadius * scale }
+    return { parts, height: rawHeight * scale, radius: rawRadius * scale }
   }
 }

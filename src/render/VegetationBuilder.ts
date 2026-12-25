@@ -743,6 +743,9 @@ export function buildVegetationMeshes(
     vertexColors: true,
     side: THREE.DoubleSide,
   })
+  trunkMat.userData.surface = 'wood'
+  foliageMat.userData.surface = 'foliage'
+  frondMat.userData.surface = 'foliage'
   materials.push(trunkMat, foliageMat, frondMat)
 
   const dummy = new THREE.Object3D()

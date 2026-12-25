@@ -26,28 +26,10 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
     if (this.state.hasError) {
       return (
         <div class="title-overlay" role="alertdialog" aria-modal="true" aria-label="Erro inesperado">
-          <div class="panel-paper title-card" style={{ maxWidth: 500 }}>
-            <div class="cordel-border">
-              <h2 style={{ margin: 0 }}>Ops! Algo saiu do rumo</h2>
-            </div>
-            <p style={{ fontSize: '0.88rem', color: '#4c2f19', margin: '10px 0' }}>
-              Ocorreu um erro inesperado na interface do jogo. Seu progresso salvo automaticamente no navegador foi preservado.
-            </p>
-            {this.state.message && (
-              <pre
-                style={{
-                  textAlign: 'left',
-                  fontSize: '0.875rem',
-                  background: '#efe3c8',
-                  padding: 8,
-                  borderRadius: 4,
-                  overflowX: 'auto',
-                  marginBottom: 12,
-                }}
-              >
-                {this.state.message}
-              </pre>
-            )}
+          <div class="panel-paper title-card">
+            <h2>O jogo travou</h2>
+            <p class="modal-lead">Sua partida foi salva automaticamente. Recarregue para continuar de onde parou.</p>
+            {this.state.message && <pre class="modal-note">{this.state.message}</pre>}
             <div class="menu-actions">
               <button
                 class="btn btn-primary"
@@ -56,7 +38,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
                   window.location.reload()
                 }}
               >
-                Recarregar Terra Brasilis
+                Recarregar
               </button>
             </div>
           </div>

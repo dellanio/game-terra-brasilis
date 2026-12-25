@@ -1,0 +1,121 @@
+<!doctype html>
+<meta charset="utf-8" />
+<base href="/" />
+<script type="module">
+  import * as T from 'three'
+  import { UnitModelLibrary } from '/src/render/UnitModels'
+  import { atlasPose } from '/src/render/unitLooks'
+  const N = 380
+  const renderer = new T.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true })
+  renderer.setSize(N, N)
+  const scene = new T.Scene()
+  scene.background = new T.Color('#fbf2e2')
+  // Luz quente do alto à esquerda, como nas artes
+  scene.add(new T.HemisphereLight(0xfffaf2, 0xf3dfc0, 2.5))
+  const sun = new T.DirectionalLight(0xfff0dc, 2.1)
+  sun.position.set(-4, 6, 5)
+  scene.add(sun)
+  const camera = new T.OrthographicCamera(-1, 1, 1, -1, 0.1, 30)
+  function shot(part, yaw, pitch) {
+    const mesh = new T.Mesh(part.geometry, part.material)
+    mesh.rotation.y = yaw
+    mesh.updateMatrixWorld()
+    scene.add(mesh)
+    const a = (pitch * Math.PI) / 180
+    camera.position.set(0, 8 * Math.sin(a), 8 * Math.cos(a))
+    camera.lookAt(0, 0, 0)
+    camera.updateMatrixWorld()
+    const view = new T.Matrix4().multiplyMatrices(camera.matrixWorldInverse, mesh.matrixWorld)
+    const box = new T.Box3(), v = new T.Vector3(), p = part.geometry.getAttribute('position')
+    for (let i = 0; i < p.count; i++) box.expandByPoint(v.fromBufferAttribute(p, i).applyMatrix4(view))
+    const c = box.getCenter(new T.Vector3()), s = box.getSize(new T.Vector3()), h = Math.max(s.x, s.y) * 0.53
+    Object.assign(camera, { left: c.x - h, right: c.x + h, top: c.y + h, bottom: c.y - h })
+    camera.updateProjectionMatrix()
+    renderer.render(scene, camera)
+    scene.remove(mesh)
+    return renderer.domElement
+  }
+  const lib = new UnitModelLibrary()
+  const wait = async (f) => {
+    for (let i = 0; i < 400; i++) {
+      const r = f()
+      if (r) return r
+      await new Promise((k) => setTimeout(k, 25))
+    }
+    throw new Error('modelo não chegou')
+  }
+  const image = (src) => new Promise((ok, fail) => Object.assign(new Image(), { onload() { ok(this) }, onerror: fail, src }))
+  /** Os GLB anteriores passam pelo mesmo carregador e material do jogo. */
+  const previous = new UnitModelLibrary()
+  const load = previous.loader.load.bind(previous.loader)
+  previous.loader.load = (url, ...rest) => load(url.replace('./assets/units/atlas/', '/antes/'), ...rest)
+  window.prancha = async (list, withOld) => {
+    const cols = 2, W = N * (withOld ? 3 : 2), rows = Math.ceil(list.length / cols), H = N + 34
+    const canvas = Object.assign(document.createElement('canvas'), { width: cols * W + 20, height: rows * H + 26 })
+    const g = canvas.getContext('2d')
+    g.fillStyle = '#fbf2e2'
+    g.fillRect(0, 0, canvas.width, canvas.height)
+    g.fillStyle = '#184864'
+    g.font = '14px sans-serif'
+    for (let c = 0; c < cols; c++)
+      (withOld ? ['referência original', 'render anterior', 'render novo'] : ['referência original', 'render novo']).forEach((t, i) => g.fillText(t, c * (W + 20) + i * N + 10, 18))
+    for (const [i, s] of list.entries()) {
+      const x = (i % cols) * (W + 20), y = 26 + Math.floor(i / cols) * H
+      const ref = await image('/assets/concepts/' + s.id + '.png')
+      const k = N / Math.max(ref.width, ref.height)
+      g.drawImage(ref, x + (N - ref.width * k) / 2, y + (N - ref.height * k) / 2, ref.width * k, ref.height * k)
+      const yaw = atlasPose(s.arquivo)
+      let at = x + N
+      if (withOld) {
+        const old = await wait(() => previous.request(s.arquivo))
+        g.drawImage(shot(old.parts[0], yaw, s.inclinacao), at, y)
+        at += N
+      }
+      g.drawImage(shot(await wait(() => lib.requestNear(s.arquivo)), yaw, s.inclinacao), at, y)
+      g.fillStyle = '#132e40'
+      g.font = 'bold 17px sans-serif'
+      g.fillText(`${s.nome}  ·  ${s.arquivo}`, x + 10, y + N + 20)
+    }
+    return canvas.toDataURL('image/webp', 0.86)
+  }
+  /** Volta completa: a mesma peça de frente, dos dois perfis, de costas e do alto. */
+  window.volta = async (list) => {
+    const M = 190, views = [[0, 10], [90, 10], [180, 10], [-90, 10], [30, 65]], cols = 2, W = M * views.length + 20, H = M + 22
+    const canvas = Object.assign(document.createElement('canvas'), { width: cols * W, height: Math.ceil(list.length / cols) * H + 20 })
+    const g = canvas.getContext('2d')
+    g.fillStyle = '#fbf2e2'
+    g.fillRect(0, 0, canvas.width, canvas.height)
+    g.fillStyle = '#184864'
+    g.font = '12px sans-serif'
+    for (let c = 0; c < cols; c++)
+      ['frente', 'perfil', 'costas', 'outro perfil', 'alto'].forEach((t, i) => g.fillText(t, c * W + i * M + 8, 14))
+    for (const [i, s] of list.entries()) {
+      const x = (i % cols) * W, y = 20 + Math.floor(i / cols) * H
+      const part = await wait(() => lib.requestNear(s.arquivo))
+      for (const [n, [yaw, pitch]] of views.entries()) g.drawImage(shot(part, (yaw * Math.PI) / 180, pitch), x + n * M, y, M, M)
+      g.fillStyle = '#132e40'
+      g.font = 'bold 13px sans-serif'
+      g.fillText(`${s.nome}  ·  ${s.arquivo}`, x + 8, y + M + 12)
+    }
+    return canvas.toDataURL('image/webp', 0.84)
+  }
+  /** O elenco inteiro numa prancha só, com a versão do tabuleiro. */
+  window.conjunto = async (list) => {
+    const M = 144, cols = 12, H = M + 18
+    const canvas = Object.assign(document.createElement('canvas'), { width: cols * M, height: Math.ceil(list.length / cols) * H + 6 })
+    const g = canvas.getContext('2d')
+    g.fillStyle = '#fbf2e2'
+    g.fillRect(0, 0, canvas.width, canvas.height)
+    g.fillStyle = '#132e40'
+    g.font = '600 11px sans-serif'
+    g.textAlign = 'center'
+    for (const [i, s] of list.entries()) {
+      const x = (i % cols) * M, y = 4 + Math.floor(i / cols) * H
+      const t = await wait(() => lib.request(s.arquivo))
+      g.drawImage(shot(t.parts[0], atlasPose(s.arquivo), s.inclinacao), x + 3, y, M - 6, M - 6)
+      g.fillText(s.nome, x + M / 2, y + M + 6, M - 8)
+    }
+    return canvas.toDataURL('image/png')
+  }
+  window.pronto = true
+</script>

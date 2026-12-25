@@ -1,6 +1,9 @@
 import * as THREE from 'three'
+import { markAsOverlay } from './PostProcessingPipeline'
 import { axialToWorld, coordKey } from '../core/hex'
 import type { GameData, GameState } from '../core/types'
+import { CombatVfx } from './CombatVfx'
+import type { CityMomentEvent } from './CityLayer'
 import { HEX_RADIUS, MapMesh } from './MapMesh'
 
 export type VfxQuality = 'baixa' | 'media' | 'alta'
@@ -16,9 +19,15 @@ interface ExpandingRing {
   riseSpeed: number
 }
 
+/** Diâmetro do tufo na escala 1 */
+const PUFF_SIZE = 0.44
+
 interface BurstParticle {
-  mesh: THREE.Mesh
-  mat: THREE.MeshBasicMaterial
+  /** Lasca (octaedro) ou tufo macio de poeira, fumaça e fogo (sprite) */
+  mesh: THREE.Object3D
+  mat: THREE.Material
+  /** Tamanho do objeto na escala 1 */
+  unit: number
   velocity: THREE.Vector3
   gravity: number
   age: number
@@ -28,19 +37,6 @@ interface BurstParticle {
   spin: number
   /** Opacidade máxima (1 = padrão) */
   opacityScale: number
-}
-
-interface ProjectileVfx {
-  mesh: THREE.Mesh
-  mat: THREE.MeshBasicMaterial
-  from: THREE.Vector3
-  to: THREE.Vector3
-  arcHeight: number
-  age: number
-  maxAge: number
-  color: string
-  trailTimer: number
-  onImpact?: () => void
 }
 
 interface CelebrationBeam {
@@ -124,21 +120,29 @@ export class VfxSystem {
 
   private dynamicGroup = new THREE.Group()
   private atmosphereGroup = new THREE.Group()
+  /** Projéteis, clarões e impactos das batalhas */
+  readonly combat = new CombatVfx(this.dynamicGroup, {
+    particle: (...a) => this.addParticle(...a),
+    ring: (...a) => this.addRing(...a),
+    lowDetail: () => this.quality === 'baixa',
+  })
   private ambientPoints: THREE.Points | null = null
   private ambientBaseX: Float32Array | null = null
   private ambientBaseY: Float32Array | null = null
   private ambientBaseZ: Float32Array | null = null
   private ambientPhase: Float32Array | null = null
   private softDustTex: THREE.CanvasTexture | null = null
+  private puffTex: THREE.CanvasTexture | null = null
   private ambientBirds: AmbientBird[] = []
   private leafSources: ForestLeafSource[] = []
   private fallingLeaves: FallingLeaf[] = []
   private leafTimer = 0
   private ambientTime = 0
 
+  /** Avisa a interface onde um número de dano nasceu, para as placas abrirem espaço */
+  onDamageNumber: ((pos: THREE.Vector3) => void) | null = null
   private rings: ExpandingRing[] = []
   private particles: BurstParticle[] = []
-  private projectiles: ProjectileVfx[] = []
   private beams: CelebrationBeam[] = []
   private labels: FloatingLabel[] = []
   private smokeSources: SmokeSource[] = []
@@ -148,15 +152,12 @@ export class VfxSystem {
   private sharedRingGeo = new THREE.RingGeometry(0.42, 0.56, 24)
   private sharedHexRingGeo = new THREE.RingGeometry(HEX_RADIUS * 0.62, HEX_RADIUS * 0.86, 6)
   private sharedParticleGeo = new THREE.OctahedronGeometry(0.08, 0)
-  private sharedDustGeo = new THREE.IcosahedronGeometry(0.11, 1)
   private sharedBeamGeo = new THREE.CylinderGeometry(0.22, 0.48, 3.6, 12, 1, true)
-  private sharedProjectileGeo = new THREE.ConeGeometry(0.065, 0.34, 6)
   private sharedLeafGeo = new THREE.PlaneGeometry(0.095, 0.055)
   private sharedWingGeo = new THREE.PlaneGeometry(0.14, 0.055)
   private sharedBirdBodyGeo = new THREE.ConeGeometry(0.022, 0.12, 4)
 
   constructor() {
-    this.sharedProjectileGeo.rotateX(Math.PI / 2)
     this.sharedBirdBodyGeo.rotateX(Math.PI / 2)
     this.group.add(this.atmosphereGroup, this.dynamicGroup)
   }
@@ -216,80 +217,68 @@ export class VfxSystem {
     }
   }
 
-  /** Projétil em arco 3D (flecha, bala de canhão, bombardeio de muralha) */
-  spawnProjectile(
-    from: THREE.Vector3,
-    to: THREE.Vector3,
-    kind: 'arrow' | 'cannon' | 'magic' = 'arrow',
-    onImpact?: () => void,
-  ): void {
-    const color = kind === 'cannon' ? '#ff9f43' : kind === 'magic' ? '#4de8d0' : '#fff0a8'
-    const mat = new THREE.MeshBasicMaterial({ color })
-    const mesh = new THREE.Mesh(
-      kind === 'cannon' ? this.sharedDustGeo : this.sharedProjectileGeo,
-      mat,
-    )
-    mesh.position.copy(from)
-    mesh.scale.setScalar(kind === 'cannon' ? 1.05 : 1.1)
-    mesh.raycast = () => {}
-    this.dynamicGroup.add(mesh)
-
-    const dist = from.distanceTo(to)
-    this.projectiles.push({
-      mesh,
-      mat,
-      from: from.clone().add(new THREE.Vector3(0, 0.45, 0)),
-      to: to.clone().add(new THREE.Vector3(0, 0.35, 0)),
-      arcHeight: Math.max(0.75, Math.min(2.6, dist * 0.42)),
-      age: 0,
-      maxAge: Math.max(0.24, Math.min(0.55, dist * 0.14)),
-      color,
-      trailTimer: 0,
-      onImpact,
-    })
-  }
-
-  /** Explosão de impacto de combate com choque e faíscas */
-  spawnImpactBurst(pos: THREE.Vector3, color = '#ff8c42', heavy = false): void {
-    // O anel externo termina em ~0,6 R (raio da malha 0,56): o golpe não cobre o hexágono nem o número de dano.
-    // Nada aqui é branco puro: com o bloom ligado, branco opaco virava uma mancha que apagava a cena.
-    this.addRing(pos.x, pos.y + 0.08, pos.z, color, 0.22, heavy ? 1.05 : 0.85, 0.36, 0.7, false, 0.1)
-    this.addRing(pos.x, pos.y + 0.1, pos.z, '#ffcf8a', 0.12, heavy ? 0.62 : 0.5, 0.22, 0.6, false, 0.16)
-
-    const sparkCount = this.quality === 'baixa' ? 5 : heavy ? 12 : 8
-    for (let i = 0; i < sparkCount; i += 1) {
-      const ang = Math.random() * Math.PI * 2
-      const speed = (heavy ? 1.1 : 0.85) + Math.random() * 0.7
-      const sparkCol = i % 3 === 0 ? '#ffd27a' : i % 3 === 1 ? color : '#ff4d4d'
+  /** Poeira (ou respingo) no pouso de cada passo da marcha */
+  spawnLandingDust(pos: THREE.Vector3, isWater: boolean): void {
+    const n = this.quality === 'baixa' ? 3 : 6
+    for (let i = 0; i < n; i += 1) {
+      const a = (i / n) * Math.PI * 2 + Math.random() * 0.4
       this.addParticle(
-        new THREE.Vector3(pos.x, pos.y + 0.35, pos.z),
-        new THREE.Vector3(Math.cos(ang) * speed, 1.3 + Math.random() * 1.2, Math.sin(ang) * speed),
-        sparkCol,
-        0.3 + Math.random() * 0.18,
-        heavy ? 0.8 : 0.65,
-        0.06,
-        5.5,
-        false,
+        new THREE.Vector3(pos.x + Math.cos(a) * 0.36, pos.y + 0.06, pos.z + Math.sin(a) * 0.36),
+        new THREE.Vector3(Math.cos(a) * 0.55, isWater ? 0.7 : 0.2, Math.sin(a) * 0.55),
+        isWater ? '#c8f2ff' : '#d8c29d', 0.42, 0.5, 1.3, isWater ? 2.2 : 0, true, 0.6,
       )
     }
+    if (isWater) this.addRing(pos.x, pos.y + 0.04, pos.z, '#c8f2ff', 0.6, 1.3, 0.45, 0.5, false, 0)
+  }
 
-    // Poeira na morte: poucos tufos cinza-terra, translúcidos, perto do chão
-    if (heavy) {
-      for (let i = 0; i < 4; i += 1) {
-        const ang = (i / 4) * Math.PI * 2 + 0.4
-        this.addParticle(
-          new THREE.Vector3(pos.x + Math.cos(ang) * 0.16, pos.y + 0.18, pos.z + Math.sin(ang) * 0.16),
-          new THREE.Vector3(Math.cos(ang) * 0.42, 0.45 + Math.random() * 0.3, Math.sin(ang) * 0.42),
-          '#a89a88',
-          0.6,
-          0.8,
-          1.35,
-          -0.15,
-          true,
-          0.5,
-        )
-      }
+  /** Tufo de fumaça sobre cidade ferida: claro quando só fumega, escuro quando há fogo */
+  spawnSmokePuff(pos: THREE.Vector3, heavy: boolean): void {
+    if (this.quality === 'baixa' && Math.random() < 0.5) return
+    this.addParticle(
+      pos,
+      new THREE.Vector3(0.12 + Math.random() * 0.1, 0.5 + Math.random() * 0.2, -0.05 + Math.random() * 0.1),
+      heavy ? '#4a423c' : '#a79d92',
+      heavy ? 1.25 : 1.05,
+      heavy ? 0.7 : 0.5,
+      heavy ? 2.3 : 1.6,
+      -0.08,
+      true,
+      heavy ? 0.62 : 0.5,
+    )
+  }
+
+  /** Instante da cidade: conquista, mudança de era, obra pronta ou crescimento */
+  spawnCityMoment(e: CityMomentEvent): void {
+    const { pos, primary, secondary } = e
+    const few = this.quality === 'baixa'
+    // Poeira de obra em volta do hexágono (todos os casos)
+    const dust = e.kind === 'grown' ? 5 : few ? 6 : 11
+    for (let i = 0; i < dust; i += 1) {
+      const a = (i / dust) * Math.PI * 2
+      this.addParticle(
+        new THREE.Vector3(pos.x + Math.cos(a) * 0.72, pos.y + 0.1, pos.z + Math.sin(a) * 0.72),
+        new THREE.Vector3(Math.cos(a) * 0.55, 0.35 + Math.random() * 0.25, Math.sin(a) * 0.55),
+        '#dcc7a0', 0.7, 0.9, 1.9, 0, true, 0.55,
+      )
     }
+    if (e.kind === 'grown') return
+    // Onda na cor do novo dono varrendo o território
+    this.addRing(pos.x, pos.y + 0.1, pos.z, primary, 0.6, e.kind === 'captured' ? 3.4 : 2.2, 0.8, 0.85, true, 0.05)
+    this.addRing(pos.x, pos.y + 0.13, pos.z, secondary, 0.4, e.kind === 'captured' ? 2.7 : 1.7, 0.65, 0.8, true, 0.05)
+    // Papel picado nas duas cores do estado
+    const n = few ? 10 : e.kind === 'built' ? 14 : 26
+    for (let i = 0; i < n; i += 1) {
+      const a = Math.random() * Math.PI * 2
+      const sp = 0.4 + Math.random() * 0.8
+      this.addParticle(
+        new THREE.Vector3(pos.x + Math.cos(a) * 0.2, pos.y + 0.95, pos.z + Math.sin(a) * 0.2),
+        new THREE.Vector3(Math.cos(a) * sp, 1.5 + Math.random() * 1.3, Math.sin(a) * sp),
+        i % 3 === 0 ? '#ffe9a8' : i % 3 === 1 ? primary : secondary,
+        0.95 + Math.random() * 0.35, 0.62, 0.3, 2.7, false,
+      )
+    }
+    if (e.kind === 'captured') this.spawnFloatingText(pos, 'Conquistada!', '#ffe07a')
+    else if (e.kind === 'era') this.spawnFloatingText(pos, 'Nova era!', '#ffe9a8')
   }
 
   /** Pilar luminoso de celebração (fundar cidade, conquista, maravilha, festa, encantado) */
@@ -329,27 +318,32 @@ export class VfxSystem {
   spawnFloatingText(pos: THREE.Vector3, text: string, color = '#fff4c2'): void {
     if (this.labels.length > 14) return
     const canvas = document.createElement('canvas')
-    canvas.width = 256
-    canvas.height = 80
     const ctx = canvas.getContext('2d')
     if (!ctx) return
-    ctx.clearRect(0, 0, canvas.width, canvas.height)
-    ctx.font = 'bold 40px sans-serif'
+    // A largura acompanha o texto: nome de unidade ou prédio não sai cortado
+    const font = '800 40px "Alegreya Sans", "Segoe UI", sans-serif'
+    ctx.font = font
+    canvas.width = Math.ceil(ctx.measureText(text).width) + 24
+    canvas.height = 80
+    ctx.font = font
     ctx.textAlign = 'center'
     ctx.textBaseline = 'middle'
+    ctx.lineJoin = 'round'
     ctx.lineWidth = 7
     ctx.strokeStyle = 'rgba(26, 16, 8, 0.92)'
-    ctx.strokeText(text, 128, 42)
+    ctx.strokeText(text, canvas.width / 2, 42)
     ctx.fillStyle = color
-    ctx.fillText(text, 128, 42)
+    ctx.fillText(text, canvas.width / 2, 42)
 
     const tex = new THREE.CanvasTexture(canvas)
+    tex.colorSpace = THREE.SRGBColorSpace
     tex.needsUpdate = true
     const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false })
     const sprite = new THREE.Sprite(mat)
     sprite.position.set(pos.x, pos.y + 1.05, pos.z)
-    sprite.scale.set(1.75, 0.55, 1)
+    sprite.scale.set((0.55 * canvas.width) / canvas.height, 0.55, 1)
     sprite.renderOrder = 20
+    markAsOverlay(sprite)
     this.dynamicGroup.add(sprite)
     this.labels.push({ sprite, mat, tex, age: 0, maxAge: 1.25, riseSpeed: 0.95 })
   }
@@ -366,7 +360,7 @@ export class VfxSystem {
     const ctx = canvas.getContext('2d')
     if (!ctx) return
     const text = `-${Math.round(amount)}`
-    ctx.font = '900 64px "Trebuchet MS", "Segoe UI", sans-serif'
+    ctx.font = '900 68px "Alegreya Sans", "Segoe UI", sans-serif'
     ctx.textAlign = 'center'
     ctx.textBaseline = 'middle'
     ctx.lineJoin = 'round'
@@ -382,6 +376,7 @@ export class VfxSystem {
     const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false, toneMapped: false })
     const sprite = new THREE.Sprite(mat)
     // Outro número ainda na tela no mesmo hexágono: o novo sobe um degrau e vai para o outro lado
+    this.onDamageNumber?.(pos)
     let stacked = 0
     for (const l of this.labels) {
       if (!l.pop || l.originX === undefined || l.originZ === undefined) continue
@@ -394,6 +389,7 @@ export class VfxSystem {
     const baseY = 0.575
     sprite.scale.set(baseX * 1.6, baseY * 1.6, 1)
     sprite.renderOrder = 21
+    markAsOverlay(sprite)
     this.dynamicGroup.add(sprite)
     this.labels.push({ sprite, mat, tex, age: 0, maxAge: 1.05, riseSpeed: 0.7, baseX, baseY, pop: true, originX: pos.x, originZ: pos.z })
   }
@@ -596,6 +592,30 @@ export class VfxSystem {
         })
       }
     }
+  }
+
+  /** Tufo branco pintado a pincel: miolo cheio, borda irregular e macia, sombra embaixo. A cor vem do material. */
+  private getPuffTexture(): THREE.CanvasTexture {
+    if (this.puffTex) return this.puffTex
+    const size = 64
+    const canvas = document.createElement('canvas')
+    canvas.width = size
+    canvas.height = size
+    const ctx = canvas.getContext('2d')
+    if (ctx) {
+      const lobes: readonly (readonly [number, number, number])[] = [[32, 33, 23], [21, 27, 14], [43, 26, 15], [24, 42, 14], [42, 42, 13], [33, 19, 13]]
+      for (const [x, y, r] of lobes) {
+        const grad = ctx.createRadialGradient(x - r * 0.2, y - r * 0.25, 0, x, y, r)
+        grad.addColorStop(0, 'rgba(255,255,255,0.95)')
+        grad.addColorStop(0.55, 'rgba(242,242,242,0.7)')
+        grad.addColorStop(1, 'rgba(214,214,214,0)')
+        ctx.fillStyle = grad
+        ctx.fillRect(0, 0, size, size)
+      }
+    }
+    this.puffTex = new THREE.CanvasTexture(canvas)
+    this.puffTex.colorSpace = THREE.SRGBColorSpace
+    return this.puffTex
   }
 
   private getSoftDustTexture(): THREE.CanvasTexture {
@@ -802,41 +822,11 @@ export class VfxSystem {
       p.mesh.position.addScaledVector(p.velocity, dt)
       p.mesh.rotation.y += p.spin * dt
       p.mesh.rotation.x += p.spin * 0.6 * dt
-      p.mesh.scale.setScalar(THREE.MathUtils.lerp(p.startScale, p.endScale, t))
+      p.mesh.scale.setScalar(p.unit * THREE.MathUtils.lerp(p.startScale, p.endScale, t))
       p.mat.opacity = (1 - t) * (1 - t * 0.35) * 0.9 * p.opacityScale
     }
 
-    // Update parabolic projectiles
-    for (let i = this.projectiles.length - 1; i >= 0; i -= 1) {
-      const pr = this.projectiles[i]!
-      pr.age += dt
-      const t = Math.min(1, pr.age / pr.maxAge)
-      const prevPos = pr.mesh.position.clone()
-
-      const pos = new THREE.Vector3().lerpVectors(pr.from, pr.to, t)
-      pos.y += Math.sin(t * Math.PI) * pr.arcHeight
-      pr.mesh.position.copy(pos)
-
-      if (t > 0.02) {
-        const nextT = Math.min(1, t + 0.04)
-        const nextPos = new THREE.Vector3().lerpVectors(pr.from, pr.to, nextT)
-        nextPos.y += Math.sin(nextT * Math.PI) * pr.arcHeight
-        pr.mesh.lookAt(nextPos)
-      }
-
-      pr.trailTimer += dt
-      if (pr.trailTimer >= 0.028) {
-        pr.trailTimer = 0
-        this.addParticle(prevPos, new THREE.Vector3(0, 0.15, 0), pr.color, 0.24, 0.55, 0.05, 0, false)
-      }
-
-      if (t >= 1) {
-        this.dynamicGroup.remove(pr.mesh)
-        pr.mat.dispose()
-        this.projectiles.splice(i, 1)
-        if (pr.onImpact) pr.onImpact()
-      }
-    }
+    this.combat.update(dt)
 
     // Update celebration beams
     for (let i = this.beams.length - 1; i >= 0; i -= 1) {
@@ -897,9 +887,9 @@ export class VfxSystem {
     this.sharedRingGeo.dispose()
     this.sharedHexRingGeo.dispose()
     this.sharedParticleGeo.dispose()
-    this.sharedDustGeo.dispose()
+    this.puffTex?.dispose()
+    this.puffTex = null
     this.sharedBeamGeo.dispose()
-    this.sharedProjectileGeo.dispose()
     this.sharedLeafGeo.dispose()
     this.sharedWingGeo.dispose()
     this.sharedBirdBodyGeo.dispose()
@@ -946,20 +936,27 @@ export class VfxSystem {
     opacityScale = 1,
   ): void {
     if (this.particles.length > 160) return
-    const mat = new THREE.MeshBasicMaterial({
-      color,
-      transparent: true,
-      opacity: 0.85 * opacityScale,
-      depthWrite: false,
-    })
-    const mesh = new THREE.Mesh(isDust ? this.sharedDustGeo : this.sharedParticleGeo, mat)
+    const look = { color, transparent: true, opacity: 0.85 * opacityScale, depthWrite: false }
+    let mesh: THREE.Object3D
+    let mat: THREE.Material
+    if (isDust) {
+      const puff = new THREE.SpriteMaterial({ ...look, map: this.getPuffTexture(), rotation: Math.random() * Math.PI * 2 })
+      mat = puff
+      mesh = new THREE.Sprite(puff)
+    } else {
+      const chip = new THREE.MeshBasicMaterial(look)
+      mat = chip
+      mesh = new THREE.Mesh(this.sharedParticleGeo, chip)
+    }
+    const unit = isDust ? PUFF_SIZE : 1
     mesh.position.copy(pos)
-    mesh.scale.setScalar(startScale)
+    mesh.scale.setScalar(startScale * unit)
     mesh.raycast = () => {}
     this.dynamicGroup.add(mesh)
     this.particles.push({
       mesh,
       mat,
+      unit,
       velocity,
       gravity,
       age: 0,

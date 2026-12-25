@@ -1,3 +1,5 @@
+import { DialogModal } from './DialogModal'
+import { Glyph } from './ArtIcons'
 import { useEffect, useState } from 'preact/hooks'
 import type { GameData, ScenarioDef } from '../core'
 import type {
@@ -83,7 +85,7 @@ export function OnlineModal({
     setNameInput(saved.displayName)
     setHeartInput(saved.heartStateId)
     setRoomTribe(saved.heartStateId)
-    setProfileSavedMsg('Perfil salvo! Suas vitórias agora pontuam para seu Estado de Coração.')
+    setProfileSavedMsg('Perfil salvo.')
     setTimeout(() => setProfileSavedMsg(null), 3500)
   }
 
@@ -100,7 +102,7 @@ export function OnlineModal({
       })
       setLastCreatedRoom(snap)
       setRooms(await services.match.listMyRooms())
-      setRoomFeedback(`Sala ${snap.summary.roomId} criada! Envie o link ou clique em Entrar na Partida.`)
+      setRoomFeedback(`Sala ${snap.summary.roomId} criada. Envie o link para quem vai jogar.`)
     } catch (err) {
       setRoomFeedback(err instanceof Error ? err.message : 'Erro ao criar sala.')
     }
@@ -134,7 +136,7 @@ export function OnlineModal({
   const handleCopyText = async (text: string, label: string) => {
     try {
       await navigator.clipboard.writeText(text)
-      setRoomFeedback(`${label} copiado para a área de transferência!`)
+      setRoomFeedback(`${label} copiado.`)
       onNotify?.(`${label} copiado`, 'Pronto para colar e compartilhar.', 'success')
     } catch {
       setRoomFeedback(`Copie manualmente: ${text.slice(0, 60)}...`)
@@ -165,592 +167,265 @@ export function OnlineModal({
 
   const heartStanding = leaderboard.standings.find(s => s.tribeId === profile.heartStateId)
 
+  const yourTurnCount = rooms.filter(r => r.isYourTurn).length
+  const TABS: Array<[OnlineTab, string]> = [
+    ['guerra', 'Placar'],
+    ['diario', 'Desafio do dia'],
+    ['salas', yourTurnCount > 0 ? `Partidas por link (${yourTurnCount})` : 'Partidas por link'],
+    ['perfil', 'Perfil'],
+  ]
+  const flagOf = (tribeId: string) => data.tribes[tribeId]?.code ?? 'SP'
+  const dailyTribe = dailyInfo?.scenario.playerTribeId ?? ''
+
   return (
-    <DialogModal
-      id="modal-online"
-      labelledBy="modal-online-title"
-      onClose={onClose}
-      cardStyle={{ width: 'min(920px, 96vw)', maxHeight: '88vh', overflowY: 'auto' }}
-    >
-        <div class="context-header" style={{ marginBottom: 8 }}>
+    <DialogModal id="modal-online" labelledBy="modal-online-title" cardClassName="is-wide" onClose={onClose}>
+      <header class="modal-head">
+        <h2 id="modal-online-title">Guerra dos Estados</h2>
+        <button type="button" class="btn btn-close-x" aria-label="Fechar" onClick={onClose}><Glyph name="close" size={18} /></button>
+      </header>
+
+      <div
+        class="folio-switch-bar is-modal-tabs"
+        role="tablist"
+        aria-label="Seções Online"
+        onKeyDown={e => handleTabListKeyDown(e, ONLINE_TABS, tab, setTab)}
+      >
+        {TABS.map(([id, label]) => (
+          <button
+            key={id}
+            type="button"
+            id={`tab-online-${id}`}
+            role="tab"
+            aria-selected={tab === id}
+            aria-controls={`panel-online-${id}`}
+            tabIndex={tab === id ? 0 : -1}
+            class={`folio-tab-btn ${tab === id ? 'is-active' : ''}`}
+            onClick={() => setTab(id)}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {tab === 'guerra' && (
+        <div role="tabpanel" id="panel-online-guerra" aria-labelledby="tab-online-guerra" class="online-cols">
           <div>
-            <h2 id="modal-online-title" style={{ margin: 0 }}>Terra Brasilis Online — Guerra dos Estados</h2>
-            <div style={{ fontSize: '0.875rem', color: 'var(--ink-muted)' }}>
-              {services.mode === 'remote'
-                ? `Conectado ao servidor edge (${services.apiBaseUrl})`
-                : 'Modo local/offline ativo (pronto para conectar ao Cloudflare Worker via VITE_API_BASE_URL)'}
-            </div>
+            <h3 class="online-title">{leaderboard.seasonName}</h3>
+            <p class="modal-sub-muted">
+              {leaderboard.daysRemaining} {leaderboard.daysRemaining === 1 ? 'dia restante' : 'dias restantes'}
+              {services.mode !== 'remote' && ' · Sem servidor: este placar é simulado no seu aparelho'}
+            </p>
+            <BrazilWarMap
+              leaderboard={leaderboard}
+              data={data}
+              heartStateId={profile.heartStateId}
+              onSelectState={tid => {
+                setHeartInput(tid)
+                setTab('perfil')
+              }}
+            />
+            <p class="modal-sub-muted">Os pontos são divididos pela raiz do número de jogadores, para Roraima e Acre disputarem de igual para igual com São Paulo.</p>
           </div>
-          <button type="button" class="btn btn-close-x" aria-label="Fechar" onClick={onClose}>
-            ✕
-          </button>
-        </div>
-
-        {/* Abas */}
-        <div
-          class="folio-switch-bar is-modal-tabs"
-          role="tablist"
-          aria-label="Seções Online"
-          onKeyDown={e => handleTabListKeyDown(e, ONLINE_TABS, tab, setTab)}
-        >
-          <button
-            type="button"
-            id="tab-online-guerra"
-            role="tab"
-            aria-selected={tab === 'guerra'}
-            aria-controls="panel-online-guerra"
-            tabIndex={tab === 'guerra' ? 0 : -1}
-            class={`folio-tab-btn ${tab === 'guerra' ? 'is-active' : ''}`}
-            onClick={() => setTab('guerra')}
-          >
-            Guerra dos Estados
-          </button>
-          <button
-            type="button"
-            id="tab-online-diario"
-            role="tab"
-            aria-selected={tab === 'diario'}
-            aria-controls="panel-online-diario"
-            tabIndex={tab === 'diario' ? 0 : -1}
-            class={`folio-tab-btn ${tab === 'diario' ? 'is-active' : ''}`}
-            onClick={() => setTab('diario')}
-          >
-            Desafio do Dia
-          </button>
-          <button
-            type="button"
-            id="tab-online-salas"
-            role="tab"
-            aria-selected={tab === 'salas'}
-            aria-controls="panel-online-salas"
-            tabIndex={tab === 'salas' ? 0 : -1}
-            class={`folio-tab-btn ${tab === 'salas' ? 'is-active' : ''}`}
-            onClick={() => setTab('salas')}
-          >
-            Partida por Link ({rooms.filter(r => r.isYourTurn).length} vez)
-          </button>
-          <button
-            type="button"
-            id="tab-online-perfil"
-            role="tab"
-            aria-selected={tab === 'perfil'}
-            aria-controls="panel-online-perfil"
-            tabIndex={tab === 'perfil' ? 0 : -1}
-            class={`folio-tab-btn ${tab === 'perfil' ? 'is-active' : ''}`}
-            onClick={() => setTab('perfil')}
-          >
-            <StateFlag uf={data.tribes[profile.heartStateId]?.code ?? 'SP'} width={20} height={14} />
-            Perfil
-          </button>
-        </div>
-
-        {/* ABA 1: GUERRA DOS ESTADOS */}
-        {tab === 'guerra' && (
-          <div
-            role="tabpanel"
-            id="panel-online-guerra"
-            aria-labelledby="tab-online-guerra"
-            style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(290px, 1fr))', gap: 14 }}
-          >
-            <div class="panel-paper" style={{ padding: 12 }}>
-              <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 4 }}>
-                {leaderboard.seasonName}
-              </div>
-              <div style={{ fontSize: '0.875rem', color: 'var(--ink-muted)', marginBottom: 10 }}>
-                Temporada de 4 semanas ({leaderboard.startsAt} a {leaderboard.endsAt}) ·{' '}
-                <b>{leaderboard.daysRemaining} dias restantes</b>
-              </div>
-
-              <BrazilWarMap
-                leaderboard={leaderboard}
-                data={data}
-                heartStateId={profile.heartStateId}
-                onSelectState={tid => {
-                  setHeartInput(tid)
-                  setTab('perfil')
-                }}
-              />
-
-              <div
-                style={{
-                  display: 'grid',
-                  gridTemplateColumns: '1fr 1fr 1fr',
-                  gap: 6,
-                  marginTop: 10,
-                  fontSize: '0.875rem',
-                  textAlign: 'center',
-                }}
-              >
-                <div style={{ padding: 6, borderRadius: 7, background: 'rgba(255, 190, 36, 0.16)', border: '1px solid rgba(255, 190, 36, 0.65)' }}>
-                  <div style={{ fontWeight: 800, color: '#ffe066', marginBottom: 3 }}>1º Campeão</div>
-                  <StateFlag uf={leaderboard.champion.uf} width={28} height={19} style={{ margin: '0 auto 3px' }} />
-                  <div>{leaderboard.champion.stateName}</div>
-                  <div style={{ fontSize: '0.875rem', color: '#ffe066' }}>{leaderboard.champion.weightedScore} pts</div>
-                </div>
-                <div style={{ padding: 6, borderRadius: 7, background: 'rgba(148, 163, 184, 0.16)', border: '1px solid rgba(203, 213, 225, 0.5)' }}>
-                  <div style={{ fontWeight: 800, color: '#e2e8f0', marginBottom: 3 }}>2º Vice</div>
-                  <StateFlag uf={leaderboard.runnerUp.uf} width={28} height={19} style={{ margin: '0 auto 3px' }} />
-                  <div>{leaderboard.runnerUp.stateName}</div>
-                  <div style={{ fontSize: '0.875rem', color: '#cbd5e1' }}>{leaderboard.runnerUp.weightedScore} pts</div>
-                </div>
-                <div style={{ padding: 6, borderRadius: 7, background: 'rgba(240, 68, 56, 0.16)', border: '1px solid rgba(240, 68, 56, 0.6)' }}>
-                  <div style={{ fontWeight: 800, color: '#fca5a5', marginBottom: 3 }}>27º Lanterna</div>
-                  <StateFlag uf={leaderboard.lanterna.uf} width={28} height={19} style={{ margin: '0 auto 3px' }} />
-                  <div>{leaderboard.lanterna.stateName}</div>
-                  <div style={{ fontSize: '0.875rem', color: '#fca5a5' }}>{leaderboard.lanterna.weightedScore} pts</div>
-                </div>
-              </div>
-
-              <p style={{ fontSize: '0.875rem', color: 'var(--ink-muted)', margin: '10px 0 0' }}>
-                Pontuação ponderada por <code>pontos / √jogadores ativos</code>: assim estados menores como
-                Roraima ou Acre competem de igual para igual com São Paulo e Minas Gerais.
-              </p>
-            </div>
-
-            <div class="panel-paper" style={{ padding: 12, maxHeight: 450, overflowY: 'auto' }}>
-              <div class="context-header" style={{ marginBottom: 8 }}>
-                <b>Classificação Nacional (27 Estados)</b>
-                {heartStanding && (
-                  <span style={{ fontSize: '0.875rem', fontWeight: 700, color: '#5efca8', display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-                    Seu estado: #{heartStanding.rank} <StateFlag uf={heartStanding.uf} width={20} height={14} />
-                  </span>
-                )}
-              </div>
-              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.875rem' }}>
-                <thead>
-                  <tr style={{ borderBottom: '1px solid rgba(112, 168, 240, 0.35)', textAlign: 'left', color: 'var(--ink-muted)' }}>
-                    <th style={{ padding: '4px 3px' }}>#</th>
-                    <th style={{ padding: '4px 3px' }}>Estado</th>
-                    <th style={{ padding: '4px 3px', textAlign: 'right' }}>Ponderado</th>
-                    <th style={{ padding: '4px 3px', textAlign: 'right' }}>Jogadores</th>
+          <div class="online-table-wrap">
+            <table class="online-table num-tabular">
+              <thead>
+                <tr>
+                  <th aria-label="Posição" />
+                  <th>Estado</th>
+                  <th>Pontos</th>
+                  <th>Jogadores</th>
+                </tr>
+              </thead>
+              <tbody>
+                {leaderboard.standings.map(st => (
+                  <tr key={st.tribeId} class={st.tribeId === profile.heartStateId ? 'is-mine' : ''}>
+                    <td>{st.rank}</td>
+                    <td><StateFlag uf={st.uf} width={22} height={15} /> {st.stateName}</td>
+                    <td>{st.weightedScore.toFixed(1).replace('.', ',')}</td>
+                    <td>{st.activePlayers}</td>
                   </tr>
-                </thead>
-                <tbody>
-                  {leaderboard.standings.map(st => {
-                    const isHeart = st.tribeId === profile.heartStateId
-                    return (
-                      <tr
-                        key={st.tribeId}
-                        style={{
-                          background: isHeart ? 'rgba(255, 190, 36, 0.16)' : 'transparent',
-                          borderBottom: '1px solid rgba(112, 168, 240, 0.16)',
-                          fontWeight: isHeart ? 700 : 400,
-                        }}
-                      >
-                        <td style={{ padding: '4px 3px' }}>{st.rank}º</td>
-                        <td style={{ padding: '4px 3px', display: 'flex', alignItems: 'center', gap: 6 }}>
-                          <StateFlag uf={st.uf} width={22} height={15} />
-                          <span>
-                            {st.stateName}
-                            {st.badge === 'campeao' ? ' ★' : st.badge === 'lanterna' ? ' ▼' : ''}
-                          </span>
-                        </td>
-                        <td style={{ padding: '4px 3px', textAlign: 'right', fontWeight: 700, color: '#ffe066' }}>
-                          {st.weightedScore.toFixed(1)}
-                        </td>
-                        <td style={{ padding: '4px 3px', textAlign: 'right', color: 'var(--ink-muted)' }}>
-                          {st.activePlayers}
-                        </td>
-                      </tr>
-                    )
-                  })}
-                </tbody>
-              </table>
-            </div>
+                ))}
+              </tbody>
+            </table>
           </div>
-        )}
+          {heartStanding && (
+            <p class="sr-only">Seu Estado, {heartStanding.stateName}, está em {heartStanding.rank}º lugar.</p>
+          )}
+        </div>
+      )}
 
-        {/* ABA 2: DESAFIO DO DIA */}
-        {tab === 'diario' && dailyInfo && (
-          <div
-            role="tabpanel"
-            id="panel-online-diario"
-            aria-labelledby="tab-online-diario"
-            style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(290px, 1fr))', gap: 14 }}
-          >
-            <div class="panel-paper" style={{ padding: 14 }}>
-              <div style={{ fontSize: '0.875rem', textTransform: 'uppercase', letterSpacing: 1, color: 'var(--cyan)' }}>
-                Semente UTC · {dailyInfo.dateKey}
+      {tab === 'diario' && dailyInfo && (
+        <div role="tabpanel" id="panel-online-diario" aria-labelledby="tab-online-diario" class="online-cols">
+          <div>
+            <h3 class="online-title">{dailyInfo.scenario.name}</h3>
+            <p class="modal-lead">{dailyInfo.scenario.description}</p>
+            <dl class="enc-facts">
+              <div>
+                <dt>Seu Estado hoje</dt>
+                <dd class="inline-flex-row"><StateFlag uf={flagOf(dailyTribe)} width={22} height={15} /> {data.tribes[dailyTribe]?.name ?? dailyTribe}</dd>
               </div>
-              <h3 style={{ margin: '4px 0 8px' }}>{dailyInfo.scenario.name}</h3>
-              <p style={{ fontSize: '0.875rem', lineHeight: 1.45, margin: '0 0 10px' }}>
-                {dailyInfo.scenario.description}
-              </p>
-              <div style={{ fontSize: '0.875rem', marginBottom: 12, color: 'var(--ink-muted)' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                  <b>Tribo do dia:</b>{' '}
-                  <StateFlag uf={data.tribes[dailyInfo.scenario.playerTribeId ?? '']?.code ?? 'SP'} width={22} height={15} />
-                  {data.tribes[dailyInfo.scenario.playerTribeId ?? '']?.name ?? dailyInfo.scenario.playerTribeId}
-                </div>
+              <div><dt>Duração</dt><dd>{dailyInfo.scenario.maxTurns} turnos</dd></div>
+              <div><dt>Mapa</dt><dd>{dailyInfo.scenario.mapType === 'brasil_historico' ? 'Brasil histórico' : 'Sorteado pela data'}</dd></div>
+              {dailyInfo.playerBestScore !== null && (
                 <div>
-                  <b>Limite:</b> {dailyInfo.scenario.maxTurns} turnos · <b>Mapa:</b>{' '}
-                  {dailyInfo.scenario.mapType === 'brasil_historico' ? 'Brasil Histórico' : 'Gerado pela Data'}
+                  <dt>Seu melhor hoje</dt>
+                  <dd>{dailyInfo.playerBestScore} pontos em {dailyInfo.attemptsToday} {dailyInfo.attemptsToday === 1 ? 'tentativa' : 'tentativas'}</dd>
                 </div>
-                {dailyInfo.playerBestScore !== null && (
-                  <div style={{ color: '#5efca8', fontWeight: 700, marginTop: 4 }}>
-                    Seu melhor hoje: {dailyInfo.playerBestScore} pts ({dailyInfo.attemptsToday} tentativa(s))
-                  </div>
-                )}
-              </div>
-              <button
-                class="btn btn-primary"
-                style={{ width: '100%', padding: '10px 14px', fontSize: 14 }}
-                onClick={() => onStartDaily(dailyInfo.scenario)}
-              >
-                Jogar Desafio de Hoje (30 turnos)
-              </button>
-              <p style={{ fontSize: '0.875rem', color: 'var(--ink-muted)', marginTop: 8 }}>
-                Ao concluir, você recebe uma grade de hexágonos coloridos pronta para copiar e enviar sem revelar sua estratégia.
-              </p>
-            </div>
-
-            <div class="panel-paper" style={{ padding: 14, maxHeight: 390, overflowY: 'auto' }}>
-              <b>Placar de Hoje ({dailyInfo.dateKey})</b>
-              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.875rem', marginTop: 8 }}>
-                <thead>
-                  <tr style={{ borderBottom: '1px solid rgba(112, 168, 240, 0.35)', textAlign: 'left', color: 'var(--ink-muted)' }}>
-                    <th style={{ padding: 4 }}>#</th>
-                    <th style={{ padding: 4 }}>Jogador</th>
-                    <th style={{ padding: 4, textAlign: 'right' }}>Pts</th>
-                    <th style={{ padding: 4, textAlign: 'right' }}>Turnos</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {dailyBoard.slice(0, 15).map(e => (
-                    <tr
-                      key={`${e.rank}-${e.playerName}-${e.submittedAt}`}
-                      style={{
-                        background: e.isMe ? 'rgba(255, 190, 36, 0.16)' : 'transparent',
-                        borderBottom: '1px solid rgba(112, 168, 240, 0.16)',
-                        fontWeight: e.isMe ? 700 : 400,
-                      }}
-                    >
-                      <td style={{ padding: 4 }}>{e.rank}º</td>
-                      <td style={{ padding: 4, display: 'flex', alignItems: 'center', gap: 6 }}>
-                        <StateFlag uf={data.tribes[e.heartStateId]?.code ?? 'SP'} width={20} height={14} />
-                        <span>{e.playerName}</span>
-                      </td>
-                      <td style={{ padding: 4, textAlign: 'right', fontWeight: 700, color: '#ffe066' }}>{e.score}</td>
-                      <td style={{ padding: 4, textAlign: 'right' }}>T{e.turnsUsed}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+              )}
+            </dl>
+            <button type="button" class="btn btn-gold btn-cta online-cta" onClick={() => onStartDaily(dailyInfo.scenario)}>
+              Jogar o desafio
+            </button>
+            <p class="modal-sub-muted">No fim você recebe uma grade de hexágonos para compartilhar sem entregar a estratégia.</p>
           </div>
-        )}
+          <div class="online-table-wrap">
+            <table class="online-table num-tabular">
+              <thead>
+                <tr>
+                  <th aria-label="Posição" />
+                  <th>Jogador</th>
+                  <th>Pontos</th>
+                  <th>Turnos</th>
+                </tr>
+              </thead>
+              <tbody>
+                {dailyBoard.slice(0, 15).map(e => (
+                  <tr key={`${e.rank}-${e.playerName}-${e.submittedAt}`} class={e.isMe ? 'is-mine' : ''}>
+                    <td>{e.rank}</td>
+                    <td><StateFlag uf={flagOf(e.heartStateId)} width={22} height={15} /> {e.playerName}</td>
+                    <td>{e.score}</td>
+                    <td>{e.turnsUsed}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
 
-        {/* ABA 3: PARTIDA POR LINK & ASSÍNCRONA */}
-        {tab === 'salas' && (
-          <div
-            role="tabpanel"
-            id="panel-online-salas"
-            aria-labelledby="tab-online-salas"
-            style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(290px, 1fr))', gap: 14 }}
-          >
-            <div class="panel-paper" style={{ padding: 14 }}>
-              <h3 style={{ margin: '0 0 8px' }}>Criar Sala por Link (sem cadastro)</h3>
-              <div style={{ display: 'grid', gap: 8, fontSize: '0.875rem' }}>
-                <label>
-                  Modo de Turnos:
-                  <select
-                    class="input"
-                    style={{ width: '100%', marginTop: 3 }}
-                    value={roomTurnMode}
-                    onChange={e => setRoomTurnMode((e.target as HTMLSelectElement).value as RoomTurnMode)}
+      {tab === 'salas' && (
+        <div role="tabpanel" id="panel-online-salas" aria-labelledby="tab-online-salas" class="online-cols">
+          <div>
+            <h3 class="online-title">Criar partida</h3>
+            <label class="setting">
+              <span class="setting-copy">Ritmo</span>
+              <select value={roomTurnMode} onChange={e => setRoomTurnMode((e.target as HTMLSelectElement).value as RoomTurnMode)}>
+                <option value="assincrono">Cada um joga quando puder</option>
+                <option value="ao_vivo">Ao vivo</option>
+              </select>
+            </label>
+            <label class="setting">
+              <span class="setting-copy">Pessoas</span>
+              <select value={roomHumans} onChange={e => setRoomHumans(Number((e.target as HTMLSelectElement).value))}>
+                {[2, 3, 4, 5, 6].map(n => <option key={n} value={n}>{n}</option>)}
+              </select>
+            </label>
+            <label class="setting">
+              <span class="setting-copy">Estados do computador</span>
+              <select value={roomAis} onChange={e => setRoomAis(Number((e.target as HTMLSelectElement).value))}>
+                {[0, 1, 2, 3, 4].map(n => <option key={n} value={n}>{n === 0 ? 'Nenhum' : n}</option>)}
+              </select>
+            </label>
+            <label class="setting">
+              <span class="setting-copy">Seu Estado</span>
+              <select value={roomTribe} onChange={e => setRoomTribe((e.target as HTMLSelectElement).value)}>
+                {data.tribeList.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
+              </select>
+            </label>
+            <label class="setting">
+              <span class="setting-copy">Mapa</span>
+              <select value={roomMapType} onChange={e => setRoomMapType((e.target as HTMLSelectElement).value as 'aleatorio' | 'brasil_historico')}>
+                <option value="brasil_historico">Brasil histórico</option>
+                <option value="aleatorio">Sorteado</option>
+              </select>
+            </label>
+            <button type="button" class="btn btn-gold online-cta" onClick={() => void handleCreateRoom()}>
+              Criar e gerar link
+            </button>
+            {lastCreatedRoom && (
+              <div class="modal-note online-link">
+                <code>{lastCreatedRoom.summary.shareUrl}</code>
+                <div class="online-actions">
+                  <button type="button" class="btn btn-compact btn-gold" onClick={() => onEnterRoom(lastCreatedRoom)}>Entrar</button>
+                  <button type="button" class="btn btn-compact" onClick={() => void handleCopyText(lastCreatedRoom.summary.shareUrl, 'Link da sala')}>Copiar link</button>
+                  <a
+                    class="btn btn-compact"
+                    target="_blank"
+                    rel="noreferrer"
+                    href={`https://wa.me/?text=${encodeURIComponent(
+                      `Vem jogar Terra Brasilis comigo! Abra a sala sem cadastro: ${lastCreatedRoom.summary.shareUrl}`,
+                    )}`}
                   >
-                    <option value="assincrono">Assíncrono (cada um joga quando puder)</option>
-                    <option value="ao_vivo">Ao Vivo (turnos em sequência)</option>
-                  </select>
-                </label>
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-                  <label>
-                    Jogadores humanos:
-                    <select
-                      class="input"
-                      style={{ width: '100%', marginTop: 3 }}
-                      value={roomHumans}
-                      onChange={e => setRoomHumans(Number((e.target as HTMLSelectElement).value))}
-                    >
-                      {[2, 3, 4, 5, 6].map(n => (
-                        <option key={n} value={n}>
-                          {n} humanos
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <label>
-                    Tribos IA extras:
-                    <select
-                      class="input"
-                      style={{ width: '100%', marginTop: 3 }}
-                      value={roomAis}
-                      onChange={e => setRoomAis(Number((e.target as HTMLSelectElement).value))}
-                    >
-                      {[0, 1, 2, 3, 4].map(n => (
-                        <option key={n} value={n}>
-                          {n} IAs
-                        </option>
-                      ))}
-                    </select>
-                  </label>
+                    WhatsApp
+                  </a>
                 </div>
-                <label>
-                  Sua Tribo:
-                  <select
-                    class="input"
-                    style={{ width: '100%', marginTop: 3 }}
-                    value={roomTribe}
-                    onChange={e => setRoomTribe((e.target as HTMLSelectElement).value)}
-                  >
-                    {data.tribeList.map(t => (
-                      <option key={t.id} value={t.id}>
-                        {t.name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label>
-                  Mapa:
-                  <select
-                    class="input"
-                    style={{ width: '100%', marginTop: 3 }}
-                    value={roomMapType}
-                    onChange={e =>
-                      setRoomMapType((e.target as HTMLSelectElement).value as 'aleatorio' | 'brasil_historico')
-                    }
-                  >
-                    <option value="brasil_historico">Mapa Histórico do Brasil</option>
-                    <option value="aleatorio">Mapa Aleatório Balanceado</option>
-                  </select>
-                </label>
-                <button class="btn btn-primary" onClick={() => void handleCreateRoom()}>
-                  Criar Sala e Gerar Link
-                </button>
               </div>
+            )}
+          </div>
 
-              {lastCreatedRoom && (
-                <div
-                  style={{
-                    marginTop: 10,
-                    padding: 10,
-                    borderRadius: 8,
-                    background: 'rgba(16, 28, 50, 0.92)',
-                    border: '1px solid rgba(255, 190, 36, 0.5)',
-                    fontSize: '0.875rem',
-                  }}
-                >
-                  <div>
-                    <b>Link da Sala {lastCreatedRoom.summary.roomId}:</b>
-                  </div>
-                  <div style={{ wordBreak: 'break-all', fontSize: '0.875rem', margin: '4px 0 8px' }}>
-                    {lastCreatedRoom.summary.shareUrl}
-                  </div>
-                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-                    <button
-                      class="btn"
-                      onClick={() => void handleCopyText(lastCreatedRoom.summary.shareUrl, 'Link da sala')}
-                    >
-                      Copiar Link
-                    </button>
-                    <a
-                      class="btn"
-                      style={{ textDecoration: 'none' }}
-                      target="_blank"
-                      rel="noreferrer"
-                      href={`https://wa.me/?text=${encodeURIComponent(
-                        `Vem jogar Terra Brasilis comigo! Abra a sala sem cadastro: ${lastCreatedRoom.summary.shareUrl}`,
-                      )}`}
-                    >
-                      Enviar no WhatsApp
-                    </a>
-                    <button
-                      class="btn btn-primary"
-                      onClick={() => onEnterRoom(lastCreatedRoom)}
-                    >
-                      Entrar na Partida
-                    </button>
-                  </div>
-                </div>
-              )}
+          <div>
+            <h3 class="online-title">Entrar em uma partida</h3>
+            <div class="online-field">
+              <input class="input" aria-label="Código da sala" placeholder="Código da sala, como PIN-4821" value={joinCode} onInput={e => setJoinCode((e.target as HTMLInputElement).value)} />
+              <button type="button" class="btn" onClick={() => void handleJoinRoom()}>Entrar</button>
             </div>
+            <div class="online-field">
+              <input class="input" aria-label="Código da rodada" placeholder="Rodada recebida pelo WhatsApp" value={importTurnCode} onInput={e => setImportTurnCode((e.target as HTMLInputElement).value)} />
+              <button type="button" class="btn" onClick={() => void handleImportTurnCode()}>Carregar</button>
+            </div>
+            {roomFeedback && <p class="modal-note" role="status">{roomFeedback}</p>}
 
-            <div class="panel-paper" style={{ padding: 14 }}>
-              <h3 style={{ margin: '0 0 8px' }}>Entrar por Código / Minhas Salas</h3>
-              <div style={{ display: 'flex', gap: 6, marginBottom: 10 }}>
-                <input
-                  class="input"
-                  style={{ flex: 1 }}
-                  placeholder="Código da sala (ex: PIN-4821)"
-                  value={joinCode}
-                  onInput={e => setJoinCode((e.target as HTMLInputElement).value)}
-                />
-                <button class="btn btn-primary" onClick={() => void handleJoinRoom()}>
-                  Entrar
-                </button>
-              </div>
-
-              {roomFeedback && (
-                <div
-                  style={{
-                    padding: '6px 8px',
-                    borderRadius: 6,
-                    background: 'rgba(255, 190, 36, 0.16)',
-                    border: '1px solid rgba(255, 190, 36, 0.55)',
-                    color: '#ffe066',
-                    fontSize: '0.875rem',
-                    marginBottom: 8,
-                  }}
-                >
-                  {roomFeedback}
-                </div>
-              )}
-
-              <div style={{ fontSize: '0.875rem', fontWeight: 700, marginBottom: 6 }}>
-                Salas Ativas ({rooms.length})
-              </div>
-              {rooms.length === 0 ? (
-                <p style={{ fontSize: '0.875rem', color: 'var(--ink-muted)' }}>
-                  Nenhuma sala aberta ainda. Crie uma sala ao lado e envie o link pelo WhatsApp.
-                </p>
-              ) : (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 6, maxHeight: 200, overflowY: 'auto' }}>
-                  {rooms.map(rm => (
-                    <div
-                      key={rm.roomId}
-                      style={{
-                        padding: 8,
-                        borderRadius: 6,
-                        border: rm.isYourTurn ? '2px solid #22e27d' : '1px solid rgba(112, 168, 240, 0.32)',
-                        background: rm.isYourTurn ? 'rgba(34, 226, 125, 0.12)' : 'rgba(16, 28, 48, 0.85)',
-                        fontSize: '0.875rem',
-                      }}
-                    >
-                      <div class="context-header" style={{ marginBottom: 2 }}>
-                        <b>
-                          {rm.roomId} ({rm.turnMode === 'assincrono' ? 'Assíncrona' : 'Ao Vivo'})
-                        </b>
-                        {rm.isYourTurn ? (
-                          <span style={{ color: '#5efca8', fontWeight: 800 }}>● SUA VEZ!</span>
-                        ) : (
-                          <span style={{ color: 'var(--ink-muted)' }}>Vez de {rm.activePlayerName}</span>
-                        )}
-                      </div>
-                      <div style={{ fontSize: '0.875rem', color: 'var(--ink-muted)', margin: '2px 0 6px' }}>
-                        Turno {rm.turn} · Humanos: {rm.joinedHumans}/{rm.maxHumans}
-                      </div>
-                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-                        <button class="btn btn-primary" onClick={() => void handleResumeRoom(rm.roomId)}>
-                          Abrir Sala
-                        </button>
-                        <button class="btn" onClick={() => void handleCopyText(rm.shareUrl, 'Link')}>
-                          Copiar Link
-                        </button>
-                        <button class="btn" onClick={() => void handleExportTurnCode(rm.roomId)}>
-                          Copiar Rodada
-                        </button>
+            <h3 class="modal-subhead">Suas partidas</h3>
+            {rooms.length === 0 ? (
+              <p class="modal-sub-muted">Nenhuma aberta. Crie uma e mande o link para alguém.</p>
+            ) : (
+              <div class="prod-list">
+                {rooms.map(rm => (
+                  <div key={rm.roomId} class="online-room">
+                    <div>
+                      <strong>{rm.roomId}</strong>{' '}
+                      {rm.isYourTurn ? <span class="is-good">Sua vez</span> : <span class="modal-sub-muted">Vez de {rm.activePlayerName}</span>}
+                      <div class="modal-sub-muted num-tabular">
+                        Turno {rm.turn} · {rm.joinedHumans} de {rm.maxHumans} pessoas · {rm.turnMode === 'assincrono' ? 'cada um no seu tempo' : 'ao vivo'}
                       </div>
                     </div>
-                  ))}
-                </div>
-              )}
-
-              {/* Troca assíncrona offline via Código da Rodada */}
-              <div style={{ marginTop: 10, paddingTop: 8, borderTop: '1px solid rgba(112, 168, 240, 0.25)' }}>
-                <div style={{ fontSize: '0.875rem', fontWeight: 700, marginBottom: 4 }}>
-                  Importar Código da Rodada (Assíncrono sem servidor)
-                </div>
-                <div style={{ display: 'flex', gap: 6 }}>
-                  <input
-                    class="input"
-                    style={{ flex: 1, fontSize: '0.875rem' }}
-                    placeholder="Cole aqui o código da rodada recebido no WhatsApp..."
-                    value={importTurnCode}
-                    onInput={e => setImportTurnCode((e.target as HTMLInputElement).value)}
-                  />
-                  <button class="btn" onClick={() => void handleImportTurnCode()}>
-                    Sincronizar
-                  </button>
-                </div>
+                    <div class="online-actions">
+                      <button type="button" class={`btn btn-compact${rm.isYourTurn ? ' btn-gold' : ''}`} onClick={() => void handleResumeRoom(rm.roomId)}>Abrir</button>
+                      <button type="button" class="btn btn-compact" onClick={() => void handleCopyText(rm.shareUrl, 'Link')}>Copiar link</button>
+                      <button type="button" class="btn btn-compact" onClick={() => void handleExportTurnCode(rm.roomId)}>Copiar rodada</button>
+                    </div>
+                  </div>
+                ))}
               </div>
-            </div>
+            )}
           </div>
-        )}
+        </div>
+      )}
 
-        {/* ABA 4: PERFIL & ESTADO DE CORAÇÃO */}
-        {tab === 'perfil' && (
-          <div
-            role="tabpanel"
-            id="panel-online-perfil"
-            aria-labelledby="tab-online-perfil"
-            class="panel-paper"
-            style={{ padding: 14, maxWidth: 540, margin: '0 auto' }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 8 }}>
-              <StateFlag uf={data.tribes[heartInput]?.code ?? 'SP'} width={42} height={28} />
-              <h3 style={{ margin: 0 }}>Seu Perfil — Estado de Coração</h3>
-            </div>
-            <p style={{ fontSize: '0.875rem', color: 'var(--ink-muted)', margin: '0 0 12px' }}>
-              Toda vitória — com qualquer tribo e em qualquer modo — soma pontos para o seu Estado de Coração
-              no placar nacional da Guerra dos Estados.
-            </p>
-            <div style={{ display: 'grid', gap: 10 }}>
-              <label style={{ fontSize: '0.875rem' }}>
-                Apelido no placar:
-                <input
-                  class="input"
-                  style={{ width: '100%', marginTop: 4 }}
-                  maxLength={24}
-                  value={nameInput}
-                  onInput={e => setNameInput((e.target as HTMLInputElement).value)}
-                />
-              </label>
-              <label style={{ fontSize: '0.875rem' }}>
-                Estado de Coração (27 estados + DF):
-                <select
-                  class="input"
-                  style={{ width: '100%', marginTop: 4 }}
-                  value={heartInput}
-                  onChange={e => setHeartInput((e.target as HTMLSelectElement).value)}
-                >
-                  {data.tribeList.map(t => (
-                    <option key={t.id} value={t.id}>
-                      {t.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <button class="btn btn-primary" onClick={() => void handleSaveProfile()}>
-                Salvar Perfil e Estado de Coração
-              </button>
-              {profileSavedMsg && (
-                <div style={{ fontSize: '0.875rem', color: '#5efca8', fontWeight: 700 }}>{profileSavedMsg}</div>
-              )}
-              <div
-                style={{
-                  marginTop: 6,
-                  padding: 10,
-                  borderRadius: 8,
-                  background: 'rgba(10, 18, 34, 0.85)',
-                  border: '1px solid rgba(112, 168, 240, 0.32)',
-                  fontSize: '0.875rem',
-                }}
-              >
-                <div>
-                  <b>Vitórias registradas:</b> {profile.matchesWon}
-                </div>
-                <div>
-                  <b>Pontos somados para seu estado:</b> {profile.totalPointsContributed}
-                </div>
-                <div>
-                  <b>Insígnias de temporada campeã:</b>{' '}
-                  {profile.championBadges.length > 0 ? profile.championBadges.join(', ') : 'Nenhuma ainda — lidere sua temporada!'}
-                </div>
-              </div>
-            </div>
+      {tab === 'perfil' && (
+        <div role="tabpanel" id="panel-online-perfil" aria-labelledby="tab-online-perfil" class="online-profile">
+          <p class="modal-lead">Toda vitória sua, com qualquer Estado e em qualquer modo, soma pontos para o Estado que você escolher aqui.</p>
+          <label class="setting">
+            <span class="setting-copy">Apelido no placar</span>
+            <input class="input" maxLength={24} value={nameInput} onInput={e => setNameInput((e.target as HTMLInputElement).value)} />
+          </label>
+          <label class="setting">
+            <span class="setting-copy inline-flex-row"><StateFlag uf={flagOf(heartInput)} width={30} height={20} /> Estado do coração</span>
+            <select value={heartInput} onChange={e => setHeartInput((e.target as HTMLSelectElement).value)}>
+              {data.tribeList.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
+            </select>
+          </label>
+          <dl class="recipe-count num-tabular">
+            <div><dt>Vitórias</dt><dd>{profile.matchesWon}</dd></div>
+            <div><dt>Pontos para o Estado</dt><dd>{profile.totalPointsContributed}</dd></div>
+            <div><dt>Temporadas campeãs</dt><dd>{profile.championBadges.length}</dd></div>
+          </dl>
+          <div class="modal-foot">
+            <span class="is-good" role="status">{profileSavedMsg}</span>
+            <button type="button" class="btn btn-gold" onClick={() => void handleSaveProfile()}>Salvar perfil</button>
           </div>
-        )}
+        </div>
+      )}
     </DialogModal>
   )
 }
-import { DialogModal } from './DialogModal'

@@ -6,10 +6,10 @@ export const UNIT_HP_COLORS: Readonly<Record<UnitHpTier, string>> = {
   low: '#ff6464',
 }
 
-/** Reforma 4X (seção 4.2): modelos ×1,6 sobre disco de base de 0,58 R na cor do estado com aro claro. */
-export const UNIT_MODEL_SCALE = 1.6
 export const UNIT_BASE_DISC_RADIUS = 0.58
 export const UNIT_BASE_RIM_COLOR = '#F4E9D2'
+/** Aro das peças do próprio jogador: separa dois estados de cor parecida (Amazonas e Bahia são azuis) */
+export const UNIT_BASE_RIM_OWN_COLOR = '#E3A92F'
 /** Raio horizontal máximo que o modelo pode ocupar parado (apótema do hexágono = 0,866). */
 export const UNIT_MAX_FOOTPRINT_RADIUS = 0.8
 
@@ -63,6 +63,16 @@ export function getUnitHpVisual(hp: number, maxHp: number): UnitHpVisual {
     tier,
     color: UNIT_HP_COLORS[tier],
   }
+}
+
+/** 0 = inteira, 1 = fumaça, 2 = focos de fogo, 3 = em chamas e chamuscada */
+export type CityDamageTier = 0 | 1 | 2 | 3
+
+export function getCityDamageTier(hp: number, maxHp: number): CityDamageTier {
+  const ratio = Math.max(0, Math.min(1, hp / Math.max(1, maxHp)))
+  if (ratio > 0.8) return 0
+  if (ratio > 0.55) return 1
+  return ratio > 0.3 ? 2 : 3
 }
 
 /**

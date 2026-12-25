@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks'
 import type { AxialCoord, GameData, GameState, HexTile, ScenarioDef } from '../core'
 import { evaluateScenarioObjectives, evaluateTutorialSteps, t } from '../core'
-import { ChevronUiIcon, ChronicleEventIcon, CloseUiIcon, type ChronicleKind } from './ArtIcons'
+import { ChronicleEventIcon, Glyph, type ChronicleKind } from './ArtIcons'
 
 export interface ChronicleNotice {
   id: string
@@ -25,6 +25,7 @@ export interface TurnChronicleProps {
 
 export function classifyChronicleKind(rawKind?: string, text = ''): ChronicleKind {
   const low = text.toLowerCase()
+  if (/^início da partida/i.test(low)) return 'start'
   if (rawKind === 'combat' || rawKind === 'battle' || /atacou|combate|dano|derrot|guarnição|guerra|batalha|saque/i.test(low)) return 'combat'
   if (rawKind === 'tech' || /pesquisa|tecnologia|descobert|era |ciência|impulso/i.test(low)) return 'tech'
   if (rawKind === 'city' || /cidade|produção|constru|maravilha|distrito|fundad|conquist|festa|carnaval|alcanç|captur/i.test(low)) return 'city'
@@ -44,11 +45,6 @@ export function TurnChronicle({
   onToggleSoundPage,
 }: TurnChronicleProps) {
   const isShortViewport = () => typeof window !== 'undefined' && window.innerHeight <= 700
-  const prefersReducedMotion = () =>
-    typeof window !== 'undefined' &&
-    typeof window.matchMedia === 'function' &&
-    window.matchMedia('(prefers-reduced-motion: reduce)').matches
-
   const [collapsed, setCollapsed] = useState(() => state.turn >= 2 || isShortViewport())
   const [mobileOpen, setMobileOpen] = useState(false)
   const [isHovered, setIsHovered] = useState(false)
@@ -184,17 +180,17 @@ export function TurnChronicle({
     <>
       {activeStep && (
         <div class="gazeta-strip gazeta-strip-guide">
-          <strong>Guia de Campanha ({tutSteps.filter(s => s.done).length}/{tutSteps.length})</strong>
+          <strong>Próximo passo <small class="num-tabular">{tutSteps.filter(s => s.done).length}/{tutSteps.length}</small></strong>
           <span>{activeStep.text}</span>
         </div>
       )}
 
       {objectives.length > 0 && (
         <div class="gazeta-strip gazeta-strip-objectives">
-          <strong>{activeScenario?.name} · Objetivos</strong>
+          <strong>{activeScenario?.name}</strong>
           {objectives.map(obj => (
             <div key={obj.id} class={`gazeta-obj ${obj.completed ? 'is-done' : ''}`}>
-              {obj.completed ? '★' : obj.primary ? '◆' : '☆'} {obj.description} ({obj.current}/{obj.target})
+              <span>{obj.description}</span> <b class="num-tabular">{obj.completed ? <Glyph name="check" size={14} /> : `${obj.current}/${obj.target}`}</b>
             </div>
           ))}
         </div>
@@ -263,45 +259,32 @@ export function TurnChronicle({
         {sortedTurns.length > 0 && (
           <section
             class={`gazeta-sheet ${collapsed ? 'is-collapsed' : ''}`}
-            onMouseEnter={() => {
-              setIsHovered(true)
-              if (collapsed && !prefersReducedMotion()) {
-                setCollapsed(false)
-                setSeenCount(merged.length)
-              }
-            }}
+            onMouseEnter={() => setIsHovered(true)}
             onMouseLeave={() => {
               setIsHovered(false)
             }}
           >
-            <header class="gazeta-masthead">
-              <div class="gazeta-masthead-title">
-                <span class="gazeta-ornament" aria-hidden="true">❖</span>
-                <span>Gazeta do Turno</span>
-                {collapsed && unreadCount > 0 && (
-                  <span class="gazeta-unread-pip num-tabular">
-                    {unreadCount > 99 ? '99+' : unreadCount} {unreadCount === 1 ? 'nova' : 'novas'}
-                  </span>
-                )}
-              </div>
-              <button
-                type="button"
-                class="gazeta-toggle-btn"
-                aria-expanded={!collapsed}
-                aria-label={collapsed ? 'Abrir Gazeta do Turno' : 'Recolher Gazeta do Turno'}
-                data-hint={collapsed ? 'Abrir Gazeta|Mostra os acontecimentos recentes do turno.' : 'Recolher Gazeta|Minimiza a folha da Gazeta do Turno.'}
-                onClick={() => {
-                  onToggleSoundPage?.()
-                  setCollapsed(c => {
-                    const next = !c
-                    if (!next) setSeenCount(merged.length)
-                    return next
-                  })
-                }}
-              >
-                <ChevronUiIcon size={20} direction={collapsed ? 'down' : 'up'} />
-              </button>
-            </header>
+            <button
+              type="button"
+              class="gazeta-head"
+              aria-expanded={!collapsed}
+              aria-label={collapsed ? 'Abrir Gazeta do Turno' : 'Recolher Gazeta do Turno'}
+              onClick={() => {
+                onToggleSoundPage?.()
+                setCollapsed(c => {
+                  const next = !c
+                  if (!next) setSeenCount(merged.length)
+                  return next
+                })
+              }}
+            >
+              <Glyph name="news" size={18} />
+              <span class="gazeta-title">Gazeta</span>
+              {collapsed && unreadCount > 0 && (
+                <span class="gazeta-unread num-tabular">{unreadCount > 99 ? '99+' : unreadCount}</span>
+              )}
+              <Glyph name="caret" size={14} className={collapsed ? '' : 'is-flipped'} />
+            </button>
 
             {!collapsed && renderTurnGroups(true)}
           </section>
@@ -324,7 +307,6 @@ export function TurnChronicle({
           ].filter(Boolean)
           return (
             <div class="gazeta-terrain-note">
-              <ChronicleEventIcon kind="terrain" />
               <span class="gazeta-terrain-chip-copy">
                 <strong>{biomeName}</strong>
                 {details.length > 0 && <span class="gazeta-terrain-meta"> · {details.join(' · ')}</span>}
@@ -350,11 +332,7 @@ export function TurnChronicle({
             setSeenCount(merged.length)
           }}
         >
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M5 4h11a2 2 0 0 1 2 2v13a1 1 0 0 1-1 1H6a2 2 0 0 1-2-2V5a1 1 0 0 1 1-1z" />
-            <path d="M18 8h2v10a2 2 0 0 1-2 2" />
-            <path d="M8 8h6M8 12h6M8 16h4" />
-          </svg>
+          <Glyph name="news" size={22} />
           {mobileBadgeCount > 0 && (
             <span class="hud-icon-pip num-tabular" aria-hidden="true">
               {mobileBadgeCount > 99 ? '99+' : mobileBadgeCount}
@@ -384,7 +362,6 @@ export function TurnChronicle({
             <div class="gazeta-mobile-handle" aria-hidden="true" />
             <header class="gazeta-masthead">
               <div id="gazeta-mobile-title" class="gazeta-masthead-title">
-                <span class="gazeta-ornament" aria-hidden="true">❖</span>
                 <span>Gazeta do Turno</span>
               </div>
               <button
@@ -397,7 +374,7 @@ export function TurnChronicle({
                   mobileTriggerRef.current?.focus()
                 }}
               >
-                <CloseUiIcon size={20} />
+                <Glyph name="close" size={18} />
               </button>
             </header>
             <div class="gazeta-mobile-scroll">

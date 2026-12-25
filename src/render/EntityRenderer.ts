@@ -1,64 +1,45 @@
 import * as THREE from 'three'
+import { markAsOverlay } from './PostProcessingPipeline'
 import { axialToWorld, coordKey, hexKey, hexNeighbors, worldToAxial } from '../core/hex'
 import type { AxialCoord } from '../core/hex'
-import type { CityState, GameData, GameState, MapGiftKind, UnitDef, UnitState } from '../core/types'
+import type { GameData, GameState, MapGiftKind, UnitState } from '../core/types'
 import { HEX_RADIUS, MapMesh } from './MapMesh'
-import { CityKit } from './CityKit'
-import { getUnitModelIdleYaw, resolveUnitModelId, UnitModelLibrary } from './UnitModels'
-import type { UnitModelId, UnitModelTemplate } from './UnitModels'
+import { CityLayer } from './CityLayer'
+import { UnitModelLibrary } from './UnitModels'
+import type { UnitModelTemplate } from './UnitModels'
+import { DEATH_S, gestureDuration, GESTURES, HIT_S, samplePose } from './combatStyle'
+import type { FallId, GestureId, Pose } from './combatStyle'
+import { resolveHeroLook, resolveUnitLook } from './unitLooks'
+import type { AtlasId, UnitLook, UnitModelId } from './unitLooks'
 import {
-  CITY_MAIN_HEIGHT_CAPITAL,
-  CITY_MAIN_HEIGHT_TOWN,
-  CITY_MAIN_Z,
-  CITY_PLAZA_HEIGHT,
-  CITY_PLAZA_RADIUS,
-  CITY_WALLED_FORT_LEVEL,
-  CITY_WALLED_SHRINK,
-  getCityPresentationTransform,
   getUnitHexOffset,
   getUnitHexScale,
   getUnitHpVisual,
   UNIT_BASE_DISC_RADIUS,
   UNIT_BASE_RIM_COLOR,
+  UNIT_BASE_RIM_OWN_COLOR,
   UNIT_HP_COLORS,
-  UNIT_MAX_FOOTPRINT_RADIUS,
-  UNIT_MODEL_SCALE,
 } from './unitPresentation'
 
-export interface ManifestEntry {
-  source: string
-  scale?: number
-  rotationY?: number
-  animations?: Record<string, string>
-}
-
-export interface AssetManifest {
-  version: number
-  models: Record<string, ManifestEntry>
-  audio: Record<string, { source: string; loop?: boolean; volume?: number }>
-}
-
-export type UnitAnimation = 'attack' | 'shoot' | 'hit' | 'die'
+export type UnitAnimation = 'attack' | 'hit' | 'die' | 'cheer'
 
 export interface UnitAnimationOptions {
   /** Ponto do mundo para onde a unidade se vira (alvo do golpe ou origem do dano) */
   readonly toward?: THREE.Vector3 | null
-  /** Disparado no quadro de impacto do golpe (ou do disparo, em 'shoot') */
+  /** Coreografia de 'attack' (padrão: estocada) */
+  readonly gesture?: GestureId
+  /** Como 'die' termina: tomba, afunda, explode */
+  readonly fall?: FallId
+  /** Disparado no quadro de impacto do golpe (ou na saída do tiro) */
   readonly onImpact?: () => void
   /** Disparado quando a animação chega à frente da fila e começa a tocar */
   readonly onStart?: () => void
 }
 
-/** Tempos do golpe em segundos (velocidade 1): antecipação 120 ms, estocada, hitstop 60 ms, recuo/flash 120 ms, morte 500 ms. */
-const ANTICIPATION_S = 0.12
-const LUNGE_S = 0.08
+/** Pausa congelada no impacto; o resto do tempo de 'hit' é recuo. Os tempos dos golpes estão em `combatStyle.ts`. */
 const HITSTOP_S = 0.06
-const RETURN_S = 0.18
-const RECOIL_S = 0.12
-const DEATH_S = 0.5
-const ATTACK_TOTAL_S = ANTICIPATION_S + LUNGE_S + HITSTOP_S + RETURN_S
-const HIT_TOTAL_S = HITSTOP_S + RECOIL_S
-const SHOOT_TOTAL_S = 0.36
+/** Amassada ao pousar de cada passo */
+const LAND_S = 0.14
 const FLASH_COLOR = new THREE.Color('#ff2a2a')
 /** Pico do emissivo no golpe: acima disso o vermelho estoura para rosa-branco no tone mapping */
 const FLASH_INTENSITY = 1.05
@@ -66,6 +47,8 @@ const FLASH_INTENSITY = 1.05
 const MODEL_BASE_Y = 0.07
 /** Folga entre o topo do modelo e a barra de vida */
 const HP_BAR_GAP = 0.17
+/** Peças baixas e largas (carros, canhões, canoas): a barra sobe para não cobrir o corpo visto de cima */
+const HP_BAR_MIN_TOP = 0.86
 /** Segundos parada antes de a peça voltar à pose de descanso */
 const REST_TURN_DELAY = 0.7
 
@@ -76,6 +59,8 @@ interface UnitAction {
   dirX: number
   dirZ: number
   hasDir: boolean
+  gesture: GestureId
+  fall: FallId
   started: boolean
   impactFired: boolean
   toward: THREE.Vector3 | null
@@ -84,11 +69,9 @@ interface UnitAction {
   resolve: () => void
 }
 
-interface FlashMaterial {
-  mat: THREE.MeshStandardMaterial
-  emissive: THREE.Color
-  intensity: number
-}
+/** Distância da câmera (R = 1) em que a peça ganha e perde a versão detalhada */
+const NEAR_DETAIL_IN = 10.5
+const NEAR_DETAIL_OUT = 12
 
 /** Miniatura GLB montada numa unidade: malhas próprias, geometria e material do modelo compartilhados. */
 interface GlbMount {
@@ -96,6 +79,8 @@ interface GlbMount {
   shared: THREE.Material[]
   /** Cópia do material só desta unidade, criada no primeiro flash ou esmaecimento */
   own: Array<THREE.Material | null>
+  /** Corpo da versão do tabuleiro, para voltar quando a câmera se afasta */
+  board?: { geometry: THREE.BufferGeometry; material: THREE.Material }
 }
 
 /** O que `createUnitEntity` monta; o resto de VisualEntity é estado de animação. */
@@ -108,18 +93,21 @@ interface UnitBuild {
   hpBarFill: THREE.Mesh
   fortShield: THREE.Mesh
   contactShadow: THREE.Mesh
-  flashMats: FlashMaterial[]
   fadeMats: Array<{ mat: THREE.Material; opacity: number; transparent: boolean }>
   /** Altura do topo do modelo acima da base da unidade */
   modelTop: number
-  /** Modelo GLB desejado (null = só procedural); `glb` fica null enquanto o arquivo não chega */
-  modelId: UnitModelId | null
-  glb: GlbMount | null
+  look: UnitLook
+  colors: { primary: string; secondary: string }
+  /** Mostra a reserva procedural enquanto a GLB de base não chega */
+  pendingGlb: boolean
+  glb: GlbMount
   /** defId + dono: se mudar (evolução, captura), a miniatura é refeita */
   identity: string
 }
 
 interface VisualEntity extends UnitBuild {
+  /** Tempo que falta da amassada de pouso */
+  landT: number
   flashK: number
   fadeAlpha: number
   coord: AxialCoord
@@ -146,11 +134,6 @@ interface VisualEntity extends UnitBuild {
   lastReady: boolean
 }
 
-function easeOutCubic(t: number): number {
-  const u = 1 - Math.max(0, Math.min(1, t))
-  return 1 - u * u * u
-}
-
 function easeInCubic(t: number): number {
   const u = Math.max(0, Math.min(1, t))
   return u * u * u
@@ -163,12 +146,13 @@ function easeInCubic(t: number): number {
  */
 export class EntityRenderer {
   readonly group = new THREE.Group()
-  private manifest: AssetManifest | null = null
   private unitVisuals = new Map<string, VisualEntity>()
-  private cityGroup = new THREE.Group()
+  readonly cities = new CityLayer({
+    createShadow: (d, o, y) => this.createContactShadow(d, o, y),
+  })
   private unitGroup = new THREE.Group()
   private extrasGroup = new THREE.Group()
-  private enchantedMeshes: Array<{ group: THREE.Group; baseY: number; phase: number }> = []
+  private enchantedMeshes: Array<{ group: THREE.Group; baseY: number; phase: number; modelId: AtlasId }> = []
   private animatedFlags: Array<{ mesh: THREE.Object3D; baseRotY: number; phase: number }> = []
   private animatedBoats: Array<{ group: THREE.Group; baseY: number; phase: number }> = []
   private contactShadowTex: THREE.CanvasTexture | null = null
@@ -184,33 +168,28 @@ export class EntityRenderer {
   private pickSphereTmp = new THREE.Sphere()
   private pickHitTmp = new THREE.Vector3()
   private instant = false
-  private cityKit = new CityKit()
   private unitModels = new UnitModelLibrary()
   private mapMeshRef: MapMesh | null = null
   /** Hexágonos de atores fixos (povos livres, acampamentos, encantados) onde a mata abre espaço */
   private staticClearKeys = new Set<string>()
-  /** Hexágonos de cidade à vista: entram nas clareiras para o vizinho da frente não tapar a base */
-  private cityClearKeys = new Set<string>()
+  /** Cada passo da caminhada que toca o chão (para a poeira) */
+  onStepLanded: ((unitId: string, pos: THREE.Vector3) => void) | null = null
+  private poseTmp: Pose = { off: 0, y: 0, rx: 0, ry: 0, rz: 0, sy: 1 }
   private clearKeysTmp = new Set<string>()
   private clearingsDirty = false
   private pendingPaths = new Map<string, AxialCoord[]>()
+  private nearDetail = true
   private pendingMoveResolvers = new Map<string, { resolve: () => void; age: number }>()
 
   constructor() {
-    this.group.add(this.cityGroup, this.extrasGroup, this.unitGroup)
+    this.group.add(this.cities.group, this.extrasGroup, this.unitGroup)
     this.unitModels.onModelReady = id => this.onUnitModelReady(id)
-  }
-
-  /** Carrega os edifícios KayKit das cidades em segundo plano; `onReady` só dispara se tudo chegou. */
-  preloadCityKit(onReady?: () => void): void {
-    void this.cityKit.preload().then(ok => {
-      if (ok) onReady?.()
-    })
   }
 
   /** `true` = velocidade de animação 0: todo movimento, golpe e morte aplicam o estado final direto. */
   setInstant(instant: boolean): void {
     this.instant = instant
+    this.cities.setInstant(instant)
     if (instant) this.flushAnimations()
   }
 
@@ -220,10 +199,6 @@ export class EntityRenderer {
 
   hasUnitVisual(unitId: string): boolean {
     return this.unitVisuals.has(unitId)
-  }
-
-  setManifest(manifest: AssetManifest): void {
-    this.manifest = manifest
   }
 
   getUnitWorldPosition(unitId: string): THREE.Vector3 | null {
@@ -251,7 +226,7 @@ export class EntityRenderer {
       }
     }
 
-    for (const t of this.staticPickTargets) {
+    for (const t of [...this.cities.pickTargets, ...this.staticPickTargets]) {
       this.pickSphereTmp.center.copy(t.center)
       this.pickSphereTmp.radius = t.radius
       if (raycaster.ray.intersectSphere(this.pickSphereTmp, this.pickHitTmp)) {
@@ -289,7 +264,7 @@ export class EntityRenderer {
     this.staticPickTargets = []
     this.mapMeshRef = mapMesh
     this.clearingsDirty = true
-    this.syncCities(state, fog, data, mapMesh, visibleUnitsByCoord)
+    this.cities.sync({ state, fog, data, mapMesh, garrisoned: new Set(visibleUnitsByCoord.keys()) })
     this.syncUnits(state, viewerPlayerId, data, mapMesh, visibleUnitsByCoord, cityCoords)
     this.syncExtras(state, fog, data, mapMesh)
   }
@@ -333,8 +308,10 @@ export class EntityRenderer {
       return Promise.resolve()
     }
     return new Promise<void>(resolve => {
-      const duration =
-        anim === 'attack' ? ATTACK_TOTAL_S : anim === 'shoot' ? SHOOT_TOTAL_S : anim === 'hit' ? HIT_TOTAL_S : DEATH_S
+      const gesture = anim === 'cheer' ? 'comemora' : (opts.gesture ?? 'estocada')
+      const duration = anim === 'hit' ? HIT_S : anim === 'die' ? DEATH_S : gestureDuration(gesture)
+      // Comemoração nunca atrasa a próxima ordem
+      this.dropCheer(v)
       v.actions.push({
         kind: anim,
         t: 0,
@@ -342,6 +319,8 @@ export class EntityRenderer {
         dirX: 0,
         dirZ: 1,
         hasDir: false,
+        gesture,
+        fall: opts.fall ?? 'humano',
         started: false,
         impactFired: false,
         toward: opts.toward ? opts.toward.clone() : null,
@@ -377,6 +356,12 @@ export class EntityRenderer {
     }
     v.pendingDeath = true
     v.pendingDeathAge = Math.min(v.pendingDeathAge, -Math.max(0, seconds))
+  }
+
+  private dropCheer(v: VisualEntity): void {
+    if (v.actions[0]?.kind !== 'cheer') return
+    v.actions.shift()!.resolve()
+    this.resetBodyPose(v)
   }
 
   /** Compatibilidade com chamadas antigas: dispara a animação sem esperar o fim. */
@@ -450,11 +435,10 @@ export class EntityRenderer {
     }
   }
 
-  /** Recolhe os materiais próprios da unidade (disco, estandarte, miniatura procedural) para flash e fade. */
-  private collectUnitMaterials(bodyGroup: THREE.Group): Pick<UnitBuild, 'flashMats' | 'fadeMats'> {
-    const flashMats: FlashMaterial[] = []
-    const fadeMats: Array<{ mat: THREE.Material; opacity: number; transparent: boolean }> = []
-    const seenMats = new Set<THREE.Material>()
+  /** Recolhe os materiais só desta unidade (disco de base) para o esmaecimento na morte. */
+  private collectFadeMaterials(bodyGroup: THREE.Group): UnitBuild['fadeMats'] {
+    const fadeMats: UnitBuild['fadeMats'] = []
+    const seen = new Set<THREE.Material>()
     bodyGroup.traverse(obj => {
       if (!(obj instanceof THREE.Mesh)) return
       obj.castShadow = true
@@ -462,14 +446,11 @@ export class EntityRenderer {
       obj.raycast = () => {}
       if (obj.userData.sharedAsset) return
       const mat = obj.material as THREE.Material
-      if (seenMats.has(mat)) return
-      seenMats.add(mat)
+      if (seen.has(mat)) return
+      seen.add(mat)
       fadeMats.push({ mat, opacity: mat.opacity, transparent: mat.transparent })
-      if (mat instanceof THREE.MeshStandardMaterial) {
-        flashMats.push({ mat, emissive: mat.emissive.clone(), intensity: mat.emissiveIntensity })
-      }
     })
-    return { flashMats, fadeMats }
+    return fadeMats
   }
 
   /** Põe a miniatura GLB no grupo do modelo e devolve a montagem. */
@@ -484,35 +465,29 @@ export class EntityRenderer {
 
   /** Barra de vida e escudo de fortificação acompanham a altura do modelo em cena. */
   private layoutUnitIndicators(v: Pick<UnitBuild, 'hpBarBg' | 'fortShield' | 'modelTop'>): void {
-    v.hpBarBg.position.set(0, v.modelTop + HP_BAR_GAP, 0)
+    v.hpBarBg.position.set(0, Math.max(v.modelTop, HP_BAR_MIN_TOP) + HP_BAR_GAP, 0)
     v.fortShield.position.set(0.5, Math.max(0.34, v.modelTop * 0.8), 0)
   }
 
-  /** Um GLB chegou: troca a reserva procedural das unidades que o esperavam. */
-  private onUnitModelReady(id: UnitModelId): void {
-    const template = this.unitModels.get(id)
-    if (!template) return
+  /** Uma GLB chegou: troca a reserva procedural das unidades que a esperavam. */
+  private onUnitModelReady(id: UnitModelId | AtlasId): void {
+    for (const enc of this.enchantedMeshes) {
+      if (enc.modelId !== id) continue
+      const template = this.unitModels.request(id)
+      if (template) this.mountSpirit(enc.group, template)
+    }
     for (const v of this.unitVisuals.values()) {
-      if (v.modelId !== id || v.glb) continue
-      for (const child of [...v.modelGroup.children]) {
-        v.modelGroup.remove(child)
-        child.traverse(obj => {
-          if (!(obj instanceof THREE.Mesh)) return
-          obj.geometry.dispose()
-          const mats = Array.isArray(obj.material) ? obj.material : [obj.material]
-          for (const m of mats) (m as THREE.Material).dispose()
-        })
-      }
+      if (!v.pendingGlb || (v.look.base !== id && v.look.atlasId !== id)) continue
+      const { template, pending } = this.unitModels.compose(v.look, v.colors)
+      if (pending) continue
+      // Geometria e material da reserva são compartilhados: basta tirar as malhas de cena
+      for (const m of v.glb.own) m?.dispose()
+      v.modelGroup.clear()
       v.glb = this.mountGlbModel(v.modelGroup, template)
+      v.pendingGlb = false
       v.modelTop = MODEL_BASE_Y + template.height
-      const mats = this.collectUnitMaterials(v.bodyGroup)
-      v.flashMats = mats.flashMats
-      v.fadeMats = mats.fadeMats
+      this.collectFadeMaterials(v.bodyGroup)
       this.layoutUnitIndicators(v)
-      // A pose de descanso (3/4 para navio, canhão, arqueiro e cavaleiro) só vale para a miniatura GLB
-      const wasResting = v.targetYaw === v.restYaw
-      v.restYaw = getUnitModelIdleYaw(id)
-      if (wasResting) v.targetYaw = v.restYaw
       // Se a troca cai no meio de um golpe ou de uma morte, o efeito em curso continua
       this.setFlash(v, v.flashK)
       this.setFade(v, v.fadeAlpha)
@@ -526,7 +501,7 @@ export class EntityRenderer {
     const keys = this.clearKeysTmp
     keys.clear()
     for (const k of this.staticClearKeys) keys.add(k)
-    for (const k of this.cityClearKeys) keys.add(k)
+    for (const k of this.cities.clearKeys) keys.add(k)
     for (const v of this.unitVisuals.values()) {
       keys.add(coordKey(v.coord))
       if (v.waypoints.length > 0) {
@@ -565,14 +540,14 @@ export class EntityRenderer {
     v.bodyGroup.rotation.x = 0
     v.bodyGroup.rotation.z = 0
     v.bodyGroup.scale.setScalar(1)
+    v.modelGroup.position.set(0, MODEL_BASE_Y, 0)
+    v.modelGroup.rotation.set(0, 0, 0)
+    v.modelGroup.scale.setScalar(1)
     this.setFlash(v, 0)
   }
 
+  /** Vermelho do golpe só na miniatura: o disco guarda a cor do estado */
   private setFlash(v: VisualEntity, k: number): void {
-    for (const f of v.flashMats) {
-      f.mat.emissive.copy(f.emissive).lerp(FLASH_COLOR, k)
-      f.mat.emissiveIntensity = f.intensity + (FLASH_INTENSITY - f.intensity) * k
-    }
     v.flashK = k
     this.applyGlbOverride(v)
   }
@@ -622,38 +597,18 @@ export class EntityRenderer {
     }
     a.t += step
     const t = a.t
-    // Deslocamento em espaço do grupo (bodyGroup.position não gira com o corpo)
-    let offset = 0
-    if (a.kind === 'attack') {
-      const lungeReach = 0.44
-      if (t < ANTICIPATION_S) {
-        const p = easeOutCubic(t / ANTICIPATION_S)
-        offset = -0.12 * p
-        v.bodyGroup.scale.set(1 + 0.05 * p, 1 - 0.07 * p, 1 + 0.05 * p)
-      } else if (t < ANTICIPATION_S + LUNGE_S) {
-        const p = easeInCubic((t - ANTICIPATION_S) / LUNGE_S)
-        offset = -0.12 + (lungeReach + 0.12) * p
-        v.bodyGroup.scale.set(1 - 0.04 * p, 1 + 0.06 * p, 1 - 0.04 * p)
-      } else if (t < ANTICIPATION_S + LUNGE_S + HITSTOP_S) {
-        offset = lungeReach
-      } else {
-        const p = easeOutCubic((t - ANTICIPATION_S - LUNGE_S - HITSTOP_S) / RETURN_S)
-        offset = lungeReach * (1 - p)
-        v.bodyGroup.scale.setScalar(1)
-      }
-      if (!a.impactFired && t >= ANTICIPATION_S + LUNGE_S) {
-        a.impactFired = true
-        a.onImpact?.()
-      }
-    } else if (a.kind === 'shoot') {
-      if (t < ANTICIPATION_S) {
-        offset = -0.09 * easeOutCubic(t / ANTICIPATION_S)
-      } else if (t < 0.18) {
-        offset = -0.09 + 0.2 * easeInCubic((t - ANTICIPATION_S) / 0.06)
-      } else {
-        offset = 0.11 * (1 - easeOutCubic((t - 0.18) / (SHOOT_TOTAL_S - 0.18)))
-      }
-      if (!a.impactFired && t >= 0.16) {
+    const model = v.modelGroup
+    if (a.kind === 'attack' || a.kind === 'cheer') {
+      const gesture = GESTURES[a.gesture]
+      const pose = samplePose(gesture, t, this.poseTmp)
+      // O corpo avança em espaço do mundo; giros e achatamento são só da miniatura
+      v.bodyGroup.position.x = a.dirX * pose.off
+      v.bodyGroup.position.z = a.dirZ * pose.off
+      model.position.y = MODEL_BASE_Y + pose.y
+      model.rotation.set(pose.rx, pose.ry, pose.rz)
+      const wide = 1 / Math.sqrt(pose.sy)
+      model.scale.set(wide, pose.sy, wide)
+      if (!a.impactFired && t >= gesture.impact) {
         a.impactFired = true
         a.onImpact?.()
       }
@@ -661,25 +616,18 @@ export class EntityRenderer {
       // Hitstop de 60 ms congelado e aceso; depois recuo de 120 ms com o vermelho esmaecendo
       if (t < HITSTOP_S) {
         this.setFlash(v, 1)
+        model.scale.set(1.07, 0.9, 1.07)
       } else {
-        const p = Math.min(1, (t - HITSTOP_S) / RECOIL_S)
-        offset = -0.17 * Math.sin(p * Math.PI)
-        v.bodyGroup.rotation.x = -0.16 * Math.sin(p * Math.PI)
+        const p = Math.min(1, (t - HITSTOP_S) / (HIT_S - HITSTOP_S))
+        const k = Math.sin(p * Math.PI)
+        v.bodyGroup.position.x = a.dirX * -0.19 * k
+        v.bodyGroup.position.z = a.dirZ * -0.19 * k
+        model.rotation.x = -0.34 * k
+        model.scale.setScalar(1)
         this.setFlash(v, 1 - p)
       }
     } else {
-      // Morte: tomba de lado, afunda e esmaece
-      const p = Math.min(1, t / DEATH_S)
-      v.bodyGroup.rotation.z = (Math.PI / 2) * easeInCubic(Math.min(1, p / 0.7))
-      v.bodyGroup.position.y = -0.42 * p * p
-      this.setFade(v, 1 - easeInCubic(Math.max(0, (p - 0.25) / 0.75)))
-      this.setFlash(v, Math.max(0, 0.6 - p * 2))
-      const shadowMat = v.contactShadow.material as THREE.MeshBasicMaterial
-      shadowMat.opacity = 0.68 * (1 - p)
-    }
-    if (a.kind !== 'die') {
-      v.bodyGroup.position.x = a.dirX * offset
-      v.bodyGroup.position.z = a.dirZ * offset
+      this.poseDeath(v, a.fall, Math.min(1, t / DEATH_S))
     }
 
     if (a.t >= a.duration) {
@@ -693,6 +641,68 @@ export class EntityRenderer {
       a.resolve()
     }
     return true
+  }
+
+  /** Queda por tipo de peça: gente tomba para trás, cavaleiro cai de lado, navio aderna e afunda, máquina salta e quebra. */
+  private poseDeath(v: VisualEntity, fall: FallId, p: number): void {
+    const m = v.modelGroup
+    const drop = Math.min(1, p / 0.42)
+    const down = easeInCubic(drop)
+    // Quique curto depois de bater no chão
+    const bounce = p > 0.42 && p < 0.6 ? Math.sin(((p - 0.42) / 0.18) * Math.PI) * 0.1 : 0
+    if (fall === 'navio') {
+      const sink = p * p
+      m.rotation.set(-0.55 * sink, 0, 0.75 * easeInCubic(Math.min(1, p / 0.8)))
+      m.position.y = MODEL_BASE_Y - 0.62 * sink
+    } else if (fall === 'maquina') {
+      m.position.y = MODEL_BASE_Y + Math.sin(drop * Math.PI) * 0.26
+      m.rotation.set(0.12 * down, 0.5 * down, 0.42 * down - bounce)
+    } else if (fall === 'montado') {
+      m.rotation.set(0, 0, (Math.PI / 2) * down - bounce)
+      m.position.set(0.34 * down, MODEL_BASE_Y + 0.14 * down, 0)
+    } else {
+      m.rotation.set((-Math.PI / 2) * down + bounce, 0, 0)
+      m.position.set(0, MODEL_BASE_Y + 0.13 * down, 0.42 * down)
+    }
+    const gone = easeInCubic(Math.max(0, (p - 0.5) / 0.5))
+    this.setFlash(v, Math.max(0, 0.5 - p * 1.6))
+    this.setFade(v, 1 - gone)
+    if (p > 0.5) v.bodyGroup.scale.setScalar(1 - 0.22 * gone)
+    ;(v.contactShadow.material as THREE.MeshBasicMaterial).opacity = 0.68 * (1 - gone)
+  }
+
+  /** Miniaturas detalhadas perto da câmera (desligado na qualidade baixa). */
+  setNearDetail(enabled: boolean): void {
+    this.nearDetail = enabled
+  }
+
+  /**
+   * Troca o corpo da peça entre a versão do tabuleiro e a de perto. As duas têm o mesmo pivô, a mesma escala
+   * e a mesma pintura; a folga entre entrar e sair evita ficar alternando no limite.
+   */
+  private updateNearDetail(v: VisualEntity, camera: THREE.Camera): void {
+    const id = v.look.atlasId
+    if (!id || v.pendingGlb) return
+    const { glb } = v
+    const d = v.group.position.distanceTo(camera.position)
+    const want = this.nearDetail && d < (glb.board ? NEAR_DETAIL_OUT : NEAR_DETAIL_IN)
+    if (want === Boolean(glb.board)) return
+    const mesh = glb.meshes[0]
+    if (!mesh) return
+    let body = glb.board
+    if (want) {
+      const part = this.unitModels.requestNear(id)
+      if (!part) return
+      body = part
+      glb.board = { geometry: mesh.geometry, material: glb.shared[0]! }
+    } else {
+      glb.board = undefined
+    }
+    mesh.geometry = body!.geometry
+    mesh.material = glb.shared[0] = body!.material
+    glb.own[0]?.dispose()
+    glb.own[0] = null
+    this.applyGlbOverride(v)
   }
 
   update(dt: number, elapsed: number, camera?: THREE.Camera): void {
@@ -709,6 +719,7 @@ export class EntityRenderer {
 
     let anyWalking = false
     for (const [id, v] of [...this.unitVisuals.entries()]) {
+      if (v.waypoints.length > 0) this.dropCheer(v)
       const acting = this.stepAction(id, v, step)
       if (!this.unitVisuals.has(id)) {
         this.clearingsDirty = true
@@ -736,11 +747,13 @@ export class EntityRenderer {
         const p = v.segT
         v.group.position.x = v.segFrom.x + (wp.x - v.segFrom.x) * p
         v.group.position.z = v.segFrom.z + (wp.z - v.segFrom.z) * p
-        v.group.position.y = v.segFrom.y + (wp.y - v.segFrom.y) * p + Math.sin(p * Math.PI) * 0.13
+        v.group.position.y = v.segFrom.y + (wp.y - v.segFrom.y) * p + Math.sin(p * Math.PI) * 0.2
         if (p >= 1) {
           v.segFrom.copy(wp)
           v.segT = 0
           v.waypoints.shift()
+          v.landT = LAND_S
+          this.onStepLanded?.(id, wp)
           if (v.waypoints.length === 0) {
             v.group.position.copy(v.targetPos)
             for (const r of v.walkResolvers) r()
@@ -753,6 +766,15 @@ export class EntityRenderer {
         v.group.position.x = THREE.MathUtils.lerp(v.group.position.x, v.targetPos.x, k)
         v.group.position.z = THREE.MathUtils.lerp(v.group.position.z, v.targetPos.z, k)
         v.group.position.y = THREE.MathUtils.lerp(v.group.position.y, v.targetPos.y, k)
+      }
+
+      // Pouso: a miniatura amassa de leve e volta
+      if (v.landT > 0) {
+        v.landT = Math.max(0, v.landT - step)
+        if (!acting) {
+          const k = Math.sin((v.landT / LAND_S) * Math.PI) * 0.13
+          v.modelGroup.scale.set(1 + k * 0.5, 1 - k, 1 + k * 0.5)
+        }
       }
 
       // Depois de andar ou lutar, a peça volta a mostrar a frente para a câmera padrão
@@ -768,6 +790,8 @@ export class EntityRenderer {
       while (diff > Math.PI) diff -= Math.PI * 2
       while (diff < -Math.PI) diff += Math.PI * 2
       v.bodyGroup.rotation.y += diff * Math.min(1, step * (v.idleAge > REST_TURN_DELAY ? 6 : 14))
+
+      if (camera) this.updateNearDetail(v, camera)
 
       // Billboard HP bar toward camera
       if (camera && v.hpBarBg.visible) {
@@ -804,7 +828,9 @@ export class EntityRenderer {
       gift.halo.scale.set(haloScale, haloScale, 1)
     }
 
-    // Tremular suave nas bandeiras de cidades e acampamentos
+    this.cities.update(step, elapsed)
+
+    // Tremular suave nas bandeiras dos acampamentos
     for (const fl of this.animatedFlags) {
       fl.mesh.rotation.y = fl.baseRotY + Math.sin(elapsed * 4.2 + fl.phase) * 0.18
     }
@@ -856,64 +882,6 @@ export class EntityRenderer {
     return m
   }
 
-  private syncCities(
-    state: GameState,
-    fog: Record<string, number>,
-    data: GameData,
-    mapMesh: MapMesh,
-    visibleUnitsByCoord: Map<string, UnitState[]>,
-  ): void {
-    while (this.cityGroup.children.length > 0) {
-      const old = this.cityGroup.children[0]!
-      this.cityGroup.remove(old)
-      // Libera o que é próprio de cada cidade; a malha KayKit fundida e seus materiais são compartilhados
-      old.traverse(obj => {
-        if (!(obj instanceof THREE.Mesh) || obj.userData.sharedGeometry) return
-        if (obj.geometry !== this.contactShadowGeo) obj.geometry.dispose()
-        const mats = Array.isArray(obj.material) ? obj.material : [obj.material]
-        for (const m of mats) (m as THREE.Material).dispose()
-      })
-    }
-    this.animatedFlags = []
-    this.cityClearKeys.clear()
-
-    for (const city of Object.values(state.cities)) {
-      const k = coordKey(city.coord)
-      if ((fog[k] ?? 0) === 0) continue
-      const tile = state.tiles[k]
-      if (!tile) continue
-      this.cityClearKeys.add(k)
-      const owner = state.players.find(p => p.id === city.ownerId)
-      const tribe = owner ? data.tribes[owner.tribeId] : undefined
-      const primary = tribe?.primaryColor ?? '#3b6ea5'
-      const secondary = tribe?.secondaryColor ?? '#e3b341'
-      const mesh =
-        this.createKitCityMesh(city, primary, secondary, (fog[k] ?? 0) === 1) ??
-        this.createCityMesh(city, primary, secondary)
-      const { x, z } = axialToWorld(city.coord, HEX_RADIUS)
-      const baseY = mapMesh.getTileSurfaceY(tile)
-      const hasGarrison = (visibleUnitsByCoord.get(k)?.length ?? 0) > 0
-      const cityTf = getCityPresentationTransform(hasGarrison)
-      mesh.position.set(x + cityTf.offsetX, baseY, z + cityTf.offsetZ)
-      mesh.scale.setScalar(cityTf.scale)
-      this.staticPickTargets.push({
-        coord: { q: city.coord.q, r: city.coord.r },
-        center: new THREE.Vector3(x + cityTf.offsetX, baseY + 0.46 * cityTf.scale, z + cityTf.offsetZ),
-        radius: 0.72 * cityTf.scale,
-      })
-      mesh.traverse(obj => {
-        if (obj instanceof THREE.Mesh) {
-          if (!obj.userData.isContactShadow) {
-            obj.castShadow = true
-            obj.receiveShadow = true
-          }
-          obj.raycast = () => {}
-        }
-      })
-      this.cityGroup.add(mesh)
-    }
-  }
-
   private syncUnits(
     state: GameState,
     viewerPlayerId: string,
@@ -944,7 +912,8 @@ export class EntityRenderer {
         const owner = state.players.find(p => p.id === unit.ownerId)
         const tribe = owner ? data.tribes[owner.tribeId] : undefined
         const primary = tribe?.primaryColor ?? '#3366aa'
-        const identity = `${unit.defId}|${unit.ownerId}|${primary}`
+        const own = unit.ownerId === viewerPlayerId
+        const identity = `${unit.defId}|${unit.ownerId}|${primary}|${own}`
         let existing = this.unitVisuals.get(unit.id)
         if (existing && existing.identity !== identity && !existing.pendingDeath) {
           // Evoluiu, trocou de dono ou é outra partida com o mesmo id: a miniatura é refeita no mesmo lugar
@@ -997,11 +966,11 @@ export class EntityRenderer {
           if (existing.pendingDeath && existing.actions.every(a => a.kind !== 'die')) existing.pendingDeath = false
           if (!existing.pendingDeath) this.applyUnitIndicators(existing, unit.hp, unit.maxHp, unit.fortified, isReady)
         } else {
-          const built = this.createUnitEntity(unit, primary, tribe?.secondaryColor ?? '#f2c94c', data)
+          const built = this.createUnitEntity(unit, primary, tribe?.secondaryColor ?? '#f2c94c', data, own)
           built.group.position.set(x + placement.offsetX, baseY, z + placement.offsetZ)
           built.group.scale.setScalar(unitScale)
           // Pose de descanso do modelo (3/4 para navios, canhão, arqueiro e cavaleiro)
-          const idleYaw = built.glb ? getUnitModelIdleYaw(built.modelId) : 0
+          const idleYaw = built.look.idleYaw
           built.bodyGroup.rotation.y = idleYaw
           this.unitGroup.add(built.group)
           const ent: VisualEntity = {
@@ -1015,6 +984,7 @@ export class EntityRenderer {
             targetYaw: idleYaw,
             restYaw: idleYaw,
             idleAge: 0,
+        landT: 0,
             waypoints: [],
             segFrom: new THREE.Vector3(x + placement.offsetX, baseY, z + placement.offsetZ),
             segT: 0,
@@ -1084,7 +1054,12 @@ export class EntityRenderer {
     this.enchantedMeshes = []
     this.giftMeshes = []
     this.animatedBoats = []
+    this.animatedFlags = []
     this.staticClearKeys.clear()
+    // Distritos e melhorias ocupam o hexágono: a mata e o morro abrem espaço para a maquete
+    for (const tile of Object.values(state.tiles)) {
+      if ((tile.district && tile.district !== 'centro') || tile.improvement) this.staticClearKeys.add(hexKey(tile.q, tile.r))
+    }
 
     // Povos livres, Encantados e Acampamentos de Saqueadores
     for (const fp of Object.values(state.freePeoples)) {
@@ -1170,7 +1145,7 @@ export class EntityRenderer {
         radius: 0.48,
       })
       this.extrasGroup.add(mesh)
-      this.enchantedMeshes.push({ group: mesh, baseY, phase: x * 0.7 + z * 0.5 })
+      this.enchantedMeshes.push({ group: mesh, modelId: `e-${enc.defId}`, baseY, phase: x * 0.7 + z * 0.5 })
     }
 
     // Acampamentos de saqueadores
@@ -1336,235 +1311,6 @@ export class EntityRenderer {
     return g
   }
 
-  /**
-   * Cidade com edifícios KayKit por faixa de população (1–3 casas e poço; 4–6 mercado e taverna; 7+ igreja e
-   * torre), castelo na capital e muralha conforme o nível do forte. Devolve null enquanto os GLB não chegaram
-   * (o chamador usa a cidade procedural como fallback).
-   */
-  private createKitCityMesh(city: CityState, primary: string, secondary: string, explored: boolean): THREE.Group | null {
-    const kitMesh = this.cityKit.createCityMesh({
-      population: city.population,
-      isCapital: city.isCapital,
-      fortLevel: city.fortificationLevel,
-      primaryColor: primary,
-      explored,
-    })
-    if (!kitMesh) return null
-    const g = new THREE.Group()
-    g.add(this.createContactShadow(2.0, 0.6, 0.01))
-
-    // Praça de terra batida hexagonal alinhada ao hexágono (vértices em ±Z)
-    const plaza = new THREE.Mesh(
-      new THREE.CylinderGeometry(CITY_PLAZA_RADIUS, CITY_PLAZA_RADIUS + 0.04, CITY_PLAZA_HEIGHT, 6),
-      new THREE.MeshStandardMaterial({ color: explored ? '#8a8172' : '#c9b48a', roughness: 0.95, flatShading: true }),
-    )
-    plaza.position.y = CITY_PLAZA_HEIGHT / 2
-    kitMesh.position.y = CITY_PLAZA_HEIGHT - 0.005
-    g.add(plaza, kitMesh)
-
-    // Medidas do edifício principal (o casario encolhe dentro da muralha)
-    const shrink = city.fortificationLevel >= CITY_WALLED_FORT_LEVEL ? CITY_WALLED_SHRINK : 1
-    const mainHeight = (city.isCapital ? CITY_MAIN_HEIGHT_CAPITAL : CITY_MAIN_HEIGHT_TOWN) * shrink
-    const mainHalfWidth = (city.isCapital ? 0.38 : 0.3) * shrink
-    const mainFrontZ = (CITY_MAIN_Z + (city.isCapital ? 0.43 : 0.37)) * shrink
-
-    const accentMat = new THREE.MeshStandardMaterial({ color: secondary, roughness: 0.56, flatShading: true })
-    const bannerMat = new THREE.MeshStandardMaterial({ color: primary, roughness: 0.62, flatShading: true })
-    const woodMat = new THREE.MeshStandardMaterial({ color: '#5c3a1e', roughness: 0.88, flatShading: true })
-
-    // Estandarte na cor exata do estado (o conjunto KayKit só tem 4 cores)
-    // Mastro no canto da frente do edifício principal, um pouco mais baixo que ele
-    const poleH = Math.max(0.7, mainHeight * (city.isCapital ? 0.72 : 1.08))
-    const poleX = mainHalfWidth + 0.06
-    const poleZ = mainFrontZ + 0.04
-    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.03, poleH, 6), woodMat)
-    pole.position.set(poleX, 0.04 + poleH / 2, poleZ)
-    const poleTip = new THREE.Mesh(new THREE.SphereGeometry(0.04, 6, 5), accentMat)
-    poleTip.position.set(poleX, 0.04 + poleH + 0.015, poleZ)
-    const flagPivot = new THREE.Group()
-    flagPivot.position.set(poleX, 0.04 + poleH - 0.16, poleZ)
-    const cloth = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.26, 0.024), bannerMat)
-    cloth.position.set(0.21, 0, 0)
-    const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.065, 0.03), accentMat)
-    stripe.position.set(0.21, 0, 0)
-    flagPivot.add(cloth, stripe)
-    g.add(pole, poleTip, flagPivot)
-    this.animatedFlags.push({ mesh: flagPivot, baseRotY: 0.15, phase: city.coord.q * 0.8 + city.coord.r * 1.1 })
-
-    if (city.wonders.length > 0) {
-      const spire = new THREE.Mesh(
-        new THREE.OctahedronGeometry(0.2, 0),
-        new THREE.MeshStandardMaterial({ color: '#f2c12e', emissive: '#755306', metalness: 0.45, roughness: 0.25, flatShading: true }),
-      )
-      spire.position.set(-(mainHalfWidth + 0.14), Math.max(0.9, mainHeight * 0.74), mainFrontZ - 0.1)
-      g.add(spire)
-    }
-
-    if (city.festivalTurnsRemaining > 0) {
-      const festColors = ['#e63946', '#f4a261', '#2a9d8f', '#e9c46a', '#457b9d', '#9b5de5']
-      for (let i = 0; i < 6; i += 1) {
-        const ang = (i / 6) * Math.PI * 2
-        const lantern = new THREE.Mesh(
-          new THREE.OctahedronGeometry(0.08, 0),
-          new THREE.MeshBasicMaterial({ color: festColors[i % festColors.length] }),
-        )
-        lantern.position.set(Math.cos(ang) * 0.8, 0.78 + (i % 2) * 0.08, Math.sin(ang) * 0.8)
-        g.add(lantern)
-      }
-    }
-    return g
-  }
-
-  private createCityMesh(city: CityState, primary: string, secondary: string): THREE.Group {
-    const g = new THREE.Group()
-    const stoneMat = new THREE.MeshStandardMaterial({ color: '#9c9180', roughness: 0.90, flatShading: true })
-    const darkStoneMat = new THREE.MeshStandardMaterial({ color: '#786e60', roughness: 0.92, flatShading: true })
-    const wallMat = new THREE.MeshStandardMaterial({ color: '#efe2c8', roughness: 0.82, flatShading: true })
-    const roofMat = new THREE.MeshStandardMaterial({ color: primary, roughness: 0.66, flatShading: true })
-    const accentMat = new THREE.MeshStandardMaterial({ color: secondary, roughness: 0.56, flatShading: true })
-    const woodMat = new THREE.MeshStandardMaterial({ color: '#6b4524', roughness: 0.88, flatShading: true })
-    const windowMat = new THREE.MeshStandardMaterial({ color: '#2b2018', roughness: 0.55 })
-
-    // Sombra de contato larga + pátio/base de pedra chanfrada (ancora visualmente a cidade no hex)
-    g.add(this.createContactShadow(1.38, 0.66, 0.010))
-    const stonePlinth = new THREE.Mesh(new THREE.CylinderGeometry(0.64, 0.70, 0.06, 8), stoneMat)
-    stonePlinth.position.y = 0.03
-    const courtyardRing = new THREE.Mesh(
-      new THREE.RingGeometry(0.46, 0.62, 16),
-      new THREE.MeshStandardMaterial({ color: '#d8cbb0', roughness: 0.92, side: THREE.DoubleSide }),
-    )
-    courtyardRing.rotation.x = -Math.PI / 2
-    courtyardRing.position.y = 0.062
-    g.add(stonePlinth, courtyardRing)
-
-    // Casario / Maloca / Estância central com base de pedra, telhado com beiral, porta e janelas
-    const baseY = 0.06
-    const mainH = city.isCapital ? 0.52 : 0.39
-    const foundation = new THREE.Mesh(new THREE.BoxGeometry(0.50, 0.09, 0.46), darkStoneMat)
-    foundation.position.y = baseY + 0.045
-    const mainHouse = new THREE.Mesh(new THREE.BoxGeometry(0.44, mainH, 0.40), wallMat)
-    mainHouse.position.y = baseY + 0.08 + mainH / 2
-    // Beiral sobressalente + telhado piramidal + cumeeira + chaminé
-    const eaves = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.035, 0.48), woodMat)
-    eaves.position.y = baseY + 0.08 + mainH
-    const mainRoof = new THREE.Mesh(new THREE.ConeGeometry(0.41, 0.29, 4), roofMat)
-    mainRoof.position.y = baseY + 0.09 + mainH + 0.14
-    mainRoof.rotation.y = Math.PI / 4
-    const finial = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.03, 0.08, 5), accentMat)
-    finial.position.y = baseY + 0.09 + mainH + 0.30
-    const chimney = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.18, 0.08), darkStoneMat)
-    chimney.position.set(-0.14, baseY + 0.08 + mainH + 0.11, -0.10)
-    // Porta frontal e janelas
-    const door = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.17, 0.03), woodMat)
-    door.position.set(0, baseY + 0.165, 0.20)
-    const winL = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.08, 0.025), windowMat)
-    winL.position.set(-0.13, baseY + 0.31, 0.20)
-    const winR = winL.clone()
-    winR.position.x = 0.13
-    g.add(foundation, mainHouse, eaves, mainRoof, finial, chimney, door, winL, winR)
-
-    // Casas satélite com telhado com beiral + base de pedra
-    const extraCount = Math.min(4, Math.max(1, city.population))
-    for (let i = 0; i < extraCount; i += 1) {
-      const ang = (i / extraCount) * Math.PI * 2 + 0.4
-      const bx = Math.cos(ang) * 0.43
-      const bz = Math.sin(ang) * 0.43
-      const h = 0.20 + (i % 2) * 0.07
-      const subBase = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.04, 0.24), darkStoneMat)
-      subBase.position.set(bx, baseY + 0.02, bz)
-      const house = new THREE.Mesh(new THREE.BoxGeometry(0.21, h, 0.21), wallMat)
-      house.position.set(bx, baseY + 0.04 + h / 2, bz)
-      const subEaves = new THREE.Mesh(new THREE.BoxGeometry(0.25, 0.024, 0.25), woodMat)
-      subEaves.position.set(bx, baseY + 0.04 + h, bz)
-      const roof = new THREE.Mesh(new THREE.ConeGeometry(0.20, 0.15, 4), i % 2 === 0 ? accentMat : roofMat)
-      roof.position.set(bx, baseY + 0.05 + h + 0.07, bz)
-      roof.rotation.y = Math.PI / 4
-      g.add(subBase, house, subEaves, roof)
-    }
-
-    // Pequenos props urbanos (caixas de mercadorias e barris ao lado da praça)
-    const crateA = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.085, 0.10), woodMat)
-    crateA.position.set(-0.34, baseY + 0.042, 0.28)
-    crateA.rotation.y = 0.35
-    const crateB = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.07, 0.075), accentMat)
-    crateB.position.set(-0.33, baseY + 0.115, 0.27)
-    crateB.rotation.y = -0.25
-    const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.046, 0.052, 0.095, 7), woodMat)
-    barrel.position.set(-0.22, baseY + 0.048, 0.35)
-    g.add(crateA, crateB, barrel)
-
-    // Fortificação visível (Paliçada / Muralha / Forte / Fortaleza)
-    if (city.fortificationLevel > 0) {
-      const wallCol = city.fortificationLevel >= 3 ? '#8c8982' : '#855c34'
-      const wallRing = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.76, 0.78, 0.16 + city.fortificationLevel * 0.06, city.fortificationLevel === 4 ? 8 : 6, 1, true),
-        new THREE.MeshStandardMaterial({ color: wallCol, side: THREE.DoubleSide, flatShading: true }),
-      )
-      wallRing.position.y = 0.1 + city.fortificationLevel * 0.03
-      g.add(wallRing)
-      if (city.fortificationLevel >= 3) {
-        for (let b = 0; b < 4; b += 1) {
-          const ang = (b / 4) * Math.PI * 2
-          const bastion = new THREE.Mesh(
-            new THREE.BoxGeometry(0.18, 0.28 + (city.fortificationLevel - 3) * 0.1, 0.18),
-            new THREE.MeshStandardMaterial({ color: '#7a7770', flatShading: true }),
-          )
-          bastion.position.set(Math.cos(ang) * 0.72, 0.16, Math.sin(ang) * 0.72)
-          g.add(bastion)
-        }
-      }
-    }
-
-    // Monumento dourado quando a cidade ergue uma Maravilha Nacional
-    if (city.wonders.length > 0) {
-      const spire = new THREE.Mesh(
-        new THREE.OctahedronGeometry(0.22, 0),
-        new THREE.MeshStandardMaterial({ color: '#f2c12e', emissive: '#755306', metalness: 0.45, roughness: 0.25, flatShading: true }),
-      )
-      spire.position.set(-0.34, 0.72, -0.3)
-      g.add(spire)
-    }
-
-    // Mastro e bandeira animada em toda cidade (mais alto na capital)
-    const poleH = city.isCapital ? 1.02 : 0.78
-    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.024, poleH, 6), woodMat)
-    pole.position.set(0.30, baseY + poleH / 2, 0.28)
-    const poleTip = new THREE.Mesh(new THREE.SphereGeometry(0.03, 6, 5), accentMat)
-    poleTip.position.set(0.30, baseY + poleH + 0.015, 0.28)
-    const flagPivot = new THREE.Group()
-    flagPivot.position.set(0.30, baseY + poleH - 0.10, 0.28)
-    const flagCloth = new THREE.Mesh(new THREE.BoxGeometry(0.29, 0.16, 0.022), city.isCapital ? accentMat : roofMat)
-    flagCloth.position.set(0.145, 0, 0)
-    const flagStripe = new THREE.Mesh(new THREE.BoxGeometry(0.29, 0.045, 0.026), city.isCapital ? roofMat : accentMat)
-    flagStripe.position.set(0.145, 0, 0)
-    flagPivot.add(flagCloth, flagStripe)
-    g.add(pole, poleTip, flagPivot)
-    this.animatedFlags.push({ mesh: flagPivot, baseRotY: 0.15, phase: city.coord.q * 0.8 + city.coord.r * 1.1 })
-
-    // Festa Regional ativa: anel luminoso + bandeirinhas coloridas
-    if (city.festivalTurnsRemaining > 0) {
-      const festColors = ['#e63946', '#f4a261', '#2a9d8f', '#e9c46a', '#457b9d', '#9b5de5']
-      for (let i = 0; i < 6; i += 1) {
-        const ang = (i / 6) * Math.PI * 2
-        const lantern = new THREE.Mesh(
-          new THREE.OctahedronGeometry(0.09, 0),
-          new THREE.MeshBasicMaterial({ color: festColors[i % festColors.length] }),
-        )
-        lantern.position.set(Math.cos(ang) * 0.62, 0.74 + (i % 2) * 0.08, Math.sin(ang) * 0.62)
-        g.add(lantern)
-      }
-      const festHalo = new THREE.Mesh(
-        new THREE.RingGeometry(0.76, 0.86, 12),
-        new THREE.MeshBasicMaterial({ color: '#ffd166', side: THREE.DoubleSide }),
-      )
-      festHalo.rotation.x = -Math.PI / 2
-      festHalo.position.y = 0.04
-      g.add(festHalo)
-    }
-
-    return g
-  }
-
   private createGiftMesh(kind: MapGiftKind): {
     group: THREE.Group
     orb: THREE.Mesh
@@ -1681,6 +1427,19 @@ export class EntityRenderer {
     return { group: g, orb, halo, orbBaseY }
   }
 
+  private mountSpirit(group: THREE.Group, template: UnitModelTemplate): void {
+    // Preserva o halo do pacto e descarta somente a reserva desta instância.
+    for (const child of group.children.slice()) {
+      if (child.name === 'halo') continue
+      group.remove(child)
+      if (child instanceof THREE.Mesh && !child.userData.sharedAsset) {
+        child.geometry.dispose()
+        child.material.dispose()
+      }
+    }
+    for (const mesh of this.unitModels.instantiate(template)) group.add(mesh)
+  }
+
   private createEnchantedMesh(defId: string, allied: boolean): THREE.Group {
     const g = new THREE.Group()
     const haloColor = allied ? '#2ec4b6' : '#ffe066'
@@ -1690,7 +1449,13 @@ export class EntityRenderer {
     )
     halo.rotation.x = Math.PI / 2
     halo.position.y = 0.08
+    halo.name = 'halo'
     g.add(halo)
+    const template = this.unitModels.request(`e-${defId}`)
+    if (template) {
+      this.mountSpirit(g, template)
+      return g
+    }
 
     switch (defId) {
       case 'curupira': {
@@ -1788,7 +1553,7 @@ export class EntityRenderer {
     return g
   }
 
-  private createUnitEntity(unit: UnitState, primary: string, secondary: string, data: GameData): UnitBuild {
+  private createUnitEntity(unit: UnitState, primary: string, secondary: string, data: GameData, own: boolean): UnitBuild {
     const g = new THREE.Group()
     const bodyGroup = new THREE.Group()
     const modelGroup = new THREE.Group()
@@ -1796,12 +1561,12 @@ export class EntityRenderer {
 
     const def = unit.isHero ? null : (data.units[unit.defId] ?? null)
 
-    // Sombra de contato + disco de base de 0,58 R na cor do estado com aro claro (peça de maquete)
+    // Sombra de contato + disco de base de 0,58 R na cor do estado; aro dourado nas peças do jogador, claro nas demais
     const contactShadow = this.createContactShadow(UNIT_BASE_DISC_RADIUS * 2.5, 0.68, 0.012)
     g.add(contactShadow)
     const discRim = new THREE.Mesh(
       new THREE.CylinderGeometry(UNIT_BASE_DISC_RADIUS, UNIT_BASE_DISC_RADIUS + 0.012, 0.05, 28),
-      new THREE.MeshStandardMaterial({ color: UNIT_BASE_RIM_COLOR, roughness: 0.7, metalness: 0.02 }),
+      new THREE.MeshStandardMaterial({ color: own ? UNIT_BASE_RIM_OWN_COLOR : UNIT_BASE_RIM_COLOR, roughness: 0.7, metalness: 0.02 }),
     )
     discRim.position.y = 0.025
     const discTop = new THREE.Mesh(
@@ -1811,19 +1576,13 @@ export class EntityRenderer {
     discTop.position.y = 0.055
     bodyGroup.add(discRim, discTop, modelGroup)
 
-    // Miniatura GLB se o arquivo já chegou; senão a procedural fica de reserva até `onUnitModelReady`
-    const modelId = resolveUnitModelId(def)
-    const template = modelId ? this.unitModels.request(modelId) : null
-    let glb: GlbMount | null = null
-    let modelTop: number
-    if (template) {
-      glb = this.mountGlbModel(modelGroup, template)
-      modelTop = MODEL_BASE_Y + template.height
-    } else {
-      modelTop = this.buildProceduralUnitModel(modelGroup, unit, def, primary, secondary, data)
-    }
+    const look = resolveUnitLook(def) ?? resolveHeroLook(data.heroes[unit.heroId ?? '']?.heroClass, unit.heroId ?? undefined)
+    const colors = { primary, secondary }
+    const { template, pending } = this.unitModels.compose(look, colors)
+    const glb = this.mountGlbModel(modelGroup, template)
+    const modelTop = MODEL_BASE_Y + template.height
 
-    const { flashMats, fadeMats } = this.collectUnitMaterials(bodyGroup)
+    const fadeMats = this.collectFadeMaterials(bodyGroup)
 
     // Status ring under unit (turquoise = ready to act, sky-blue = fortified)
     const statusRing = new THREE.Mesh(
@@ -1833,6 +1592,8 @@ export class EntityRenderer {
     statusRing.rotation.x = -Math.PI / 2
     statusRing.position.y = 0.022
     statusRing.raycast = () => {}
+    // Nasce oculto: só `applyUnitIndicators` o acende, e ele não age enquanto o estado não muda
+    statusRing.visible = false
     g.add(statusRing)
 
     // Floating blue diamond badge when fortified (+20% defense & healing)
@@ -1915,6 +1676,7 @@ export class EntityRenderer {
     hpBarFill.renderOrder = 17
     hpBarFill.raycast = () => {}
     hpBarBg.add(hpBarFill)
+    markAsOverlay(hpBarBg)
     g.add(hpBarBg)
 
     const built: UnitBuild = {
@@ -1926,290 +1688,15 @@ export class EntityRenderer {
       hpBarFill,
       fortShield,
       contactShadow,
-      flashMats,
       fadeMats,
       modelTop,
-      modelId,
+      look,
+      colors,
+      pendingGlb: pending,
       glb,
-      identity: `${unit.defId}|${unit.ownerId}|${primary}`,
+      identity: `${unit.defId}|${unit.ownerId}|${primary}|${own}`,
     }
     this.layoutUnitIndicators(built)
     return built
-  }
-
-  /** Miniatura procedural por classe (reserva das GLB e visual dos heróis). Devolve a altura do topo do modelo. */
-  private buildProceduralUnitModel(
-    modelGroup: THREE.Group,
-    unit: UnitState,
-    def: UnitDef | null,
-    primary: string,
-    secondary: string,
-    data: GameData,
-  ): number {
-    const assetId = unit.isHero ? `hero_${data.heroes[unit.heroId ?? '']?.heroClass ?? 'general'}` : (def?.assetId ?? 'unit_infantaria_1')
-    const manifestEntry = this.manifest?.models[assetId]
-    const scale = manifestEntry?.scale ?? 1
-
-    const primaryMat = new THREE.MeshStandardMaterial({ color: primary, roughness: 0.58, metalness: 0.08, flatShading: true })
-    const secondaryMat = new THREE.MeshStandardMaterial({ color: secondary, roughness: 0.5, metalness: 0.14, flatShading: true })
-    const skinMat = new THREE.MeshStandardMaterial({ color: '#c68c5e', roughness: 0.78, flatShading: true })
-    const woodMat = new THREE.MeshStandardMaterial({ color: '#694324', roughness: 0.88, flatShading: true })
-    const metalMat = new THREE.MeshStandardMaterial({ color: '#b4bcc4', roughness: 0.38, metalness: 0.58, flatShading: true })
-
-    const cls = unit.isHero ? 'heroi' : (def?.unitClass ?? 'infantaria')
-
-    if (cls === 'naval') {
-      const steelMat = new THREE.MeshStandardMaterial({ color: '#607080', roughness: 0.42, metalness: 0.55, flatShading: true })
-      const darkSteelMat = new THREE.MeshStandardMaterial({ color: '#2b3642', roughness: 0.38, metalness: 0.6, flatShading: true })
-      const deckMat = new THREE.MeshStandardMaterial({ color: '#8f6942', roughness: 0.8, flatShading: true })
-      const crimsonMat = new THREE.MeshStandardMaterial({ color: '#8e2420', roughness: 0.6, flatShading: true })
-      const role = def?.navalRole
-
-      if (role === 'submarino') {
-        // Submarino furtivo: casco cilíndrico escuro, torre de comando e periscópio
-        const hull = new THREE.Mesh(new THREE.CapsuleGeometry(0.11, 0.56, 4, 8), darkSteelMat)
-        hull.rotation.x = Math.PI / 2
-        hull.position.y = 0.14
-        const tower = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.2, 0.22), darkSteelMat)
-        tower.position.set(0, 0.27, 0.04)
-        const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.04, 0.16), primaryMat)
-        stripe.position.set(0, 0.31, 0.04)
-        const periscope = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.22, 6), secondaryMat)
-        periscope.position.set(0, 0.43, 0.07)
-        const fin = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.025, 0.08), steelMat)
-        fin.position.set(0, 0.25, 0.06)
-        modelGroup.add(hull, tower, stripe, periscope, fin)
-      } else if (role === 'porta_avioes') {
-        // Porta-Aviões: casco largo blindado, convés de voo com faixas, ilha lateral e caças
-        const lowerHull = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.14, 0.84), steelMat)
-        lowerHull.position.y = 0.13
-        const waterline = new THREE.Mesh(new THREE.BoxGeometry(0.33, 0.04, 0.82), crimsonMat)
-        waterline.position.y = 0.08
-        const flightDeck = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.045, 0.94), darkSteelMat)
-        flightDeck.position.y = 0.22
-        const runwayStripe = new THREE.Mesh(
-          new THREE.BoxGeometry(0.035, 0.01, 0.82),
-          new THREE.MeshBasicMaterial({ color: '#f4e6b8' }),
-        )
-        runwayStripe.position.set(-0.04, 0.246, 0)
-        const island = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.22, 0.24), steelMat)
-        island.position.set(0.16, 0.34, -0.06)
-        const radar = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.018, 0.16, 5), secondaryMat)
-        radar.position.set(0.16, 0.51, -0.06)
-        const flag = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.08, 0.12), primaryMat)
-        flag.position.set(0.16, 0.55, -0.11)
-        modelGroup.add(lowerHull, waterline, flightDeck, runwayStripe, island, radar, flag)
-        for (let p = 0; p < 3; p++) {
-          const jet = new THREE.Group()
-          const fuse = new THREE.Mesh(new THREE.ConeGeometry(0.024, 0.12, 4), secondaryMat)
-          fuse.rotation.x = Math.PI / 2
-          const wing = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.012, 0.035), primaryMat)
-          jet.add(fuse, wing)
-          jet.position.set(-0.08 + p * 0.03, 0.26, -0.24 + p * 0.24)
-          modelGroup.add(jet)
-        }
-      } else if (def?.id === 'couracado' || def?.id === 'destroier' || def?.id === 'corveta' || def?.id === 'canhoneira_fluvial') {
-        // Navio de Guerra de Aço (Couraçado / Destróier / Corveta / Canhoneira Encouraçada)
-        const isHeavy = def.id === 'couracado'
-        const len = isHeavy ? 0.92 : 0.78
-        const wid = isHeavy ? 0.34 : 0.25
-        const hull = new THREE.Mesh(new THREE.BoxGeometry(wid, 0.15, len), steelMat)
-        hull.position.y = 0.14
-        const bow = new THREE.Mesh(new THREE.ConeGeometry(wid * 0.56, 0.22, 4), steelMat)
-        bow.rotation.x = Math.PI / 2
-        bow.rotation.y = Math.PI / 4
-        bow.position.set(0, 0.14, len * 0.5 + 0.08)
-        const waterline = new THREE.Mesh(new THREE.BoxGeometry(wid + 0.015, 0.04, len * 0.96), crimsonMat)
-        waterline.position.y = 0.085
-        const bridge = new THREE.Mesh(new THREE.BoxGeometry(wid * 0.65, isHeavy ? 0.24 : 0.18, 0.24), darkSteelMat)
-        bridge.position.set(0, 0.28, -0.02)
-        const stack = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.055, isHeavy ? 0.24 : 0.18, 6), primaryMat)
-        stack.position.set(0, 0.34, -0.14)
-        const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.016, 0.26, 5), secondaryMat)
-        mast.position.set(0, 0.48, 0.04)
-        modelGroup.add(hull, bow, waterline, bridge, stack, mast)
-        const turretOffsets = isHeavy ? [0.28, -0.28] : [0.24]
-        for (const tz of turretOffsets) {
-          const turret = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.08, 0.14), darkSteelMat)
-          turret.position.set(0, 0.25, tz)
-          const dir = tz >= 0 ? 1 : -1
-          const barrelL = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.016, isHeavy ? 0.24 : 0.18, 5), secondaryMat)
-          barrelL.rotation.x = Math.PI / 2
-          barrelL.position.set(-0.03, 0.26, tz + dir * 0.12)
-          const barrelR = barrelL.clone()
-          barrelR.position.x = 0.03
-          modelGroup.add(turret, barrelL, barrelR)
-        }
-      } else if (role === 'fluvial') {
-        // Canoa de Guerra / Jangadeiro: casco afilado de madeira com vela latina (jangada) ou proa tribal
-        const isJangada = def?.id === 'jangadeiro'
-        const hull = new THREE.Mesh(
-          new THREE.BoxGeometry(isJangada ? 0.34 : 0.2, 0.1, 0.72),
-          isJangada ? deckMat : woodMat,
-        )
-        hull.position.y = 0.11
-        const prow = new THREE.Mesh(new THREE.ConeGeometry(0.12, 0.18, 4), primaryMat)
-        prow.rotation.x = Math.PI / 2
-        prow.position.set(0, 0.13, 0.42)
-        const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.02, 0.44, 5), woodMat)
-        mast.position.set(0, 0.32, 0.02)
-        const sail = new THREE.Mesh(
-          new THREE.ConeGeometry(isJangada ? 0.22 : 0.15, isJangada ? 0.44 : 0.32, 3),
-          secondaryMat,
-        )
-        sail.position.set(0, 0.36, 0)
-        sail.scale.set(0.18, 1, 1.15)
-        modelGroup.add(hull, prow, mast, sail)
-      } else {
-        // Navios à Vela Oceânicos (Caravela / Nau / Fragata / Galeão / Lanchão Juliano)
-        const isGaleao = def?.id === 'galeao'
-        const hullLen = isGaleao ? 0.86 : 0.72
-        const hullWid = isGaleao ? 0.34 : 0.28
-        const hull = new THREE.Mesh(new THREE.BoxGeometry(hullWid, 0.17, hullLen), woodMat)
-        hull.position.y = 0.15
-        const deck = new THREE.Mesh(new THREE.BoxGeometry(hullWid * 0.9, 0.04, hullLen * 0.88), deckMat)
-        deck.position.y = 0.24
-        const sternCastle = new THREE.Mesh(new THREE.BoxGeometry(hullWid * 0.88, 0.12, 0.22), primaryMat)
-        sternCastle.position.set(0, 0.28, -hullLen * 0.35)
-        const bowsprit = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.02, 0.28, 5), woodMat)
-        bowsprit.rotation.x = Math.PI / 2 - 0.35
-        bowsprit.position.set(0, 0.25, hullLen * 0.52)
-        modelGroup.add(hull, deck, sternCastle, bowsprit)
-
-        const mastZ = isGaleao ? [-0.2, 0.04, 0.26] : [-0.1, 0.16]
-        for (let m = 0; m < mastZ.length; m++) {
-          const mz = mastZ[m]!
-          const mastH = m === 1 || mastZ.length === 2 ? 0.56 : 0.44
-          const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.022, mastH, 5), woodMat)
-          mast.position.set(0, 0.22 + mastH * 0.5, mz)
-          const sailW = isGaleao ? 0.34 : 0.28
-          const sailH = mastH * 0.62
-          const sail = new THREE.Mesh(new THREE.BoxGeometry(sailW, sailH, 0.035), secondaryMat)
-          sail.position.set(0, 0.24 + mastH * 0.52, mz + 0.03)
-          modelGroup.add(mast, sail)
-        }
-        const pennant = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.08, 0.16), primaryMat)
-        pennant.position.set(0, 0.78, mastZ[Math.floor(mastZ.length / 2)]! - 0.06)
-        modelGroup.add(pennant)
-      }
-    } else if (cls === 'cavalaria') {
-      const horse = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.22, 0.48), woodMat)
-      horse.position.y = 0.22
-      const neck = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.22, 0.14), woodMat)
-      neck.position.set(0, 0.36, 0.19)
-      neck.rotation.x = 0.35
-      const muzzle = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.10, 0.18), woodMat)
-      muzzle.position.set(0, 0.44, 0.27)
-      const saddle = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.06, 0.20), secondaryMat)
-      saddle.position.set(0, 0.34, -0.02)
-      const rider = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.12, 0.28, 6), primaryMat)
-      rider.position.set(0, 0.48, -0.02)
-      const head = new THREE.Mesh(new THREE.SphereGeometry(0.1, 6, 6), skinMat)
-      head.position.set(0, 0.69, -0.02)
-      const hat = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.14, 0.07, 6), secondaryMat)
-      hat.position.set(0, 0.77, -0.02)
-      const lance = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.78, 5), woodMat)
-      lance.position.set(0.15, 0.58, 0.12)
-      lance.rotation.x = 0.35
-      const pennant = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.10, 0.16), secondaryMat)
-      pennant.position.set(0.15, 0.86, 0.18)
-      modelGroup.add(horse, neck, muzzle, saddle, rider, head, hat, lance, pennant)
-    } else if (cls === 'cerco') {
-      const carriage = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.16, 0.44), woodMat)
-      carriage.position.y = 0.18
-      const barrel = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.08, 0.11, 0.5, 8),
-        new THREE.MeshStandardMaterial({ color: '#3b3d42', metalness: 0.45, roughness: 0.45 }),
-      )
-      barrel.rotation.x = Math.PI / 2 - 0.15
-      barrel.position.set(0, 0.32, 0.08)
-      modelGroup.add(carriage, barrel)
-    } else {
-      // Corpo com túnica, cinto, ombreiras e cabeça detalhada
-      const body = new THREE.Mesh(new THREE.CylinderGeometry(0.125, 0.165, 0.34, 7), primaryMat)
-      body.position.y = 0.26
-      const belt = new THREE.Mesh(new THREE.CylinderGeometry(0.152, 0.156, 0.055, 7), woodMat)
-      belt.position.y = 0.22
-      const shoulders = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.09, 0.16), primaryMat)
-      shoulders.position.y = 0.40
-      const head = new THREE.Mesh(new THREE.DodecahedronGeometry(0.125, 0), skinMat)
-      head.position.y = 0.54
-      modelGroup.add(body, belt, shoulders, head)
-
-      if (cls === 'heroi') {
-        const crown = new THREE.Mesh(new THREE.ConeGeometry(0.15, 0.2, 5), secondaryMat)
-        crown.position.y = 0.7
-        const cape = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.34, 0.05), secondaryMat)
-        cape.position.set(0, 0.31, -0.14)
-        const staff = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.022, 0.72, 5), woodMat)
-        staff.position.set(0.20, 0.46, 0.04)
-        const banner = new THREE.Mesh(new THREE.BoxGeometry(0.20, 0.14, 0.022), secondaryMat)
-        banner.position.set(0.30, 0.73, 0.04)
-        modelGroup.add(crown, cape, staff, banner)
-      } else if (cls === 'distancia') {
-        const bow = new THREE.Mesh(new THREE.TorusGeometry(0.16, 0.025, 5, 8, Math.PI), woodMat)
-        bow.position.set(0.16, 0.34, 0.1)
-        bow.rotation.z = -Math.PI / 2
-        const quiver = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.04, 0.24, 6), woodMat)
-        quiver.position.set(-0.08, 0.37, -0.12)
-        quiver.rotation.z = 0.28
-        const headband = new THREE.Mesh(new THREE.CylinderGeometry(0.132, 0.132, 0.045, 7), secondaryMat)
-        headband.position.y = 0.59
-        modelGroup.add(bow, quiver, headband)
-      } else if (def?.canFoundCity) {
-        const pack = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.22, 0.16), secondaryMat)
-        pack.position.set(0, 0.32, -0.14)
-        const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.20, 0.20, 0.022, 8), woodMat)
-        brim.position.y = 0.63
-        const crownHat = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.13, 0.09, 7), woodMat)
-        crownHat.position.y = 0.68
-        const walkingStaff = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.018, 0.58, 5), woodMat)
-        walkingStaff.position.set(0.18, 0.36, 0.06)
-        modelGroup.add(pack, brim, crownHat, walkingStaff)
-      } else if ((def?.buildCharges ?? 0) > 0) {
-        const hat = new THREE.Mesh(new THREE.ConeGeometry(0.19, 0.11, 6), secondaryMat)
-        hat.position.y = 0.64
-        const toolHandle = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.46, 5), woodMat)
-        toolHandle.position.set(0.18, 0.34, 0.08)
-        toolHandle.rotation.x = 0.25
-        const toolHead = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.04, 0.04), metalMat)
-        toolHead.position.set(0.18, 0.55, 0.14)
-        modelGroup.add(hat, toolHandle, toolHead)
-      } else if (def?.tradeType) {
-        const cargo = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.2, 0.28), secondaryMat)
-        cargo.position.set(0, 0.32, -0.16)
-        modelGroup.add(cargo)
-      } else {
-        // Guerreiro com escudo + bossa, arma/borduna com ponta e cocar/elmo da facção
-        const shield = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.26, 0.22), secondaryMat)
-        shield.position.set(-0.19, 0.31, 0.07)
-        const boss = new THREE.Mesh(new THREE.SphereGeometry(0.045, 6, 5), metalMat)
-        boss.position.set(-0.22, 0.31, 0.07)
-        const weapon = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.030, 0.54, 5), woodMat)
-        weapon.position.set(0.19, 0.39, 0.07)
-        const weaponTip = new THREE.Mesh(new THREE.ConeGeometry(0.042, 0.12, 5), metalMat)
-        weaponTip.position.set(0.19, 0.68, 0.07)
-        const crest = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.14, 5), secondaryMat)
-        crest.position.set(0, 0.68, -0.02)
-        crest.rotation.x = -0.25
-        modelGroup.add(shield, boss, weapon, weaponTip, crest)
-      }
-    }
-
-    // Modelo ×1,6, limitado para que nada (casco de navio, lança) passe do hexágono quando a unidade gira parada
-    const modelBox = new THREE.Box3().setFromObject(modelGroup)
-    const footprint = Math.max(
-      0.2,
-      Math.hypot(
-        Math.max(Math.abs(modelBox.min.x), Math.abs(modelBox.max.x)),
-        Math.max(Math.abs(modelBox.min.z), Math.abs(modelBox.max.z)),
-      ),
-    )
-    const modelScale = Math.min(UNIT_MODEL_SCALE * scale, UNIT_MAX_FOOTPRINT_RADIUS / footprint)
-    modelGroup.scale.setScalar(modelScale)
-    modelGroup.position.y = MODEL_BASE_Y
-    const modelTop = MODEL_BASE_Y + Math.max(0.3, modelBox.max.y) * modelScale
-    if (manifestEntry?.rotationY) modelGroup.rotation.y = manifestEntry.rotationY
-    return modelTop
   }
 }

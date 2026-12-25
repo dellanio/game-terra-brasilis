@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'preact/hooks'
-import { AlertUiIcon, CloseUiIcon, CompassRoseSvg } from './ArtIcons'
+import { Glyph } from './ArtIcons'
 
 export type SystemToastTone = 'info' | 'success' | 'error'
 
@@ -47,7 +47,7 @@ function ToastItem({ toast, onDismiss }: { toast: SystemToast; onDismiss: (id: s
 
   return (
     <div
-      class={`panel-paper tb-toast ${toneClass}`}
+      class={`tb-toast ${toneClass}`}
       role={isError ? 'alert' : 'status'}
       aria-live={isError ? 'assertive' : 'polite'}
       aria-atomic="true"
@@ -58,16 +58,7 @@ function ToastItem({ toast, onDismiss }: { toast: SystemToast; onDismiss: (id: s
       onKeyDown={handleKeyDown}
     >
       <span class="tb-toast-icon" aria-hidden="true">
-        {isError ? (
-          <AlertUiIcon size={22} />
-        ) : toast.tone === 'success' ? (
-          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
-            <circle cx="12" cy="12" r="9" />
-            <path d="M8.5 12.2l2.4 2.4 4.8-5.2" />
-          </svg>
-        ) : (
-          <CompassRoseSvg size={22} />
-        )}
+        <Glyph name={isError ? 'alert' : toast.tone === 'success' ? 'check' : 'news'} size={20} />
       </span>
       <div class="tb-toast-copy">
         <strong class="tb-toast-title">{toast.title}</strong>
@@ -79,7 +70,7 @@ function ToastItem({ toast, onDismiss }: { toast: SystemToast; onDismiss: (id: s
         aria-label={`Fechar notificação: ${toast.title}`}
         onClick={() => onDismiss(toast.id)}
       >
-        <CloseUiIcon size={18} />
+        <Glyph name="close" size={16} />
       </button>
     </div>
   )

@@ -1,10 +1,11 @@
 import * as THREE from 'three'
 import { axialToWorld, coordKey } from '../core/hex'
 import type { AxialCoord } from '../core/hex'
-import type { GameData, GameState } from '../core/types'
+import type { GameData, GameState, UnitDef } from '../core/types'
 import { CloudSystem } from './CloudSystem'
 import { EntityRenderer } from './EntityRenderer'
-import type { AssetManifest, UnitAnimation } from './EntityRenderer'
+import { resolveCombatStyle, resolveFall } from './combatStyle'
+import type { UnitAnimation } from './EntityRenderer'
 import { HEX_RADIUS, MapMesh } from './MapMesh'
 import type { HighlightSet, LensMode, LensYieldEntry } from './MapMesh'
 import { VfxSystem } from './VfxSystem'
@@ -12,6 +13,13 @@ import { SUN_COLOR, SUN_DIR, SUN_OFFSET } from './lighting'
 import { GltfLibrary } from './assets/GltfLibrary'
 import { PostProcessingPipeline } from './PostProcessingPipeline'
 import type { PostEffectsStatus } from './PostProcessingPipeline'
+import { HAZE_COLOR, installAtmosphere } from './pbr/atmosphere'
+import { frameUniforms, loadEnvironment, SKY_RADIANCE_GLSL } from './pbr/environment'
+import { installSurfaceDetail } from './pbr/surfaceDetail'
+
+// Antes de qualquer material compilar: os dois trocam trechos do shader padrão do three
+installAtmosphere()
+installSurfaceDetail()
 
 export { SUN_DIR, SUN_OFFSET } from './lighting'
 
@@ -47,11 +55,35 @@ export interface CombatPlayback {
   readonly attackerDies?: boolean
 }
 
+export interface CombatOptions {
+  /** A cidade alvo já está com a aparência antiga presa (fila de golpes da IA) */
+  readonly cityHeld?: boolean
+  /** Combate do próprio jogador: a câmera se inclina de leve para a cena e volta sozinha */
+  readonly frame?: boolean
+  /** Instantes do golpe em que há algo para ouvir */
+  readonly onCue?: (cue: CombatCue) => void
+}
+
+/** Saída do tiro, golpe no alvo e corpo caindo */
+export type CombatCue = 'shot' | 'hit' | 'death'
+
+/** Quanto a câmera cede ao combate do jogador: fração do caminho, teto em hexágonos e aproximação */
+const NUDGE_FRACTION = 0.35
+const NUDGE_MAX = 1.3
+const NUDGE_ZOOM = 0.07
+const NUDGE_S = 1.25
+
 const FOCUS_DEFAULT_MS = 450
 const ZOOM_MIN = 6
 const ZOOM_MAX = 38
 /** Amortecimento exponencial da inércia do zoom (1/s) */
 const ZOOM_DAMPING = 9
+/** O mesmo para o arrasto (1/s) */
+const PAN_DAMPING = 6.5
+
+function prefersReducedMotion(): boolean {
+  return Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)
+}
 
 function easeInOutCubic(t: number): number {
   const u = Math.max(0, Math.min(1, t))
@@ -85,16 +117,13 @@ const SKY_VERTEX_SHADER = /* glsl */ `
 const SKY_FRAGMENT_SHADER = /* glsl */ `
   varying vec3 vDir;
   uniform vec3 uSunDir;
+  ${SKY_RADIANCE_GLSL}
   void main() {
     vec3 dir = normalize(vDir);
     float h = clamp(dir.y, -0.2, 1.0);
-    // Cores autoradas em espaço linear para ACESFilmicToneMapping + sRGB
-    vec3 horizon = vec3(0.90, 0.75, 0.52);
-    vec3 midSky = vec3(0.30, 0.58, 0.78);
-    vec3 zenith = vec3(0.09, 0.28, 0.54);
-
-    vec3 col = mix(horizon, midSky, smoothstep(-0.04, 0.36, h));
-    col = mix(col, zenith, smoothstep(0.28, 0.92, h));
+    // O mesmo céu HDR que ilumina a cena, com a bruma fechando o horizonte
+    vec3 col = tbSky(normalize(vec3(dir.x, max(dir.y, 0.01), dir.z)), 0.0);
+    col = mix(vec3(0.62, 0.70, 0.72), col, smoothstep(-0.02, 0.22, h));
 
     // Soft warm tropical sun disk + aureole
     float sunDot = max(dot(dir, normalize(uSunDir)), 0.0);
@@ -120,6 +149,7 @@ export class SceneManager {
 
   private target = new THREE.Vector3(10, 0, 10)
   private desiredTarget = new THREE.Vector3(10, 0, 10)
+  private eyeTmp = new THREE.Vector3()
   private focusTween: {
     from: THREE.Vector3
     to: THREE.Vector3
@@ -130,8 +160,11 @@ export class SceneManager {
     resolve: () => void
   } | null = null
   private zoomVelocity = 0
+  private panVelocity = new THREE.Vector3()
+  private panTmp = new THREE.Vector3()
+  private panStamp = 0
   private timers: Array<{ t: number; fn: () => void }> = []
-  private distance = 16
+  private distance = 13
   private yaw = 0
   private pitch = 0.88 // ~50° top-down maquete
   private isDragging = false
@@ -163,6 +196,8 @@ export class SceneManager {
   private fillLight: THREE.DirectionalLight
   private rimLight: THREE.DirectionalLight
   private postPipeline: PostProcessingPipeline
+  private hemiLight!: THREE.HemisphereLight
+  private cancelEnvironment: () => void = () => {}
   private envRenderTarget: THREE.WebGLRenderTarget | null = null
   private skyDome: THREE.Mesh
   private activeKeys = new Set<string>()
@@ -184,18 +219,27 @@ export class SceneManager {
     this.renderer.setSize(window.innerWidth, window.innerHeight)
     this.renderer.outputColorSpace = THREE.SRGBColorSpace
     this.renderer.shadowMap.enabled = true
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap
+    this.renderer.shadowMap.type = THREE.PCFShadowMap
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping
     this.renderer.toneMappingExposure = 1.0
 
     // Atmosfera quente de distância: centro da maquete nítido, horizonte distante envolvido em bruma dourada suave
-    this.scene.background = new THREE.Color('#eed7af')
-    this.scene.fog = new THREE.Fog('#eed7af', 18, 56)
+    this.scene.background = new THREE.Color(HAZE_COLOR)
+    this.scene.fog = new THREE.Fog(HAZE_COLOR, 15, 62)
 
-    // IBL tropical procedural (PMREM) para iluminar suavemente faces sombreadas de montanhas e unidades
+    // Ambiente procedural de reserva até o HDRI chegar
     this.envRenderTarget = this.createTropicalEnvironment()
     this.scene.environment = this.envRenderTarget.texture
     this.scene.environmentIntensity = 0.24
+    this.cancelEnvironment = loadEnvironment(this.renderer, env => {
+      this.envRenderTarget?.dispose()
+      this.envRenderTarget = env
+      this.scene.environment = env.texture
+      this.scene.environmentIntensity = 0.74
+      // O céu do HDRI já traz o azul de cima e o verde rebatido de baixo
+      this.hemiLight.intensity = 0.12
+      this.fillLight.intensity = 0.08
+    })
 
     this.camera = new THREE.PerspectiveCamera(48, window.innerWidth / window.innerHeight, 0.5, 260)
 
@@ -205,17 +249,19 @@ export class SceneManager {
       new THREE.ShaderMaterial({
         vertexShader: SKY_VERTEX_SHADER,
         fragmentShader: SKY_FRAGMENT_SHADER,
-        uniforms: { uSunDir: { value: SUN_DIR.clone() } },
+        uniforms: { uSunDir: { value: SUN_DIR.clone() }, uEnvMap: frameUniforms.uEnvMap, uEnvReady: frameUniforms.uEnvReady },
         side: THREE.BackSide,
         depthWrite: false,
       }),
     )
     this.skyDome.raycast = () => {}
+    // Depois de tudo que é opaco: o céu só colore o que o tabuleiro não cobriu
+    this.skyDome.renderOrder = 5
     this.scene.add(this.skyDome)
 
     // Iluminação realista-estilizada: céu azul-claro / chão verde-terra + sol baixo quente (~29°)
-    const hemi = new THREE.HemisphereLight('#9ecdf4', '#3f4f2c', 0.62)
-    this.scene.add(hemi)
+    this.hemiLight = new THREE.HemisphereLight('#9ecdf4', '#3f4f2c', 0.62)
+    this.scene.add(this.hemiLight)
 
     this.sunLight = new THREE.DirectionalLight(SUN_COLOR, 3.65)
     this.sunLight.position.copy(SUN_OFFSET)
@@ -249,9 +295,12 @@ export class SceneManager {
       this.renderer,
       this.scene,
       this.camera,
-      window.innerWidth,
-      window.innerHeight,
+      [this.entityRenderer.group],
     )
+    this.postPipeline.setSize(window.innerWidth, window.innerHeight, this.currentPixelRatio)
+    this.postPipeline.setMotionBlur(!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)
+    // Um quadro são vários desenhos: as estatísticas somam todos
+    this.renderer.info.autoReset = false
 
     this.bindEvents()
     this.updateCameraTransform()
@@ -265,21 +314,17 @@ export class SceneManager {
       }
     })
 
-    // Edifícios KayKit das cidades: chegam depois; até lá a cidade procedural segue como fallback
-    this.entityRenderer.preloadCityKit(() => {
-      if (this.lastSyncArgs) {
-        const { state, viewerPlayerId, data } = this.lastSyncArgs
-        this.entityRenderer.sync(state, viewerPlayerId, data, this.mapMesh)
-      }
+    // Momentos da cidade (conquista, mudança de era, obra pronta) e fumaça das cidades feridas
+    this.entityRenderer.onStepLanded = (id, pos) => this.landUnit(id, pos)
+    this.entityRenderer.cities.onMoment(e => {
+      this.vfxSystem.spawnCityMoment(e)
+      if (e.kind === 'captured') this.triggerScreenShake(0.2)
     })
+    this.entityRenderer.cities.onSmoke((pos, heavy) => this.vfxSystem.spawnSmokePuff(pos, heavy))
   }
 
   setCallbacks(callbacks: Partial<SceneCallbacks>): void {
     this.callbacks = { ...this.callbacks, ...callbacks }
-  }
-
-  setManifest(manifest: AssetManifest): void {
-    this.entityRenderer.setManifest(manifest)
   }
 
   setQuality(quality: GraphicsQuality): void {
@@ -289,6 +334,7 @@ export class SceneManager {
     this.qualityWarmupSec = 1.5
     this.fpsSamples = []
     this.mapMesh.setQuality(quality)
+    this.entityRenderer.setNearDetail(quality !== 'baixa')
     this.cloudSystem.setQuality(quality)
     this.vfxSystem.setQuality(quality)
     this.postPipeline.setQuality(quality)
@@ -296,12 +342,10 @@ export class SceneManager {
       this.currentPixelRatio = 1
       this.renderer.setPixelRatio(1)
       this.renderer.shadowMap.enabled = false
-      this.scene.fog = new THREE.Fog('#eed7af', 22, 66)
     } else if (quality === 'media') {
       this.currentPixelRatio = Math.min(window.devicePixelRatio || 1, 1.5)
       this.renderer.setPixelRatio(this.currentPixelRatio)
       this.renderer.shadowMap.enabled = true
-      this.scene.fog = new THREE.Fog('#eed7af', 19, 58)
       if (this.sunLight.shadow.mapSize.width !== 1024) {
         this.sunLight.shadow.mapSize.set(1024, 1024)
         this.sunLight.shadow.map?.dispose()
@@ -311,7 +355,6 @@ export class SceneManager {
       this.currentPixelRatio = Math.min(window.devicePixelRatio || 1, 2)
       this.renderer.setPixelRatio(this.currentPixelRatio)
       this.renderer.shadowMap.enabled = true
-      this.scene.fog = new THREE.Fog('#eed7af', 18, 56)
       if (this.sunLight.shadow.mapSize.width !== 2048) {
         this.sunLight.shadow.mapSize.set(2048, 2048)
         this.sunLight.shadow.map?.dispose()
@@ -414,6 +457,15 @@ export class SceneManager {
     const tile = state.tiles[`${coord.q},${coord.r}`]
     const y = tile ? this.mapMesh.getTileSurfaceY(tile) : 0.24
     return new THREE.Vector3(x, y, z)
+  }
+
+  /** Posição na tela (px do canvas) de um ponto do mundo. */
+  projectWorldToScreen(pos: THREE.Vector3): { x: number; y: number } {
+    const p = this.projectTmp.copy(pos).project(this.camera)
+    return {
+      x: (p.x * 0.5 + 0.5) * (this.canvas.clientWidth || window.innerWidth),
+      y: (-p.y * 0.5 + 0.5) * (this.canvas.clientHeight || window.innerHeight),
+    }
   }
 
   projectCoordToScreen(
@@ -568,7 +620,7 @@ export class SceneManager {
    */
   async playCombatSequence(
     list: readonly CombatPlayback[],
-    opts: { focus?: boolean; stepMs?: number; onStep?: (p: CombatPlayback) => void } = {},
+    opts: { focus?: boolean; stepMs?: number; onCue?: CombatOptions['onCue'] } = {},
   ): Promise<void> {
     if (list.length === 0) return
     const stepMs = opts.stepMs ?? 700
@@ -580,21 +632,23 @@ export class SceneManager {
       if (p.attackerDies && p.attackerId) er.holdUnitDying(p.attackerId, hold)
     })
     if (er.isInstant()) {
-      for (const p of list) void this.playCombat(p)
-      if (list[0]) opts.onStep?.(list[0])
+      // Tudo no mesmo instante: só o primeiro golpe soa
+      list.forEach((p, i) => void this.playCombat(p, i === 0 ? { onCue: opts.onCue } : {}))
       return
     }
+    // Cidades da fila ficam com a cara de antes até a vez do seu golpe
+    const held = list.map(p => er.cities.hasCityAt(p.to))
+    list.forEach((p, i) => held[i] && er.cities.hold(p.to))
     const home = this.target.clone()
     const wait = (ms: number): Promise<void> => new Promise(resolve => window.setTimeout(resolve, ms))
     for (let i = 0; i < list.length; i++) {
       const p = list[i]!
       if (token !== this.combatSequenceToken) {
-        for (const rest of list.slice(i)) void this.playCombat(rest)
+        list.slice(i).forEach((rest, k) => void this.playCombat(rest, { cityHeld: held[i + k] }))
         return
       }
       if (opts.focus !== false) await this.focusOnCoord(p.to, { durationMs: 320 })
-      opts.onStep?.(p)
-      await Promise.race([this.playCombat(p), wait(stepMs + 500)])
+      await Promise.race([this.playCombat(p, { cityHeld: held[i], onCue: opts.onCue }), wait(stepMs + 500)])
       await wait(120)
     }
     if (opts.focus !== false && token === this.combatSequenceToken) {
@@ -612,7 +666,7 @@ export class SceneManager {
    * com o estado novo; a Promise resolve quando tudo terminou (na hora, se a velocidade de animação é 0
    * ou se nada do golpe está visível).
    */
-  playCombat(p: CombatPlayback): Promise<void> {
+  playCombat(p: CombatPlayback, opts: CombatOptions = {}): Promise<void> {
     const ctx = this.lastSyncArgs
     if (!ctx) return Promise.resolve()
     const er = this.entityRenderer
@@ -621,7 +675,13 @@ export class SceneManager {
     const seen = (c?: AxialCoord | null): boolean => Boolean(c) && (!viewer || (viewer.fog[coordKey(c!)] ?? 0) >= 2)
     const atkId = p.attackerId && er.hasUnitVisual(p.attackerId) ? p.attackerId : null
     const defId = p.defenderId && er.hasUnitVisual(p.defenderId) ? p.defenderId : null
-    if (!seen(p.to) && !seen(p.from) && !atkId && !defId) return Promise.resolve()
+    // Golpe em cidade: a bandeira e o fogo só mudam no quadro do impacto
+    const cityHit = !defId && er.cities.hasCityAt(p.to)
+    if (!seen(p.to) && !seen(p.from) && !atkId && !defId) {
+      if (opts.cityHeld) er.cities.release(p.to)
+      return Promise.resolve()
+    }
+    if (cityHit && !opts.cityHeld) er.cities.hold(p.to)
 
     const toPos = (defId ? er.getUnitWorldPosition(defId) : null) ?? this.getCoordWorldPos(ctx.state, p.to)
     const fromPos =
@@ -634,6 +694,39 @@ export class SceneManager {
     if (p.defenderDies && defId) er.markUnitDying(defId)
     if (p.attackerDies && atkId) er.markUnitDying(atkId)
 
+    // Arma, gesto e queda vêm da ficha de cada unidade no estado ANTIGO (o morto já saiu do novo)
+    const atkUnit = p.attackerId ? ctx.state.units[p.attackerId] : undefined
+    const defUnit = p.defenderId ? ctx.state.units[p.defenderId] : undefined
+    const defOf = (u: typeof atkUnit): UnitDef | null => (u && !u.isHero ? (ctx.data.units[u.defId] ?? null) : null)
+    const fromCity = !atkUnit && p.from ? Object.values(ctx.state.cities).find(c => coordKey(c.coord) === coordKey(p.from!)) : undefined
+    const style = resolveCombatStyle(defOf(atkUnit), {
+      ranged: Boolean(p.ranged),
+      hero: atkUnit?.isHero,
+      cityEra: fromCity ? (ctx.state.players.find(pl => pl.id === fromCity.ownerId)?.era ?? 1) : undefined,
+      projectile: p.projectile,
+    })
+    const dir = fromPos ? toPos.clone().sub(fromPos).setY(0).normalize() : null
+    if (opts.frame && !instant && fromPos) this.nudgeCamera(fromPos, toPos)
+
+    const die = (id: string, unit: typeof atkUnit, winner: string | null, winnerUnit: typeof atkUnit): Promise<void> =>
+      er.playUnitAnimation(id, 'die', {
+        fall: resolveFall(defOf(unit), unit?.isHero),
+        onStart: () => {
+          opts.onCue?.('death')
+          if (instant) return
+          vfx.combat.fall(resolveFall(defOf(unit), unit?.isHero), er.getUnitWorldPosition(id) ?? toPos)
+          if (!winner) return
+          // O vencedor comemora depois do tombo; não entra na Promise para não atrasar a fila
+          this.after(0.16, () => {
+            const at = er.getUnitWorldPosition(winner)
+            if (!at) return
+            const owner = ctx.state.players.find(pl => pl.id === winnerUnit?.ownerId)
+            vfx.combat.victory(at, (owner && ctx.data.tribes[owner.tribeId]?.primaryColor) || '#f0c14b')
+            void er.playUnitAnimation(winner, 'cheer')
+          })
+        },
+      })
+
     let resolveHit: () => void = () => {}
     const hitDone = new Promise<void>(resolve => {
       resolveHit = resolve
@@ -642,15 +735,19 @@ export class SceneManager {
     const onHit = (): void => {
       if (hitFired) return
       hitFired = true
+      opts.onCue?.('hit')
       if (!instant) {
-        vfx.spawnImpactBurst(toPos, p.projectile === 'cannon' ? '#ff7b29' : '#ff7847', Boolean(p.defenderDies))
-        this.triggerScreenShake(p.defenderDies ? 0.28 : 0.15)
+        if (style.shot === null && fromPos) vfx.combat.muzzle(style.muzzle, fromPos, toPos)
+        vfx.combat.impact(style.impact, toPos, dir, Boolean(p.defenderDies))
+        this.triggerScreenShake((p.defenderDies ? 0.2 : 0.11) * style.weight)
       }
+      if (cityHit) er.cities.hit(p.to)
+      if (cityHit || opts.cityHeld) er.cities.release(p.to)
       if (dmgDef > 0) vfx.spawnDamageNumber(toPos, dmgDef, 'defender')
       const chain: Promise<void>[] = []
       if (defId) {
         let d = er.playUnitAnimation(defId, 'hit', { toward: fromPos })
-        if (p.defenderDies) d = d.then(() => er.playUnitAnimation(defId, 'die'))
+        if (p.defenderDies) d = d.then(() => die(defId, defUnit, p.attackerDies ? null : atkId, atkUnit))
         chain.push(d)
       }
       if (atkId && (dmgAtk > 0 || p.attackerDies)) {
@@ -661,7 +758,7 @@ export class SceneManager {
             if (dmgAtk > 0) vfx.spawnDamageNumber(er.getUnitWorldPosition(atkId) ?? fromPos ?? toPos, dmgAtk, 'attacker')
           },
         })
-        if (p.attackerDies) a = a.then(() => er.playUnitAnimation(atkId, 'die'))
+        if (p.attackerDies) a = a.then(() => die(atkId, atkUnit, p.defenderDies ? null : defId, defUnit))
         chain.push(a)
       } else if (dmgAtk > 0 && fromPos) {
         vfx.spawnDamageNumber(fromPos, dmgAtk, 'attacker')
@@ -669,19 +766,63 @@ export class SceneManager {
       void Promise.all(chain).then(() => resolveHit())
     }
     const fire = (): void => {
-      if (instant || !fromPos) {
+      if (style.shot) opts.onCue?.('shot')
+      if (instant || !fromPos || !style.shot) {
         onHit()
         return
       }
-      vfx.spawnProjectile(fromPos, toPos, p.projectile ?? 'arrow', onHit)
+      vfx.combat.muzzle(style.muzzle, fromPos, toPos)
+      vfx.combat.shoot(style.shot, fromPos, toPos, onHit)
     }
 
     const attackDone = atkId
-      ? er.playUnitAnimation(atkId, p.ranged ? 'shoot' : 'attack', { toward: toPos, onImpact: p.ranged ? fire : onHit })
-      : Promise.resolve().then(() => (p.ranged ? fire() : onHit()))
+      ? er.playUnitAnimation(atkId, 'attack', { gesture: style.gesture, toward: toPos, onImpact: fire })
+      : Promise.resolve().then(fire)
     // Rede de segurança: nunca deixa a UI esperando um impacto que não veio
     this.after(4, onHit)
     return Promise.all([attackDone, hitDone]).then(() => undefined)
+  }
+
+  private hoverTile(coord: AxialCoord | null): void {
+    const tiles = this.lastSyncArgs?.state.tiles
+    this.mapMesh.setHoveredTile((coord && tiles?.[coordKey(coord)]) || null)
+  }
+
+  /** O passo pousou: poeira em terra, respingo na água. */
+  private landUnit(id: string, pos: THREE.Vector3): void {
+    if (this.animationSpeed === 0) return
+    const ctx = this.lastSyncArgs
+    const unit = ctx?.state.units[id]
+    this.vfxSystem.spawnLandingDust(pos, Boolean(unit && ctx?.data.units[unit.defId]?.naval))
+  }
+
+  private nudge: { x: number; z: number; t: number } | null = null
+
+  /** Enquadra de leve o combate do jogador: um desvio que vai e volta, sem mexer no alvo real da câmera. */
+  private nudgeCamera(a: THREE.Vector3, b: THREE.Vector3): void {
+    if (prefersReducedMotion()) return
+    const x = ((a.x + b.x) / 2 - this.target.x) * NUDGE_FRACTION
+    const z = ((a.z + b.z) / 2 - this.target.z) * NUDGE_FRACTION
+    const k = Math.min(1, NUDGE_MAX / Math.max(1e-4, Math.hypot(x, z)))
+    this.nudge = { x: x * k, z: z * k, t: 0 }
+  }
+
+  /** Força atual do enquadramento (0 a 1): sobe rápido, segura e volta. */
+  private nudgeAmount(): number {
+    if (!this.nudge) return 0
+    const t = this.nudge.t
+    return t < 0.25 ? easeInOutCubic(t / 0.25) : t < 0.6 ? 1 : easeInOutCubic(1 - (t - 0.6) / 0.4)
+  }
+
+  /** Qualquer gesto do jogador na câmera tem prioridade: o enquadramento só termina de voltar. */
+  private releaseNudge(): void {
+    if (!this.nudge) return
+    const k = this.nudgeAmount()
+    if (this.nudge.t < 0.6) {
+      this.nudge.x *= k
+      this.nudge.z *= k
+      this.nudge.t = 0.6
+    }
   }
 
   /** Agenda `fn` para daqui a `seconds` no relógio de animação (respeita a velocidade; 0 roda na hora). */
@@ -745,6 +886,17 @@ export class SceneManager {
         this.zoomVelocity = 0
       }
 
+      // Arrasto com inércia: solta e desliza até parar; foco ou teclado interrompem
+      if (!this.isDragging && this.panVelocity.lengthSq() > 0) {
+        if (this.focusTween || this.panVelocity.length() < 0.08) this.panVelocity.set(0, 0, 0)
+        else {
+          this.target.addScaledVector(this.panVelocity, dt)
+          this.panVelocity.multiplyScalar(Math.exp(-PAN_DAMPING * dt))
+          this.clampTarget()
+          cameraDirty = true
+        }
+      }
+
       const tw = this.focusTween
       if (tw) {
         // Foco com easing cúbico (entra e sai suave) em tempo real
@@ -755,6 +907,11 @@ export class SceneManager {
         this.clampTarget()
         cameraDirty = true
         if (tw.t >= 1) this.cancelFocusTween()
+      }
+      if (this.nudge) {
+        this.nudge.t += (dt * Math.max(0.5, this.animationSpeed || 1)) / NUDGE_S
+        if (this.nudge.t >= 1) this.nudge = null
+        cameraDirty = true
       }
       if (this.shakeIntensity > 0.002) {
         this.shakeIntensity = Math.max(0, this.shakeIntensity - dt * 1.4)
@@ -777,7 +934,9 @@ export class SceneManager {
       this.cloudSystem.update(animDt)
       this.vfxSystem.update(animDt)
       this.entityRenderer.update(animDt, this.elapsed * (this.animationSpeed || 0), this.camera)
-      this.postPipeline.render()
+      this.renderer.info.reset()
+      this.postPipeline.holdMotionBlur(this.shakeIntensity > 0.002)
+      this.postPipeline.render(dt)
       for (const listener of this.frameListeners) {
         listener()
       }
@@ -789,6 +948,7 @@ export class SceneManager {
     cancelAnimationFrame(this.rafId)
     this.cancelFocusTween()
     this.flushTimers()
+    this.cancelEnvironment()
     this.postPipeline.dispose()
     this.cloudSystem.dispose()
     this.vfxSystem.dispose()
@@ -885,6 +1045,7 @@ export class SceneManager {
     }
     if (moved) {
       this.cancelFocusTween()
+      this.releaseNudge()
       this.clampTarget()
       this.updateCameraTransform()
     }
@@ -901,18 +1062,25 @@ export class SceneManager {
   }
 
   private updateCameraTransform(): void {
-    const horiz = Math.cos(this.pitch) * this.distance
-    const vert = Math.sin(this.pitch) * this.distance
+    const lean = this.nudgeAmount()
+    const dist = this.distance * (1 - NUDGE_ZOOM * lean)
+    const eye = this.eyeTmp.copy(this.target)
+    if (this.nudge) {
+      eye.x += this.nudge.x * lean
+      eye.z += this.nudge.z * lean
+    }
+    const horiz = Math.cos(this.pitch) * dist
+    const vert = Math.sin(this.pitch) * dist
     const sx = this.shakeIntensity > 0.002 ? (Math.random() - 0.5) * this.shakeIntensity : 0
     const sz = this.shakeIntensity > 0.002 ? (Math.random() - 0.5) * this.shakeIntensity : 0
 
-    this.camera.position.set(
-      this.target.x + Math.sin(this.yaw) * horiz + sx,
-      this.target.y + vert,
-      this.target.z + Math.cos(this.yaw) * horiz + sz,
-    )
-    this.camera.lookAt(this.target)
+    this.camera.position.set(eye.x + Math.sin(this.yaw) * horiz + sx, eye.y + vert, eye.z + Math.cos(this.yaw) * horiz + sz)
+    this.camera.lookAt(eye)
     this.skyDome.position.copy(this.camera.position)
+    // A bruma começa atrás do que o jogador está olhando: afastar o zoom não lava o tabuleiro
+    const fog = this.scene.fog as THREE.Fog
+    fog.near = dist * 1.15 + 5
+    fog.far = fog.near + 42 + dist * 1.8
     this.fillLight.position.set(
       this.target.x - SUN_OFFSET.x * 0.85,
       16,
@@ -944,10 +1112,12 @@ export class SceneManager {
     const halfSpanZ = validZ ? (visMaxZ - visMinZ) * 0.5 : this.distance * 0.65
     const d = Math.max(9.5, Math.min(24, Math.max(halfSpanX, halfSpanZ) * 1.05))
 
-    this.shadowCenterTmp.set(cx, 0, cz)
+    // Passo de um texel do mapa: arrastar a câmera não faz a borda das sombras ferver
+    const texel = (2 * this.lastShadowD) / this.sunLight.shadow.mapSize.width || 0.01
+    this.shadowCenterTmp.set(Math.round(cx / texel) * texel, 0, Math.round(cz / texel) * texel)
     this.sunLight.target.position.copy(this.shadowCenterTmp)
     this.sunLight.target.updateMatrixWorld()
-    this.sunLight.position.set(cx + SUN_OFFSET.x, SUN_OFFSET.y, cz + SUN_OFFSET.z)
+    this.sunLight.position.copy(this.shadowCenterTmp).add(SUN_OFFSET)
 
     if (!force && Math.abs(d - this.lastShadowD) <= 0.6) return
     this.lastShadowD = d
@@ -1013,6 +1183,8 @@ export class SceneManager {
     this.canvas.addEventListener('pointerdown', e => {
       this.activeButton = e.button
       this.dragMoved = false
+      this.panVelocity.set(0, 0, 0)
+      this.panStamp = performance.now()
       this.downPointer = { x: e.clientX, y: e.clientY }
       this.lastPointer = { x: e.clientX, y: e.clientY }
       if (e.button === 2 || e.button === 1 || (e.button === 0 && e.shiftKey)) {
@@ -1033,23 +1205,33 @@ export class SceneManager {
       // Só gira a câmera se realmente arrastou > 6px (clique direito curto move unidade sem tremer a câmera!)
       if (this.isRotating && this.dragMoved) {
         this.cancelFocusTween()
+        this.releaseNudge()
         this.yaw = Math.max(-0.9, Math.min(0.9, this.yaw - dx * 0.005))
         this.pitch = Math.max(0.52, Math.min(1.22, this.pitch + dy * 0.004))
         this.updateCameraTransform()
       } else if (this.isDragging && this.dragMoved) {
         this.cancelFocusTween()
+        this.releaseNudge()
         const panScale = this.distance * 0.0018
         const right = new THREE.Vector3(Math.cos(this.yaw), 0, -Math.sin(this.yaw))
         const forward = new THREE.Vector3(-Math.sin(this.yaw), 0, -Math.cos(this.yaw))
         this.target.addScaledVector(right, -dx * panScale)
         this.target.addScaledVector(forward, dy * panScale)
+        // Velocidade do arrasto, para a câmera deslizar ao soltar
+        const now = performance.now()
+        const dtMove = Math.max(8, now - this.panStamp) / 1000
+        this.panStamp = now
+        const pull = this.panTmp.copy(right).multiplyScalar(-dx * panScale).addScaledVector(forward, dy * panScale).divideScalar(dtMove)
+        this.panVelocity.lerp(pull.clampLength(0, this.distance * 1.6), 0.45)
         this.clampTarget()
         this.updateCameraTransform()
       } else if (!this.isDragging && !this.isRotating && this.callbacks.onHexHover) {
         if (e.target === this.canvas) {
           const hovered = this.pickHexAt(e.clientX, e.clientY)
+          this.hoverTile(hovered)
           this.callbacks.onHexHover(hovered, { x: e.clientX, y: e.clientY })
         } else if (!(e.target instanceof Element && e.target.closest('.city-world-plate[data-city-owner="other"]'))) {
+          this.hoverTile(null)
           this.callbacks.onHexHover(null)
         }
       }
@@ -1057,6 +1239,7 @@ export class SceneManager {
     })
 
     this.canvas.addEventListener('pointerleave', () => {
+      this.hoverTile(null)
       if (this.callbacks.onHexHover) this.callbacks.onHexHover(null)
     })
 
@@ -1071,6 +1254,10 @@ export class SceneManager {
           }
         }
       }
+      // Parou antes de soltar, ou pediu menos movimento: a câmera fica onde está
+      if (!this.isDragging || !this.dragMoved || performance.now() - this.panStamp > 70 || prefersReducedMotion()) {
+        this.panVelocity.set(0, 0, 0)
+      }
       this.isDragging = false
       this.isRotating = false
       this.activeButton = -1
@@ -1079,6 +1266,7 @@ export class SceneManager {
     this.canvas.addEventListener('wheel', e => {
       e.preventDefault()
       // Impulso na velocidade do zoom; o deslocamento total continua sendo deltaY * 0.014
+      this.releaseNudge()
       if (this.focusTween && this.focusTween.toDist !== this.focusTween.fromDist) this.cancelFocusTween()
       const impulse = e.deltaY * 0.014 * ZOOM_DAMPING
       this.zoomVelocity = Math.max(-70, Math.min(70, this.zoomVelocity + impulse))

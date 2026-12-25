@@ -134,31 +134,6 @@ export function BrazilWarMap({
     mapGroup.rotation.x = 0.08
     scene.add(mapGroup)
 
-    // Base cartográfica de jacarandá entalhado com anéis de latão
-    const plateBase = new THREE.Mesh(
-      new THREE.CylinderGeometry(2.55, 2.65, 0.1, 48),
-      new THREE.MeshStandardMaterial({
-        color: '#1d130d',
-        roughness: 0.72,
-        metalness: 0.14,
-      }),
-    )
-    plateBase.rotation.x = Math.PI / 2
-    plateBase.position.z = -0.07
-    mapGroup.add(plateBase)
-
-    for (const r of [1.25, 1.95, 2.52]) {
-      const ring = new THREE.Mesh(
-        new THREE.RingGeometry(r - 0.015, r, 64),
-        new THREE.MeshBasicMaterial({
-          color: r > 2.4 ? '#c99532' : '#3d281b',
-          transparent: true,
-          opacity: r > 2.4 ? 0.58 : 0.65,
-        }),
-      )
-      ring.position.z = -0.01
-      mapGroup.add(ring)
-    }
 
     // Construção dos 27 estados em 3D fiel aos polígonos reais do IBGE
     const scale = 3.62

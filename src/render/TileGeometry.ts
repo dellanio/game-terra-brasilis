@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { applySurfaceDetail, SURFACE } from './pbr/surfaceDetail'
 
 export type TileMaterialQuality = 'baixa' | 'media' | 'alta'
 
@@ -151,6 +152,7 @@ export function createTerrainTileMaterial(quality: TileMaterialQuality): THREE.M
     metalness: 0.02,
   })
 
+  mat.userData.surface = 'grass'
   if (quality === 'baixa') {
     // Em qualidade baixa, mantém variação por vértice/instanceColor super barata sem fBM pesado
     mat.onBeforeCompile = shader => {
@@ -192,6 +194,7 @@ export function createTerrainTileMaterial(quality: TileMaterialQuality): THREE.M
   }
 
   mat.onBeforeCompile = shader => {
+    applySurfaceDetail(shader, mat)
     shader.vertexShader = shader.vertexShader
       .replace(
         '#include <common>',
@@ -314,6 +317,7 @@ export function createTerrainTileMaterial(quality: TileMaterialQuality): THREE.M
           float overhangMask = smoothstep(0.055, 0.135, depth + stratumWarp * 0.55);
           float finalSoilMask = max(sideMask * overhangMask, smoothstep(0.14, 0.24, depth));
           diffuseColor.rgb = mix(grassCol, soilCol, finalSoilMask);
+          tbLayer = finalSoilMask > 0.5 ? ${SURFACE.rock}.0 : ${SURFACE.grass}.0;
         } else {
           diffuseColor.rgb = grassCol;
         }`,
@@ -323,7 +327,7 @@ export function createTerrainTileMaterial(quality: TileMaterialQuality): THREE.M
         `#include <roughnessmap_fragment>
         float rNoise = tbNoise(vWorldPos.xz * 4.2);
         float wetRough = 1.0 - smoothstep(0.12, 0.22, vWorldPos.y);
-        roughnessFactor = clamp(0.84 + rNoise * 0.12 - wetRough * 0.32, 0.42, 0.97);`,
+        roughnessFactor = clamp(0.84 + rNoise * 0.12 - wetRough * 0.42 + (tbTexel.b - 0.5) * 0.45, 0.3, 0.98);`,
       )
   }
 
@@ -342,9 +346,11 @@ export function createMountainRockMaterial(quality: TileMaterialQuality): THREE.
     metalness: 0.02,
     flatShading: true,
   })
+  mat.userData.surface = 'rock'
   if (quality === 'baixa') return mat
 
   mat.onBeforeCompile = shader => {
+    applySurfaceDetail(shader, mat)
     shader.vertexShader = shader.vertexShader
       .replace(
         '#include <common>',
@@ -418,12 +424,14 @@ export function createLimestoneTileMaterial(quality: TileMaterialQuality): THREE
     metalness: 0.02,
   })
 
+  mat.userData.surface = 'rock'
   if (quality === 'baixa') {
     mat.color.set('#d8c4a0')
     return mat
   }
 
   mat.onBeforeCompile = shader => {
+    applySurfaceDetail(shader, mat)
     shader.vertexShader = shader.vertexShader
       .replace(
         '#include <common>',
@@ -525,9 +533,11 @@ export function createMapPaperTileMaterial(quality: TileMaterialQuality): THREE.
     roughness: 1.0,
     metalness: 0.0,
   })
+  mat.userData.surface = 'smooth'
   if (quality === 'baixa') return mat
 
   mat.onBeforeCompile = shader => {
+    applySurfaceDetail(shader, mat)
     shader.vertexShader = shader.vertexShader
       .replace(
         '#include <common>',

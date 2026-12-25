@@ -35,9 +35,8 @@ export function DialogModal({
     const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null
     const card = cardRef.current
     if (card) {
-      const firstFocusable = card.querySelector<HTMLElement>(FOCUSABLE_SELECTOR)
-      if (firstFocusable) firstFocusable.focus()
-      else card.focus()
+      // Foco na moldura, não no "fechar": quem lê a tela ouve o título e ninguém vê um botão já marcado
+      card.focus()
     }
 
     const onKeyDown = (e: KeyboardEvent) => {
@@ -60,7 +59,7 @@ export function DialogModal({
       const last = focusables[focusables.length - 1]!
       const active = document.activeElement
       if (e.shiftKey) {
-        if (active === first || !card.contains(active)) {
+        if (active === first || active === card || !card.contains(active)) {
           e.preventDefault()
           last.focus()
         }
@@ -93,12 +92,11 @@ export function DialogModal({
     >
       <div
         ref={cardRef}
-        class={`panel-paper modal-card${cardClassName ? ` ${cardClassName}` : ''}`}
+        class={`modal-card${cardClassName ? ` ${cardClassName}` : ''}`}
         style={cardStyle}
         tabIndex={-1}
         onClick={e => e.stopPropagation()}
       >
-        <div class="modal-frieze" aria-hidden="true" />
         {children}
       </div>
     </div>

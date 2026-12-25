@@ -30,7 +30,7 @@ describe('Título da aba do navegador e cache PWA', () => {
 
   it('public/sw.js usa versão de cache atualizada e network-first para navegações HTML', () => {
     const sw = readFileSync(resolve(ROOT, 'public/sw.js'), 'utf8')
-    expect(sw).toContain("const CACHE_NAME = 'terra-brasilis-pwa-v3'")
+    expect(sw).toContain("const CACHE_NAME = 'terra-brasilis-pwa-v4'")
     expect(sw).toContain("event.request.mode === 'navigate'")
     expect(sw.toLowerCase()).not.toContain('pindorama')
   })

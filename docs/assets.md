@@ -261,47 +261,145 @@ Bloco de estilo fixo (colar em todo prompt de conceito / imagem-para-3D):
 
 ---
 
-## Kit de cidade da Reforma 4X (KayKit Medieval Hexagon)
+## Cidades, distritos, melhorias e Maravilhas (maquetes procedurais)
 
-As cidades usam edifícios do KayKit Medieval Hexagon Pack (CC0), carregados de forma assíncrona por `src/render/CityKit.ts`; enquanto os GLBs não chegam, vale o modelo procedural antigo.
+Tudo é montado em código por `src/render/kit/ModelBuilder.ts` (primitivas fundidas numa geometria só, cor por vértice): 0 bytes de download, uma chamada de desenho por cidade e a cor exata do estado em aro, telhados, muralha e bandeira.
 
-| Faixa | População | Peças |
-| :--- | :--- | :--- |
-| Vila | 1–3 | 1 a 3 casas (`building_home_A/B`) e poço (`building_well`) |
-| Cidade | 4–6 | mais mercado (`building_market`) e taverna (`building_tavern`) |
-| Metrópole | 7+ | mais igreja (`building_church`) e torre (`building_tower_A`) |
-| Capital | qualquer | castelo (`building_castle`) no lugar da casa central |
-| Muralha | forte 1 / 2 / 3 / 4 | cerca de madeira / cerca de pedra / muralha / muralha com torres (`building_tower_base`) |
+| Era do dono | Estágio | Peça central | Casas |
+| :--- | :--- | :--- | :--- |
+| 1 | aldeia | maloca de palha | por bioma: palafita, oca comprida, choça de taipa, toldo |
+| 2 e 3 | vila colonial | paço de duas torres (capital) ou matriz | por região: azulejo (NE), barrado (SE), adobe (CO), enxaimel (S), palafita (N) |
+| 4 | vila imperial | a mesma com mais um andar e cúpula | sobrados |
+| 5 e 6 | cidade moderna | torre-sede e palácio de colunas, ou prefeitura com relógio | prédios; na era 6 ficam mais altos |
 
-- IDs no manifesto: `citykit_<peça>` (15 entradas), arquivos em `public/assets/packs/kaykit-medieval-hexagon/glb/`.
-- Cor do conjunto: azul, vermelho, verde ou amarelo, o mais próximo da cor primária do estado (`pickTeamColor`); a flâmula usa a cor exata.
-- Só o conjunto azul é distribuído; as demais cores vêm de um deslocamento de U no atlas `atlases/hexagons_medieval.png`.
-- Peso adicionado: 296 KB (15 GLBs com meshopt e quantização + atlas). Cada cidade é uma única malha fundida, com geometria em cache por combinação de faixa, capital, forte e cor.
+- O sotaque regional vem de quem FUNDOU a cidade; cores e era, de quem manda hoje.
+- Muralha (`fortificationLevel`): paliçada, taipa com telha, pedra com torres, baluartes com canhões. A frente fica aberta para a guarnição.
+- Edifícios internos: os 54 aparecem, por categoria (`cityPropFor`): quartel, porto, mercado, usina, fábrica, escola, celeiro. Muralhas e sedes se leem pela muralha e pela peça central. Se faltar vaga, vale a ordem acima.
+- As 7 Maravilhas têm marco próprio (`WonderModels.ts`). Os 5 distritos construíveis têm versão antiga (eras 1 a 4) e moderna (5 e 6); o distrito `centro` é a própria cidade. As 11 melhorias têm modelo próprio (`TileModels.ts`).
+- Dano (`getCityDamageTier`): fumaça até 80% da vida, focos de fogo até 55%, em chamas e chamuscada até 30%.
+- Instantes no mapa: conquista (bandeira desce e sobe na cor nova), mudança de era, obra pronta e crescimento.
+- Orçamento testado em `tests/kit-models.test.ts`: até 4.500 triângulos por cidade e 2.500 por peça.
+- Os 15 GLBs `building_*`, `wall_*` e `fence_*` do KayKit não são mais usados pelo jogo; seguem no pacote até alguém decidir retirá-los.
 
 ---
 
-## Miniaturas de unidade da Reforma 4X (Meshy, 12 modelos)
+## Atlas em uso no tabuleiro
 
-As unidades usam miniaturas GLB estáticas (sem esqueleto) em `public/assets/units/`, carregadas sob demanda por `src/render/UnitModels.ts`. Enquanto o arquivo não chega, ou se faltar, vale a miniatura procedural antiga.
+O [atlas de referência](atlas/Atlas%20dos%20personagens.html) corresponde a 67 unidades, 27 heróis e 8 encantados. Consulte a [prancha 3D](atlas/miniaturas.png) e o [guia de geração e validação](atlas/README.md). Os arquivos individuais em `public/assets/units/atlas` têm prioridade no mapa; de perto entram os de `public/assets/units/atlas-perto`.
 
-| Classe (`unitClass`) | Era | Arquivo |
-| :--- | :--- | :--- |
-| `infantaria` | 1 | `guerreiro.glb` |
-| `infantaria` | 2 e 3 | `lanceiro.glb` |
-| `infantaria` | 4 em diante | `fuzileiro.glb` |
-| `distancia` | 1 e 2 | `arqueiro.glb` |
-| `distancia` | 3 em diante (arcabuzeiro, caçador, atirador e, por ora, o morteiro) | `mosqueteiro.glb` |
-| `cavalaria` | 1 a 5 | `cavaleiro.glb` |
-| `cavalaria` | 6 | `blindado.glb` |
-| `cerco` | qualquer | `canhao.glb` |
-| `naval` (inclui a barcaça de apoio) | 1 | `canoa.glb` |
-| `naval` | 2 a 4 | `caravela.glb` |
-| `naval` | 5 em diante | `couracado.glb` |
-| `apoio` | qualquer | `colono.glb` |
-| `heroi` | qualquer | procedural (sem GLB) |
+## Catálogo anterior e modelos de reserva
 
-- O mapeamento fica num só lugar: `UNIT_CLASS_MODELS` (classe e era mínima) e `UNIT_DEF_MODELS` (exceção por `defId`) em `src/render/UnitModels.ts`. Para as eras 4 a 6 basta acrescentar o modelo em `UNIT_MODEL_SPECS` e uma linha com `minEra`.
-- `UNIT_MODEL_SPECS` guarda, por modelo, a altura alvo (em raios de hexágono), o giro que põe a frente de ação em +Z e a pose de descanso. A normalização (pés no disco, centro, altura, raio máximo de 0,8 R) é feita por matriz em tempo de execução; o arquivo não precisa vir normalizado.
+Cada unidade tem uma linha em `src/render/unitLooks.ts` (`UNIT_LOOKS`). O visual é uma das 12 GLB do Meshy, uma peça procedural de `src/render/kit/UnitKit.ts`, ou a GLB com banho de cor e acessórios. Não há mais regra por classe, então nenhuma unidade herda o boneco de outra era; `tests/unit-looks.test.ts` cobra isso.
+
+- Toda unidade tem o disco na cor primária do estado; as peças procedurais levam também farda, manta ou faixa nas cores exatas.
+- As 27 únicas têm corpo próprio ou estandarte do estado (primária, faixa secundária e disco dourado) atrás do ombro. As quatro embarcações únicas têm casco exclusivo.
+- Enquanto a GLB não chega (ou se faltar) aparece uma peça procedural da mesma família.
+- Os 27 heróis usam o mesmo kit por classe (general a cavalo, governador, desbravador), com estandarte mais alto.
+- Coluna "Antes": o modelo que a unidade usava até a revisão. Estavam fora da era ou da função: besteiro (arco indígena), aríete (canhão), galeão, nau e fragata (a mesma caravela), voluntário e infantaria de selva (barretina de 1820), morteiro (mosqueteiro de casaca), submarino, corveta, destróier e porta-aviões (couraçado), tropa de mulas, trem e engenheiro (colono de enxada).
+- `public/assets/manifest.json` não é mais lido pelo jogo (só guardava escala dos bonecos antigos).
+
+| Unidade | Era | Estado | Antes | Agora | GLB | Triângulos procedurais |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| Guerreiro de Borduna (`guerreiro_borduna`) | 1 |  | guerreiro | guerreiro com borduna e cocar | `guerreiro` |  |
+| Arqueiro (`arqueiro`) | 1 |  | arqueiro | arqueiro indígena | `arqueiro` |  |
+| Batedor (`batedor`) | 1 |  | colono | batedor de lança leve, sem cocar | não | 791 |
+| Colono (`colono`) | 1 |  | colono | colono de enxada com carrinho de mudança | `colono` | 424 |
+| Trabalhador (`trabalhador`) | 1 |  | colono | trabalhador de picareta e fardo | não | 786 |
+| Canoa (Ubá) (`canoa`) | 1 |  | canoa | canoa ubá | `canoa` |  |
+| Lanceiro (`lanceiro`) | 2 |  | lanceiro | lanceiro de morrião e rodela | `lanceiro` |  |
+| Besteiro (`besteiro`) | 2 |  | arqueiro | besteiro de morrião | não | 892 |
+| Batedor Montado (`batedor_montado`) | 2 |  | cavaleiro | cavaleiro de chapéu de couro | `cavaleiro` |  |
+| Aríete (`ariete`) | 2 |  | canhao | aríete coberto sobre rodas | não | 856 |
+| Caravela (`caravela`) | 2 |  | caravela | caravela | `caravela` |  |
+| Tropa de Mulas (`tropa_mulas`) | 2 |  | colono | mula com bruacas | não | 724 |
+| Terço de Ordenanças (`terco_ordenancas`) | 3 |  | lanceiro | lanceiro com piques longos do terço | `lanceiro` com banho de cor | 96 |
+| Arcabuzeiro (`arcabuzeiro`) | 3 |  | mosqueteiro | mosqueteiro de casaca | `mosqueteiro` |  |
+| Dragão (`dragao`) | 3 |  | cavaleiro | dragão de tricórnio e sabre | não | 1386 |
+| Bombarda (`bombarda`) | 3 |  | canhao | canhão de bronze | `canhao` |  |
+| Nau (`nau`) | 3 |  | caravela | nau de dois mastros | não | 557 |
+| Galeão (`galeao`) | 3 |  | caravela | galeão de três mastros e castelo alto | não | 777 |
+| Barcaça (`barcaca`) | 3 |  | caravela | barcaça de carga | não | 193 |
+| Fuzileiro (`fuzileiro`) | 4 |  | fuzileiro | fuzileiro imperial de barretina | `fuzileiro` |  |
+| Caçador (`cacador`) | 4 |  | mosqueteiro | atirador de casaca verde-mata com fardo | `mosqueteiro` com banho de cor | 12 |
+| Lanceiro a Cavalo (`lanceiro_cavalo`) | 4 |  | cavaleiro | lanceiro imperial em cavalo claro | não | 1386 |
+| Canhão de Campanha (`canhao_campanha`) | 4 |  | canhao | canhão de ferro com cofre de munição | `canhao` com banho de cor | 192 |
+| Fragata (`fragata`) | 4 |  | caravela | fragata preta de faixa branca | não | 857 |
+| Engenheiro (`engenheiro`) | 4 |  | colono | engenheiro com teodolito | não | 932 |
+| Voluntário da Pátria (`voluntario_patria`) | 5 |  | fuzileiro | voluntário de quepe e baioneta | não | 850 |
+| Atirador (`atirador`) | 5 |  | mosqueteiro | atirador republicano de cáqui | não | 838 |
+| Cavalaria Ligeira (`cavalaria_ligeira`) | 5 |  | cavaleiro | cavalaria de cáqui em cavalo escuro | não | 1410 |
+| Artilharia (`artilharia_unit`) | 5 |  | canhao | canhão de tiro rápido com escudo | não | 500 |
+| Canhoneira Fluvial (`canhoneira_fluvial`) | 5 |  | couracado | monitor fluvial de rodas de pás | não | 377 |
+| Couraçado (`couracado`) | 5 |  | couracado | couraçado Minas Geraes | `couracado` |  |
+| Submarino (`submarino`) | 5 |  | couracado | submarino | não | 332 |
+| Trem de Suprimentos (`trem_suprimentos`) | 5 |  | colono | locomotiva e vagão de mantimentos | não | 716 |
+| Infantaria de Selva (`infantaria_selva`) | 6 |  | fuzileiro | guerreiro de selva de boina e fuzil | não | 794 |
+| Morteiro (`morteiro`) | 6 |  | mosqueteiro | morteiro e municiador | não | 936 |
+| Blindado (`blindado`) | 6 |  | blindado | carro de combate | `blindado` |  |
+| Artilharia Pesada (`artilharia_pesada`) | 6 |  | canhao | obuseiro autopropulsado | não | 472 |
+| Corveta (`corveta`) | 6 |  | couracado | corveta com helicóptero | não | 386 |
+| Destróier (`destroier`) | 6 |  | couracado | contratorpedeiro de duas chaminés | não | 426 |
+| Porta-Aviões (`porta_avioes`) | 6 |  | couracado | porta-aviões | não | 298 |
+| Canoa de Guerra Manaó (`canoa_manao`) | 1 | Amazonas | canoa | canoa de guerra com remadores e arqueiro | não | 2484 |
+| Terço dos Henriques (`terco_henriques`) | 2 | Pernambuco | lanceiro | terço negro de rodela e espada | não | 997 |
+| Vaqueiro do Jenipapo (`vaqueiro_jenipapo`) | 2 | Piauí | lanceiro | vaqueiro a pé de gibão e facão | não | 908 |
+| Dragões de Minas (`dragoes_minas`) | 3 | Minas Gerais | cavaleiro | dragão de gala em cavalo baio | não | 1543 |
+| Cavaleiro Guaicuru (`cavaleiro_guaicuru`) | 2 | Mato Grosso do Sul | cavaleiro | Guaicuru de cocar em cavalo malhado | não | 1672 |
+| Lanceiro Negro (`lanceiro_negro`) | 3 | Rio Grande do Sul | cavaleiro | lanceiro farroupilha de lenço | não | 1552 |
+| Seringueiro Armado (`seringueiro_armado`) | 2 | Acre | arqueiro | seringueiro com tigela e espingarda | não | 955 |
+| Guarnição de Macapá (`guarnicao_macapa`) | 2 | Amapá | lanceiro | lanceiro da fortaleza com escudo de madeira | `lanceiro` com banho de cor | 149 |
+| Cabano (`cabano`) | 2 | Pará | lanceiro | cabano de camisa vermelha e facão | não | 895 |
+| Guarda Territorial (`guarda_territorial`) | 3 | Rondônia | lanceiro | guarda de fronteira de capacete de cortiça | não | 1029 |
+| Vaqueiro do Lavrado (`vaqueiro_lavrado`) | 2 | Roraima | cavaleiro | vaqueiro do lavrado em cavalo lavradeiro | não | 1555 |
+| Canoeiro do Araguaia (`canoeiro_araguaia`) | 1 | Tocantins | canoa | canoa longa com lanceiro na proa | não | 2428 |
+| Guerreiro de Palmares (`guerreiro_palmares`) | 2 | Alagoas | lanceiro | guerreiro quilombola de lança e rodela | não | 1016 |
+| Batalhão dos Periquitos (`batalhao_periquitos`) | 3 | Bahia | lanceiro | infante de farda verde-periquito | não | 943 |
+| Jangadeiro (`jangadeiro`) | 1 | Ceará | canoa | jangada de vela triangular | não | 911 |
+| Balaio (`balaio`) | 2 | Maranhão | lanceiro | balaio de cesto e machado | não | 963 |
+| Terço da Insurreição (`terco_insurreicao`) | 2 | Paraíba | lanceiro | terço restaurador de chapéu largo | não | 995 |
+| Arqueiro Potiguar (`arqueiro_potiguar`) | 1 | Rio Grande do Norte | arqueiro | arqueiro indígena com estandarte | `arqueiro` com banho de cor | 137 |
+| Guerreiro de Serigy (`guerreiro_serigy`) | 1 | Sergipe | guerreiro | cacique de cocar alto, borduna e escudo | não | 1056 |
+| Candango (`candango`) | 1 | Distrito Federal | colono | candango de capacete de obra e pá | não | 893 |
+| Tropeiro Goiano (`tropeiro_goiano`) | 2 | Goiás | cavaleiro | tropeiro de poncho ocre com fardos | não | 1607 |
+| Comissão Rondon (`comissao_rondon`) | 2 | Mato Grosso | colono | sertanista com teodolito e mochila | não | 1041 |
+| Miliciano Capixaba (`miliciano_capixaba`) | 2 | Espírito Santo | arqueiro | miliciano de tricórnio e mosquete | não | 935 |
+| Fuzileiro Naval (`fuzileiro_naval`) | 3 | Rio de Janeiro | lanceiro | fuzileiro naval de farda branca | não | 931 |
+| Monção (`moncao_sp`) | 2 | São Paulo | lanceiro | monçoeiro de chapelão e remo | não | 975 |
+| Tropeiro dos Pinhais (`tropeiro_pr`) | 2 | Paraná | cavaleiro | tropeiro de poncho verde | não | 1564 |
+| Lanchão Juliano (`lanchao_juliano`) | 2 | Santa Catarina | caravela | lanchão corsário de dois mastros | não | 606 |
+
+### Como cada unidade luta
+
+`src/render/combatStyle.ts` diz, para cada unidade, o gesto do corpo, o projétil, o clarão, o impacto e a força do tremor. `CombatVfx.ts` desenha. Nada usa esqueleto: são chaves de pose (avanço, inclinação, giro, achatamento) aplicadas à miniatura, com o disco plantado.
+
+| Golpe | Gesto | O que se vê |
+|---|---|---|
+| Borduna | pancada de cima para baixo | anel de poeira e lascas |
+| Lança | recuo e estocada longa | faísca de corte |
+| Lâmina | giro de talho | faísca de corte |
+| Baioneta | corrida curta e estocada | faísca de corte |
+| Cavalaria | empina, galopa, atropela | poeira grossa |
+| Aríete | duas batidas, a segunda forte | poeira grossa |
+| Blindado | avança e dispara à queima-roupa | clarão, bola de fogo |
+| Flecha, azagaia, besta | puxa e solta | arco alto na flecha, rasante no virote |
+| Mosquete | coice forte | clarão e nuvem branca de pólvora |
+| Fuzil | três disparos | três traçantes |
+| Canhão, obus, morteiro | recuo da carreta | bala em arco baixo, alto e muito alto; explosão |
+| Navio à vela | mostra o costado | quatro tiros em sequência |
+| Couraçado, corveta, destróier | recuo da torre | salva de dois |
+| Submarino, porta-aviões | mergulha a proa / lança aviões | esteira de torpedo / três aviões que bombardeiam |
+
+Quedas: gente tomba para trás, cavaleiro cai de lado, navio aderna e afunda, máquina salta e explode. Quem vence dá dois pulos com um aro na cor do estado. O teste `tests/combat-style.test.ts` limita o golpe com morte a 1,25 s.
+
+### As 12 GLB (Meshy)
+
+- `UNIT_MODEL_SPECS` guarda, por modelo, a altura alvo (em raios de hexágono) e o giro que põe a frente de ação em +Z. A pose de descanso fica em `UNIT_LOOKS`. A normalização (pés no disco, centro, altura, raio máximo de 0,8 R) é feita por matriz em tempo de execução; o arquivo não precisa vir normalizado.
 - Uma geometria e um material por modelo, compartilhados por todas as unidades; o piscar vermelho e o sumiço na morte usam uma cópia do material só enquanto duram.
 - Peso atual: os 12 modelos estão comprimidos (WebP de 512 px + meshopt): 1,03 MB no total, de 53 a 136 KB cada. Os 4 das eras 3 a 6 (`mosqueteiro`, `fuzileiro`, `blindado`, `couracado`) caíram de 12,3 MB para 395 KB em 2026-12-12. O carregador aceita `EXT_meshopt_compression`, `KHR_mesh_quantization` e `EXT_texture_webp`. Os arquivos brutos ficam em `.tmp-packs/meshy/` (fora do pacote).
 - Giros medidos por captura: mosquete, cano do blindado e proa do couraçado apontam para o lado no arquivo (`yaw` -1,0, π/2 e π/2); parado, o mosqueteiro mira em 3/4, o blindado mostra o cano à esquerda e o couraçado fica de proa à direita.
+
+## Realces do mapa
+
+Constantes no topo de `src/render/MapMesh.ts`: movimento `#E9B949` com borda `#FFF3C4`, ataque `#C93B2B` pulsando a 1,2 Hz, seleção em aro tracejado `#F4A261` que gira. Passam por `displayColor` para sair na tela com a cor certa, menos a borda creme: compensada ela acende o bloom e lava os discos de facção vizinhos.
+
+Capturas de antes e depois da revisão visual: `docs/capturas/revisao-visual/`.

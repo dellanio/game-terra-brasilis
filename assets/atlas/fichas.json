@@ -1,0 +1,818 @@
+{
+ "placido_castro": {
+  "arquivo": "h-placido_castro",
+  "nome": "Plácido de Castro",
+  "altura": 1.38,
+  "frente": 0,
+  "pose": 61,
+  "inclinacao": 2
+ },
+ "cabralzinho": {
+  "arquivo": "h-cabralzinho",
+  "nome": "Cabralzinho",
+  "altura": 1.38,
+  "frente": 0,
+  "pose": 61,
+  "inclinacao": 3
+ },
+ "ajuricaba": {
+  "arquivo": "h-ajuricaba",
+  "nome": "Ajuricaba",
+  "altura": 1.38,
+  "frente": 0,
+  "pose": 65,
+  "inclinacao": 6
+ },
+ "eduardo_angelim": {
+  "arquivo": "h-eduardo_angelim",
+  "nome": "Eduardo Angelim",
+  "altura": 1.38,
+  "frente": 0,
+  "pose": 58,
+  "inclinacao": 1
+ },
+ "aluizio_ferreira": {
+  "arquivo": "h-aluizio_ferreira",
+  "nome": "Aluízio Ferreira",
+  "altura": 1.38,
+  "frente": 0,
+  "pose": 25,
+  "inclinacao": 6
+ },
+ "lobo_dalmada": {
+  "arquivo": "h-lobo_dalmada",
+  "nome": "Lobo d'Almada",
+  "altura": 1.38,
+  "frente": 0,
+  "pose": 45,
+  "inclinacao": 3
+ },
+ "teotonio_segurado": {
+  "arquivo": "h-teotonio_segurado",
+  "nome": "Teotônio Segurado",
+  "altura": 1.38,
+  "frente": 0,
+  "pose": 34,
+  "inclinacao": 9
+ },
+ "zumbi_palmares": {
+  "arquivo": "h-zumbi_palmares",
+  "nome": "Zumbi dos Palmares",
+  "altura": 1.38,
+  "frente": 0,
+  "pose": 61,
+  "inclinacao": 1
+ },
+ "maria_quiteria": {
+  "arquivo": "h-maria_quiteria",
+  "nome": "Maria Quitéria",
+  "altura": 1.38,
+  "frente": 0,
+  "pose": 61,
+  "inclinacao": 2
+ },
+ "dragao_do_mar": {
+  "arquivo": "h-dragao_do_mar",
+  "nome": "Dragão do Mar",
+  "altura": 1.38,
+  "frente": 0,
+  "pose": 27,
+  "inclinacao": 8
+ },
+ "negro_cosme": {
+  "arquivo": "h-negro_cosme",
+  "nome": "Negro Cosme",
+  "altura": 1.38,
+  "frente": 0,
+  "pose": 62,
+  "inclinacao": 4
+ },
+ "andre_vidal": {
+  "arquivo": "h-andre_vidal",
+  "nome": "André Vidal de Negreiros",
+  "altura": 1.38,
+  "frente": 0,
+  "pose": 61,
+  "inclinacao": 4
+ },
+ "frei_caneca": {
+  "arquivo": "h-frei_caneca",
+  "nome": "Frei Caneca",
+  "altura": 1.38,
+  "frente": 0,
+  "pose": 37,
+  "inclinacao": 16
+ },
+ "mandu_ladino": {
+  "arquivo": "h-mandu_ladino",
+  "nome": "Mandu Ladino",
+  "altura": 1.38,
+  "frente": 0,
+  "pose": 64,
+  "inclinacao": 6
+ },
+ "felipe_camarao": {
+  "arquivo": "h-felipe_camarao",
+  "nome": "Felipe Camarão (Poti)",
+  "altura": 1.38,
+  "frente": 0,
+  "pose": 65,
+  "inclinacao": 4
+ },
+ "serigy": {
+  "arquivo": "h-serigy",
+  "nome": "Serigy",
+  "altura": 1.38,
+  "frente": 0,
+  "pose": 64,
+  "inclinacao": 7
+ },
+ "juscelino_kubitschek": {
+  "arquivo": "h-juscelino_kubitschek",
+  "nome": "Juscelino Kubitschek",
+  "altura": 1.38,
+  "frente": 0,
+  "pose": 23,
+  "inclinacao": 9
+ },
+ "pedro_ludovico": {
+  "arquivo": "h-pedro_ludovico",
+  "nome": "Pedro Ludovico Teixeira",
+  "altura": 1.38,
+  "frente": 0,
+  "pose": 20,
+  "inclinacao": 6
+ },
+ "marechal_rondon": {
+  "arquivo": "h-marechal_rondon",
+  "nome": "Marechal Cândido Rondon",
+  "altura": 1.38,
+  "frente": 0,
+  "pose": 35,
+  "inclinacao": 8
+ },
+ "antonio_joao": {
+  "arquivo": "h-antonio_joao",
+  "nome": "Antônio João Ribeiro",
+  "altura": 1.38,
+  "frente": 0,
+  "pose": 49,
+  "inclinacao": 7
+ },
+ "maria_ortiz": {
+  "arquivo": "h-maria_ortiz",
+  "nome": "Maria Ortiz",
+  "altura": 1.38,
+  "frente": 0,
+  "pose": 56,
+  "inclinacao": 8
+ },
+ "tiradentes": {
+  "arquivo": "h-tiradentes",
+  "nome": "Tiradentes",
+  "altura": 1.38,
+  "frente": 0,
+  "pose": 53,
+  "inclinacao": 6
+ },
+ "arariboia": {
+  "arquivo": "h-arariboia",
+  "nome": "Arariboia",
+  "altura": 1.38,
+  "frente": 0,
+  "pose": 55,
+  "inclinacao": 5
+ },
+ "jose_bonifacio": {
+  "arquivo": "h-jose_bonifacio",
+  "nome": "José Bonifácio",
+  "altura": 1.38,
+  "frente": 0,
+  "pose": 31,
+  "inclinacao": 11
+ },
+ "barao_serro_azul": {
+  "arquivo": "h-barao_serro_azul",
+  "nome": "Barão do Serro Azul",
+  "altura": 1.38,
+  "frente": 0,
+  "pose": 26,
+  "inclinacao": 12
+ },
+ "bento_goncalves": {
+  "arquivo": "h-bento_goncalves",
+  "nome": "Bento Gonçalves",
+  "altura": 1.38,
+  "frente": 0,
+  "pose": 56,
+  "inclinacao": 6
+ },
+ "anita_garibaldi": {
+  "arquivo": "h-anita_garibaldi",
+  "nome": "Anita Garibaldi",
+  "altura": 1.38,
+  "frente": 0,
+  "pose": 54,
+  "inclinacao": -3
+ },
+ "curupira": {
+  "arquivo": "e-curupira",
+  "nome": "Curupira",
+  "altura": 1,
+  "frente": 0,
+  "pose": 42,
+  "inclinacao": 8
+ },
+ "saci": {
+  "arquivo": "e-saci",
+  "nome": "Saci-Pererê",
+  "altura": 1,
+  "frente": 0,
+  "pose": 52,
+  "inclinacao": 14
+ },
+ "iara": {
+  "arquivo": "e-iara",
+  "nome": "Iara",
+  "altura": 1,
+  "frente": 0,
+  "pose": 8,
+  "inclinacao": -3
+ },
+ "boitata": {
+  "arquivo": "e-boitata",
+  "nome": "Boitatá",
+  "altura": 1,
+  "frente": 0,
+  "pose": 62,
+  "inclinacao": 13
+ },
+ "mapinguari": {
+  "arquivo": "e-mapinguari",
+  "nome": "Mapinguari",
+  "altura": 1,
+  "frente": 0,
+  "pose": 29,
+  "inclinacao": 4
+ },
+ "boto": {
+  "arquivo": "e-boto",
+  "nome": "Boto Encantado",
+  "altura": 1,
+  "frente": 0,
+  "pose": 12,
+  "inclinacao": 4
+ },
+ "cuca": {
+  "arquivo": "e-cuca",
+  "nome": "Cuca",
+  "altura": 1,
+  "frente": 0,
+  "pose": 30,
+  "inclinacao": 4
+ },
+ "caipora": {
+  "arquivo": "e-caipora",
+  "nome": "Caipora",
+  "altura": 1,
+  "frente": 0,
+  "pose": 63,
+  "inclinacao": 4
+ },
+ "guerreiro_borduna": {
+  "arquivo": "u-guerreiro_borduna",
+  "nome": "Guerreiro de Borduna",
+  "altura": 1.18,
+  "frente": 0,
+  "pose": 30,
+  "inclinacao": 7
+ },
+ "arqueiro": {
+  "arquivo": "u-arqueiro",
+  "nome": "Arqueiro",
+  "altura": 1.18,
+  "frente": 0,
+  "pose": 11,
+  "inclinacao": 4
+ },
+ "canoa": {
+  "arquivo": "u-canoa",
+  "nome": "Canoa (Ubá)",
+  "altura": 0.46,
+  "frente": -90,
+  "pose": 55,
+  "inclinacao": 8
+ },
+ "batedor": {
+  "arquivo": "u-batedor",
+  "nome": "Batedor",
+  "altura": 1.18,
+  "frente": 0,
+  "pose": 62,
+  "inclinacao": 6
+ },
+ "colono": {
+  "arquivo": "u-colono",
+  "nome": "Colono",
+  "altura": 1.18,
+  "frente": 0,
+  "pose": 60,
+  "inclinacao": 0
+ },
+ "trabalhador": {
+  "arquivo": "u-trabalhador",
+  "nome": "Trabalhador",
+  "altura": 1.18,
+  "frente": 0,
+  "pose": 45,
+  "inclinacao": 9
+ },
+ "guerreiro_serigy": {
+  "arquivo": "u-guerreiro_serigy",
+  "nome": "Guerreiro de Serigy",
+  "altura": 1.18,
+  "frente": 0,
+  "pose": 28,
+  "inclinacao": 4
+ },
+ "arqueiro_potiguar": {
+  "arquivo": "u-arqueiro_potiguar",
+  "nome": "Arqueiro Potiguar",
+  "altura": 1.18,
+  "frente": 0,
+  "pose": 31,
+  "inclinacao": 7
+ },
+ "canoa_manao": {
+  "arquivo": "u-canoa_manao",
+  "nome": "Canoa de Guerra Manaó",
+  "altura": 0.8,
+  "frente": -90,
+  "pose": 59,
+  "inclinacao": 7
+ },
+ "canoeiro_araguaia": {
+  "arquivo": "u-canoeiro_araguaia",
+  "nome": "Canoeiro do Araguaia",
+  "altura": 0.8,
+  "frente": -90,
+  "pose": 59,
+  "inclinacao": 5
+ },
+ "jangadeiro": {
+  "arquivo": "u-jangadeiro",
+  "nome": "Jangadeiro",
+  "altura": 1.1,
+  "frente": 0,
+  "pose": 44,
+  "inclinacao": 16
+ },
+ "candango": {
+  "arquivo": "u-candango",
+  "nome": "Candango",
+  "altura": 1.18,
+  "frente": 0,
+  "pose": 39,
+  "inclinacao": 7
+ },
+ "lanceiro": {
+  "arquivo": "u-lanceiro",
+  "nome": "Lanceiro",
+  "altura": 1.18,
+  "frente": 0,
+  "pose": 49,
+  "inclinacao": 3
+ },
+ "besteiro": {
+  "arquivo": "u-besteiro",
+  "nome": "Besteiro",
+  "altura": 1.18,
+  "frente": 0,
+  "pose": 7,
+  "inclinacao": 7
+ },
+ "batedor_montado": {
+  "arquivo": "u-batedor_montado",
+  "nome": "Batedor Montado",
+  "altura": 1.31,
+  "frente": 0,
+  "pose": 74,
+  "inclinacao": 8
+ },
+ "ariete": {
+  "arquivo": "u-ariete",
+  "nome": "Aríete",
+  "altura": 0.8,
+  "frente": 90,
+  "pose": 59,
+  "inclinacao": 12
+ },
+ "caravela": {
+  "arquivo": "u-caravela",
+  "nome": "Caravela",
+  "altura": 1.15,
+  "frente": 90,
+  "pose": 60,
+  "inclinacao": 5
+ },
+ "tropa_mulas": {
+  "arquivo": "u-tropa_mulas",
+  "nome": "Tropa de Mulas",
+  "altura": 0.98,
+  "frente": 0,
+  "pose": 57,
+  "inclinacao": 16
+ },
+ "terco_henriques": {
+  "arquivo": "u-terco_henriques",
+  "nome": "Terço dos Henriques",
+  "altura": 1.18,
+  "frente": 0,
+  "pose": 25,
+  "inclinacao": 1
+ },
+ "vaqueiro_jenipapo": {
+  "arquivo": "u-vaqueiro_jenipapo",
+  "nome": "Vaqueiro do Jenipapo",
+  "altura": 1.18,
+  "frente": 0,
+  "pose": 30,
+  "inclinacao": 5
+ },
+ "guarnicao_macapa": {
+  "arquivo": "u-guarnicao_macapa",
+  "nome": "Guarnição de Macapá",
+  "altura": 1.18,
+  "frente": 0,
+  "pose": 22,
+  "inclinacao": 5
+ },
+ "cabano": {
+  "arquivo": "u-cabano",
+  "nome": "Cabano",
+  "altura": 1.18,
+  "frente": 0,
+  "pose": 29,
+  "inclinacao": 6
+ },
+ "guerreiro_palmares": {
+  "arquivo": "u-guerreiro_palmares",
+  "nome": "Guerreiro de Palmares",
+  "altura": 1.18,
+  "frente": 0,
+  "pose": 36,
+  "inclinacao": 7
+ },
+ "balaio": {
+  "arquivo": "u-balaio",
+  "nome": "Balaio",
+  "altura": 1.18,
+  "frente": 0,
+  "pose": 46,
+  "inclinacao": 6
+ },
+ "terco_insurreicao": {
+  "arquivo": "u-terco_insurreicao",
+  "nome": "Terço da Insurreição",
+  "altura": 1.18,
+  "frente": 0,
+  "pose": 2,
+  "inclinacao": 10
+ },
+ "moncao_sp": {
+  "arquivo": "u-moncao_sp",
+  "nome": "Monção",
+  "altura": 1.18,
+  "frente": 0,
+  "pose": 28,
+  "inclinacao": 3
+ },
+ "seringueiro_armado": {
+  "arquivo": "u-seringueiro_armado",
+  "nome": "Seringueiro Armado",
+  "altura": 1.18,
+  "frente": 0,
+  "pose": 14,
+  "inclinacao": 6
+ },
+ "miliciano_capixaba": {
+  "arquivo": "u-miliciano_capixaba",
+  "nome": "Miliciano Capixaba",
+  "altura": 1.18,
+  "frente": 0,
+  "pose": 33,
+  "inclinacao": 8
+ },
+ "cavaleiro_guaicuru": {
+  "arquivo": "u-cavaleiro_guaicuru",
+  "nome": "Cavaleiro Guaicuru",
+  "altura": 1.31,
+  "frente": 0,
+  "pose": 71,
+  "inclinacao": 3
+ },
+ "vaqueiro_lavrado": {
+  "arquivo": "u-vaqueiro_lavrado",
+  "nome": "Vaqueiro do Lavrado",
+  "altura": 1.31,
+  "frente": 0,
+  "pose": 63,
+  "inclinacao": 4
+ },
+ "tropeiro_goiano": {
+  "arquivo": "u-tropeiro_goiano",
+  "nome": "Tropeiro Goiano",
+  "altura": 1.31,
+  "frente": 0,
+  "pose": 60,
+  "inclinacao": 5
+ },
+ "tropeiro_pr": {
+  "arquivo": "u-tropeiro_pr",
+  "nome": "Tropeiro dos Pinhais",
+  "altura": 1.31,
+  "frente": 0,
+  "pose": 55,
+  "inclinacao": 2
+ },
+ "lanchao_juliano": {
+  "arquivo": "u-lanchao_juliano",
+  "nome": "Lanchão Juliano",
+  "altura": 1.05,
+  "frente": 90,
+  "pose": 53,
+  "inclinacao": 9
+ },
+ "comissao_rondon": {
+  "arquivo": "u-comissao_rondon",
+  "nome": "Comissão Rondon",
+  "altura": 1.18,
+  "frente": 0,
+  "pose": 51,
+  "inclinacao": 2
+ },
+ "terco_ordenancas": {
+  "arquivo": "u-terco_ordenancas",
+  "nome": "Terço de Ordenanças",
+  "altura": 1.18,
+  "frente": 0,
+  "pose": 43,
+  "inclinacao": 3
+ },
+ "arcabuzeiro": {
+  "arquivo": "u-arcabuzeiro",
+  "nome": "Arcabuzeiro",
+  "altura": 1.18,
+  "frente": 0,
+  "pose": 17,
+  "inclinacao": 18
+ },
+ "dragao": {
+  "arquivo": "u-dragao",
+  "nome": "Dragão",
+  "altura": 1.31,
+  "frente": 0,
+  "pose": 60,
+  "inclinacao": 11
+ },
+ "bombarda": {
+  "arquivo": "u-bombarda",
+  "nome": "Bombarda",
+  "altura": 0.66,
+  "frente": 90,
+  "pose": 52,
+  "inclinacao": 8
+ },
+ "nau": {
+  "arquivo": "u-nau",
+  "nome": "Nau",
+  "altura": 1.12,
+  "frente": 90,
+  "pose": 69,
+  "inclinacao": 7
+ },
+ "galeao": {
+  "arquivo": "u-galeao",
+  "nome": "Galeão",
+  "altura": 1.24,
+  "frente": 90,
+  "pose": 103,
+  "inclinacao": 7
+ },
+ "barcaca": {
+  "arquivo": "u-barcaca",
+  "nome": "Barcaça",
+  "altura": 0.8,
+  "frente": 90,
+  "pose": 40,
+  "inclinacao": 5
+ },
+ "guarda_territorial": {
+  "arquivo": "u-guarda_territorial",
+  "nome": "Guarda Territorial",
+  "altura": 1.18,
+  "frente": 0,
+  "pose": 8,
+  "inclinacao": 3
+ },
+ "batalhao_periquitos": {
+  "arquivo": "u-batalhao_periquitos",
+  "nome": "Batalhão dos Periquitos",
+  "altura": 1.18,
+  "frente": 0,
+  "pose": 28,
+  "inclinacao": 8
+ },
+ "fuzileiro_naval": {
+  "arquivo": "u-fuzileiro_naval",
+  "nome": "Fuzileiro Naval",
+  "altura": 1.18,
+  "frente": 0,
+  "pose": 8,
+  "inclinacao": 13
+ },
+ "dragoes_minas": {
+  "arquivo": "u-dragoes_minas",
+  "nome": "Dragões de Minas",
+  "altura": 1.31,
+  "frente": 0,
+  "pose": 62,
+  "inclinacao": 7
+ },
+ "lanceiro_negro": {
+  "arquivo": "u-lanceiro_negro",
+  "nome": "Lanceiro Negro",
+  "altura": 1.31,
+  "frente": 0,
+  "pose": 60,
+  "inclinacao": 0
+ },
+ "fuzileiro": {
+  "arquivo": "u-fuzileiro",
+  "nome": "Fuzileiro",
+  "altura": 1.18,
+  "frente": 0,
+  "pose": 26,
+  "inclinacao": 7
+ },
+ "cacador": {
+  "arquivo": "u-cacador",
+  "nome": "Caçador",
+  "altura": 1.18,
+  "frente": 0,
+  "pose": 45,
+  "inclinacao": 9
+ },
+ "lanceiro_cavalo": {
+  "arquivo": "u-lanceiro_cavalo",
+  "nome": "Lanceiro a Cavalo",
+  "altura": 1.31,
+  "frente": 0,
+  "pose": 60,
+  "inclinacao": 3
+ },
+ "canhao_campanha": {
+  "arquivo": "u-canhao_campanha",
+  "nome": "Canhão de Campanha",
+  "altura": 0.7,
+  "frente": 90,
+  "pose": 61,
+  "inclinacao": 3
+ },
+ "fragata": {
+  "arquivo": "u-fragata",
+  "nome": "Fragata",
+  "altura": 1.22,
+  "frente": 90,
+  "pose": 49,
+  "inclinacao": 3
+ },
+ "engenheiro": {
+  "arquivo": "u-engenheiro",
+  "nome": "Engenheiro",
+  "altura": 1.18,
+  "frente": 0,
+  "pose": 52,
+  "inclinacao": 6
+ },
+ "voluntario_patria": {
+  "arquivo": "u-voluntario_patria",
+  "nome": "Voluntário da Pátria",
+  "altura": 1.18,
+  "frente": 0,
+  "pose": 27,
+  "inclinacao": 17
+ },
+ "atirador": {
+  "arquivo": "u-atirador",
+  "nome": "Atirador",
+  "altura": 1.18,
+  "frente": 0,
+  "pose": 2,
+  "inclinacao": 4
+ },
+ "cavalaria_ligeira": {
+  "arquivo": "u-cavalaria_ligeira",
+  "nome": "Cavalaria Ligeira",
+  "altura": 1.31,
+  "frente": 0,
+  "pose": 58,
+  "inclinacao": 4
+ },
+ "artilharia_unit": {
+  "arquivo": "u-artilharia_unit",
+  "nome": "Artilharia",
+  "altura": 0.68,
+  "frente": 90,
+  "pose": 45,
+  "inclinacao": 1
+ },
+ "canhoneira_fluvial": {
+  "arquivo": "u-canhoneira_fluvial",
+  "nome": "Canhoneira Fluvial",
+  "altura": 0.86,
+  "frente": 90,
+  "pose": -49,
+  "inclinacao": 0
+ },
+ "couracado": {
+  "arquivo": "u-couracado",
+  "nome": "Couraçado",
+  "altura": 0.85,
+  "frente": 90,
+  "pose": 45,
+  "inclinacao": 0
+ },
+ "submarino": {
+  "arquivo": "u-submarino",
+  "nome": "Submarino",
+  "altura": 0.72,
+  "frente": 90,
+  "pose": 44,
+  "inclinacao": 6
+ },
+ "trem_suprimentos": {
+  "arquivo": "u-trem_suprimentos",
+  "nome": "Trem de Suprimentos",
+  "altura": 0.62,
+  "frente": 90,
+  "pose": 46,
+  "inclinacao": 1
+ },
+ "infantaria_selva": {
+  "arquivo": "u-infantaria_selva",
+  "nome": "Infantaria de Selva",
+  "altura": 1.18,
+  "frente": 0,
+  "pose": 44,
+  "inclinacao": 5
+ },
+ "morteiro": {
+  "arquivo": "u-morteiro",
+  "nome": "Morteiro",
+  "altura": 1.18,
+  "frente": 0,
+  "pose": 62,
+  "inclinacao": 9
+ },
+ "blindado": {
+  "arquivo": "u-blindado",
+  "nome": "Blindado",
+  "altura": 0.62,
+  "frente": 90,
+  "pose": 42,
+  "inclinacao": 3
+ },
+ "artilharia_pesada": {
+  "arquivo": "u-artilharia_pesada",
+  "nome": "Artilharia Pesada",
+  "altura": 0.88,
+  "frente": 90,
+  "pose": 45,
+  "inclinacao": 0
+ },
+ "corveta": {
+  "arquivo": "u-corveta",
+  "nome": "Corveta",
+  "altura": 0.86,
+  "frente": 90,
+  "pose": 41,
+  "inclinacao": 4
+ },
+ "destroier": {
+  "arquivo": "u-destroier",
+  "nome": "Destróier",
+  "altura": 0.88,
+  "frente": 90,
+  "pose": 35,
+  "inclinacao": 5
+ },
+ "porta_avioes": {
+  "arquivo": "u-porta_avioes",
+  "nome": "Porta-Aviões",
+  "altura": 0.76,
+  "frente": 90,
+  "pose": 28,
+  "inclinacao": 12
+ }
+}
