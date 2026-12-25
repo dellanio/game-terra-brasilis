@@ -74,3 +74,7 @@ Os mapas de normal e rugosidade não vêm de terceiros: são gerados em código 
 | `public/assets/units/portraits/*.webp` | Renderizações dos modelos do próprio jogo listados neste arquivo | Terra Brasilis | A mesma dos modelos de origem |
 
 Modificações aplicadas: só o contorno de cada ícone foi mantido e a cor passou a ser definida pela interface.
+
+### Terreno procedural (sem asset de terceiros)
+
+Hexágonos, colinas, serras e a folha de mapa do terreno nunca visto são geometria e desenho feitos em código neste repositório (`src/render/TileGeometry.ts`, `src/render/MountainModels.ts` e `src/render/UnknownMap.ts`). **Sem uso desde 25/12/2026:** os GLBs e atlas de relevo do KayKit Medieval Hexagon Pack (Fase 1, acima); o jogo não os carrega mais.

@@ -54,7 +54,6 @@ export function buildCoastDistanceTexture(
   minZ: number,
   maxZ: number,
   resolution = 160,
-  extraSolidCenters?: ReadonlyArray<{ x: number; z: number }>,
 ): WaterDistanceFieldResult {
   const pad = 6.0
   const bMinX = minX - pad
@@ -72,22 +71,14 @@ export function buildCoastDistanceTexture(
   for (const t of tiles) {
     const { x, z } = axialToWorld(t, hexRadius)
     const fog = viewerFog ? (viewerFog[`${t.q},${t.r}`] ?? 0) : 2
+    // O nunca visto não faz praia: a folha de mapa cobre a água e a espuma inventaria uma costa ali
+    if (fog === 0) continue
     if (t.biome !== 'agua') {
-      // Terra explorada/visível ou borda elevada inexplorada também cria espuma na linha d'água
-      solidCenters.push({ x, z, isLand: fog > 0 })
-    } else if (fog === 0) {
-      // Tiles inexplorados sobre o mar também têm relevo de névoa/pedra; mantém água limpa fora deles
-      solidCenters.push({ x, z, isLand: false })
+      solidCenters.push({ x, z, isLand: true })
     } else {
       exploredWaterCenters.push({ x, z })
     }
   }
-  if (extraSolidCenters) {
-    for (const ec of extraSolidCenters) {
-      solidCenters.push({ x: ec.x, z: ec.z, isLand: false })
-    }
-  }
-
   // Grade espacial simples para lookup O(1) de tiles próximos durante geração (leva ~2ms!)
   const cellSize = 3.0
   const gridCols = Math.max(1, Math.ceil(spanX / cellSize))

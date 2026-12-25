@@ -10,7 +10,6 @@ import { HEX_RADIUS, MapMesh } from './MapMesh'
 import type { HighlightSet, LensMode, LensYieldEntry } from './MapMesh'
 import { VfxSystem } from './VfxSystem'
 import { SUN_COLOR, SUN_DIR, SUN_OFFSET } from './lighting'
-import { GltfLibrary } from './assets/GltfLibrary'
 import { PostProcessingPipeline } from './PostProcessingPipeline'
 import type { PostEffectsStatus } from './PostProcessingPipeline'
 import { HAZE_COLOR, installAtmosphere } from './pbr/atmosphere'
@@ -141,8 +140,7 @@ export class SceneManager {
   readonly renderer: THREE.WebGLRenderer
   readonly scene = new THREE.Scene()
   readonly camera: THREE.PerspectiveCamera
-  readonly gltfLibrary = new GltfLibrary()
-  readonly mapMesh = new MapMesh(this.gltfLibrary)
+  readonly mapMesh = new MapMesh()
   readonly entityRenderer = new EntityRenderer()
   readonly cloudSystem = new CloudSystem()
   readonly vfxSystem = new VfxSystem()
@@ -304,15 +302,6 @@ export class SceneManager {
 
     this.bindEvents()
     this.updateCameraTransform()
-
-    // Pré-carregar tiles e relevo GLB (Fase 1) em segundo plano sem bloquear o menu
-    this.mapMesh.preloadPhase1Assets(() => {
-      if (this.lastSyncArgs) {
-        const { state, viewerPlayerId, data, highlights } = this.lastSyncArgs
-        this.mapMesh.rebuild(state, viewerPlayerId, data)
-        this.mapMesh.updateHighlights(state, highlights)
-      }
-    })
 
     // Momentos da cidade (conquista, mudança de era, obra pronta) e fumaça das cidades feridas
     this.entityRenderer.onStepLanded = (id, pos) => this.landUnit(id, pos)
@@ -952,7 +941,6 @@ export class SceneManager {
     this.postPipeline.dispose()
     this.cloudSystem.dispose()
     this.vfxSystem.dispose()
-    this.gltfLibrary.dispose()
     if (this.envRenderTarget) {
       this.envRenderTarget.dispose()
       this.envRenderTarget = null

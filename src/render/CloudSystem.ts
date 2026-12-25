@@ -1,126 +1,10 @@
 import * as THREE from 'three'
-import { axialToWorld, hexKey, hexNeighbors } from '../core/hex'
+import { axialToWorld, hexKey } from '../core/hex'
 import type { HexKey } from '../core/hex'
 import type { GameState } from '../core/types'
 import { HEX_RADIUS } from './MapMesh'
-import { SUN_DIR } from './lighting'
 
 export type CloudQuality = 'baixa' | 'media' | 'alta'
-
-/**
- * Névoa volumétrica barata em planos/sprites horizontais e levemente inclinados
- * com ruído procedural orgânico (substitui esferas/hexágonos lisos por neblina real
- * com bordas esfumadas e iluminação quente de sol baixo).
- */
-const VOLUMETRIC_MIST_VERTEX = /* glsl */ `
-  attribute float aPhase;
-  attribute float aLayer;
-  attribute float aFrontier;
-  uniform float uTime;
-  varying vec2 vUv;
-  varying vec3 vWorldPos;
-  varying float vPhase;
-  varying float vLayer;
-  varying float vFrontier;
-
-  void main() {
-    vUv = uv;
-    vPhase = aPhase;
-    vLayer = aLayer;
-    vFrontier = aFrontier;
-
-    vec4 wp = modelMatrix * instanceMatrix * vec4(position, 1.0);
-    // Deriva lenta e respiração orgânica da névoa com os ventos alísios
-    float drift = uTime * (0.24 + aLayer * 0.12);
-    wp.x += sin(drift + aPhase * 6.2831) * (0.14 + aLayer * 0.10);
-    wp.z += cos(drift * 0.82 + aPhase * 4.71) * (0.12 + aLayer * 0.08);
-    wp.y += sin(uTime * 0.55 + aPhase * 6.2831 + wp.x * 0.25) * 0.055;
-
-    vWorldPos = wp.xyz;
-    gl_Position = projectionMatrix * viewMatrix * wp;
-  }
-`
-
-const VOLUMETRIC_MIST_FRAGMENT = /* glsl */ `
-  uniform float uTime;
-  uniform vec3 uSunDir;
-  uniform vec3 uMistWarmColor;
-  uniform vec3 uMistShadowColor;
-  varying vec2 vUv;
-  varying vec3 vWorldPos;
-  varying float vPhase;
-  varying float vLayer;
-  varying float vFrontier;
-
-  float mHash(vec2 p) {
-    p = fract(p * vec2(127.1, 311.7));
-    p += dot(p, p + 37.2);
-    return fract(p.x * p.y);
-  }
-
-  float mNoise(vec2 p) {
-    vec2 i = floor(p);
-    vec2 f = fract(p);
-    f = f * f * (3.0 - 2.0 * f);
-    return mix(
-      mix(mHash(i), mHash(i + vec2(1.0, 0.0)), f.x),
-      mix(mHash(i + vec2(0.0, 1.0)), mHash(i + vec2(1.0, 1.0)), f.x),
-      f.y
-    );
-  }
-
-  float mFbm(vec2 p) {
-    float v = 0.0;
-    float a = 0.56;
-    mat2 rot = mat2(0.8, 0.6, -0.6, 0.8);
-    for (int i = 0; i < 2; i++) {
-      v += a * mNoise(p);
-      p = rot * p * 2.04;
-      a *= 0.44;
-    }
-    return v;
-  }
-
-  void main() {
-    // Máscara radial perfeitamente suave (zero quina de quad!)
-    vec2 centered = (vUv - 0.5) * 2.0;
-    float radialDist = length(centered);
-    if (radialDist >= 1.0) discard;
-    float radialMask = pow(1.0 - smoothstep(0.08, 1.0, radialDist), 1.45);
-
-    // Ruído em world-space contínuo entre tiles vizinhos -> parece lençol contínuo de névoa real!
-    vec2 wind = vec2(uTime * 0.11, -uTime * 0.075);
-    vec2 p1 = vWorldPos.xz * 0.52 + wind + vec2(vLayer * 3.7, vLayer * 1.9);
-    vec2 p2 = vWorldPos.xz * 1.18 - wind * 0.8 + vec2(vPhase * 5.1, -vPhase * 2.9);
-    float nMacro = mFbm(p1);
-    float nDetail = mNoise(p2);
-    float density = nMacro * 0.68 + nDetail * 0.32;
-
-    // Recorte orgânico de nuvem/neblina: bordas esfumadas e nuvens quebradas na fronteira
-    float threshold = mix(0.16, 0.24, vFrontier);
-    float wisp = smoothstep(threshold, 0.70, density);
-    float alpha = radialMask * wisp;
-
-    // Camada superior mais leve e translúcida; fronteira mais suave para misturar com floresta/pedra
-    // Reforma 4X: névoa discreta e sépia sobre o papel de mapa escuro (o desconhecido não pode ser a área mais clara)
-    float layerAlpha = mix(0.46, 0.34, vLayer);
-    alpha *= mix(layerAlpha, layerAlpha * 0.92, vFrontier);
-    if (alpha < 0.015) discard;
-
-    // Iluminação volumétrica barata: gradiente direcional na direção do sol baixo (self-shadowing falso!)
-    vec2 sunXZ = normalize(uSunDir.xz);
-    float nSunShift = mNoise(p1 + sunXZ * 0.32);
-    float sunLit = clamp((density - nSunShift) * 1.95 + 0.50 + vLayer * 0.26, 0.0, 1.0);
-
-    vec3 col = mix(uMistShadowColor, uMistWarmColor, smoothstep(0.18, 0.88, sunLit));
-    // Realce quente nas cristas de névoa iluminadas pelo sol baixo
-    col += vec3(0.05, 0.038, 0.02) * smoothstep(0.56, 0.96, sunLit) * (0.45 + 0.55 * vLayer);
-
-    gl_FragColor = vec4(col, alpha);
-    #include <tonemapping_fragment>
-    #include <colorspace_fragment>
-  }
-`
 
 const SKY_CLOUD_VERTEX = /* glsl */ `
   uniform float uTime;
@@ -224,19 +108,10 @@ function createSoftCloudSpriteTexture(rgbaCenter: string, rgbaMid: string): THRE
 export class CloudSystem {
   readonly group = new THREE.Group()
 
-  private fogBankGroup = new THREE.Group()
   private partingGroup = new THREE.Group()
   private skyCloudGroup = new THREE.Group()
   private skyShadowGroup = new THREE.Group()
 
-  private fogMistMesh: THREE.InstancedMesh | null = null
-  private fogUniforms = {
-    uTime: { value: 0 },
-    uSunDir: { value: SUN_DIR.clone() },
-    // Cores em espaço linear para névoa quente sob sol baixo ACESFilmic
-    uMistWarmColor: { value: new THREE.Color(0.4, 0.32, 0.21) },
-    uMistShadowColor: { value: new THREE.Color(0.17, 0.13, 0.08) },
-  }
   private skyUniforms = {
     uTime: { value: 0 },
     uOpacity: { value: 0.22 },
@@ -249,20 +124,18 @@ export class CloudSystem {
   private partingWisps: PartingWisp[] = []
 
   private prevFogZero = new Set<HexKey>()
-  private lastFogEntries: Array<{ key: HexKey; x: number; z: number; q: number; r: number; isFrontier: boolean; isMapEdge: boolean }> = []
   private lastMapSignature = ''
   private quality: CloudQuality = 'alta'
   private bounds = { minX: -12, maxX: 38, minZ: -12, maxZ: 38 }
 
   constructor() {
-    this.group.add(this.fogBankGroup, this.partingGroup, this.skyShadowGroup, this.skyCloudGroup)
+    this.group.add(this.partingGroup, this.skyShadowGroup, this.skyCloudGroup)
   }
 
   setQuality(quality: CloudQuality): void {
     if (this.quality === quality) return
     this.quality = quality
     this.rebuildSkyClouds()
-    this.rebuildFogBank(this.lastFogEntries)
   }
 
   sync(state: GameState, viewerPlayerId: string): void {
@@ -290,29 +163,11 @@ export class CloudSystem {
     }
 
     const currentFogZero = new Set<HexKey>()
-    const fogEntries: Array<{
-      key: HexKey
-      x: number
-      z: number
-      q: number
-      r: number
-      isFrontier: boolean
-      isMapEdge: boolean
-    }> = []
-
     for (const tile of tiles) {
       const key = hexKey(tile.q, tile.r)
       const vis = viewer ? (viewer.fog[key] ?? 0) : 2
       if (vis === 0) {
         currentFogZero.add(key)
-        const neighbors = hexNeighbors(tile)
-        const isMapEdge = neighbors.some(nb => !state.tiles[hexKey(nb.q, nb.r)])
-        const isFrontier = neighbors.some(nb => {
-          const nk = hexKey(nb.q, nb.r)
-          return Boolean(state.tiles[nk]) && (viewer ? (viewer.fog[nk] ?? 0) : 2) > 0
-        })
-        const { x, z } = axialToWorld(tile, HEX_RADIUS)
-        fogEntries.push({ key, x, z, q: tile.q, r: tile.r, isFrontier, isMapEdge })
       }
     }
 
@@ -333,12 +188,9 @@ export class CloudSystem {
 
     this.prevFogZero = currentFogZero
     this.lastMapSignature = mapSig
-    this.lastFogEntries = fogEntries
-    this.rebuildFogBank(fogEntries)
   }
 
   update(dt: number): void {
-    this.fogUniforms.uTime.value += dt
     this.skyUniforms.uTime.value += dt
 
     const pad = 10
@@ -383,7 +235,6 @@ export class CloudSystem {
   }
 
   dispose(): void {
-    this.clearFogBank()
     this.clearSkyClouds()
     for (const p of this.partingWisps) {
       this.partingGroup.remove(p.mesh)
@@ -430,129 +281,6 @@ export class CloudSystem {
         maxAge: 0.8 + Math.random() * 0.35,
         baseScale,
       })
-    }
-  }
-
-  private rebuildFogBank(
-    entries: Array<{ key: HexKey; x: number; z: number; q: number; r: number; isFrontier: boolean; isMapEdge: boolean }>,
-  ): void {
-    this.clearFogBank()
-    if (entries.length === 0) return
-
-    // Em qualidade baixa, apenas 1 camada esparsa; média/alta, 2 camadas volumétricas suaves
-    // Deixa os tiles de pedra clara nas bordas mais visíveis e envolve o interior inexplorado em névoa real
-    const layersPerTile = this.quality === 'baixa' ? 1 : 2
-    const filtered = entries.filter(e => {
-      if (this.quality === 'baixa') return e.isFrontier || ((Math.abs(e.q + e.r) % 2) === 0)
-      return true
-    })
-    if (filtered.length === 0) return
-
-    // Evita sobreposição excessiva no interior: coloca 1 plano grande por tile + 1 camada extra elevada na fronteira e em 55% do interior
-    const planes: Array<{
-      x: number
-      y: number
-      z: number
-      scaleX: number
-      scaleY: number
-      rotX: number
-      rotY: number
-      rotZ: number
-      phase: number
-      layer: number
-      frontier: number
-    }> = []
-
-    for (const e of filtered) {
-      const h1 = hash2d(e.q, e.r, 1)
-      const h2 = hash2d(e.q, e.r, 2)
-      const h3 = hash2d(e.q, e.r, 3)
-
-      // Nas pedras da margem externa da água (isMapEdge && !isFrontier), névoa bem leve para mostrar a moldura de pedras!
-      const edgeScale = e.isMapEdge ? 0.72 : 1.0
-
-      // Camada 0: lençol baixo macio que esconde as emendas dos hexágonos inexplorados
-      if (!e.isMapEdge) {
-        planes.push({
-          x: e.x + (h1 - 0.5) * 0.42,
-          y: 0.54 + h2 * 0.14 + (e.isFrontier ? 0.04 : 0.08),
-          z: e.z + (h2 - 0.5) * 0.42,
-          scaleX: (3.05 + h3 * 0.85) * edgeScale,
-          scaleY: (2.85 + h1 * 0.85) * edgeScale,
-          rotX: -Math.PI / 2 + (h1 - 0.5) * 0.16,
-          rotY: 0,
-          rotZ: h3 * Math.PI * 2,
-          phase: h1,
-          layer: 0.0,
-          frontier: e.isFrontier ? 1.0 : 0.0,
-        })
-      }
-
-      // Camada 1: planos elevados inclinados (volume fofo na fronteira e interior)
-      if (layersPerTile >= 2 && (e.isFrontier || h2 > 0.25) && !e.isMapEdge) {
-        planes.push({
-          x: e.x + (h2 - 0.5) * 0.55,
-          y: 0.84 + h3 * 0.24,
-          z: e.z + (h3 - 0.5) * 0.55,
-          scaleX: 2.75 + h1 * 0.90,
-          scaleY: 2.55 + h2 * 0.80,
-          // Levemente inclinado em direção à câmera isométrica -> dá profundidade volumétrica barata!
-          rotX: -Math.PI / 2 + 0.36 + (h3 - 0.5) * 0.14,
-          rotY: (h1 - 0.5) * 0.28,
-          rotZ: h2 * Math.PI * 2,
-          phase: h2,
-          layer: 1.0,
-          frontier: e.isFrontier ? 1.0 : 0.0,
-        })
-      }
-    }
-
-    if (planes.length === 0) return
-
-    const geo = this.sharedPlaneGeo.clone()
-    const phases = new Float32Array(planes.length)
-    const layers = new Float32Array(planes.length)
-    const frontiers = new Float32Array(planes.length)
-
-    const mat = new THREE.ShaderMaterial({
-      vertexShader: VOLUMETRIC_MIST_VERTEX,
-      fragmentShader: VOLUMETRIC_MIST_FRAGMENT,
-      uniforms: this.fogUniforms,
-      transparent: true,
-      depthWrite: false,
-      side: THREE.DoubleSide,
-    })
-
-    this.fogMistMesh = new THREE.InstancedMesh(geo, mat, planes.length)
-    this.fogMistMesh.raycast = () => {}
-    this.fogMistMesh.frustumCulled = false
-    this.fogMistMesh.renderOrder = 3
-
-    const dummy = new THREE.Object3D()
-    planes.forEach((pl, idx) => {
-      dummy.position.set(pl.x, pl.y, pl.z)
-      dummy.rotation.set(pl.rotX, pl.rotY, pl.rotZ)
-      dummy.scale.set(pl.scaleX, pl.scaleY, 1)
-      dummy.updateMatrix()
-      this.fogMistMesh!.setMatrixAt(idx, dummy.matrix)
-      phases[idx] = pl.phase
-      layers[idx] = pl.layer
-      frontiers[idx] = pl.frontier
-    })
-
-    geo.setAttribute('aPhase', new THREE.InstancedBufferAttribute(phases, 1))
-    geo.setAttribute('aLayer', new THREE.InstancedBufferAttribute(layers, 1))
-    geo.setAttribute('aFrontier', new THREE.InstancedBufferAttribute(frontiers, 1))
-    this.fogMistMesh.instanceMatrix.needsUpdate = true
-    this.fogBankGroup.add(this.fogMistMesh)
-  }
-
-  private clearFogBank(): void {
-    if (this.fogMistMesh) {
-      this.fogBankGroup.remove(this.fogMistMesh)
-      this.fogMistMesh.geometry.dispose()
-      ;(this.fogMistMesh.material as THREE.Material).dispose()
-      this.fogMistMesh = null
     }
   }
 
