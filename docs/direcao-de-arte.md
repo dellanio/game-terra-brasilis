@@ -126,3 +126,15 @@ Esta revisão substitui as seções acima onde houver diferença. Comparação e
 - **Tamanho**: a interface cresce em monitores a partir de 1800 px e se reorganiza abaixo de 960 px e 720 px.
 - **Estilos**: `main.css` (tokens e controles), `hud.css` (jogo) e `menus.css` (telas e janelas).
 - **Daltonismo**: os filtros de `index.html` simulavam a deficiência; agora corrigem a cor para quem a tem.
+
+---
+
+## Terreno (25/12/2026)
+
+Comparação na mesma partida em `docs/ui/terreno-2026-12/antes-depois.jpg`.
+
+- **Serras** (`src/render/MountainModels.ts`): três formas brasileiras no lugar dos blocos. Pão de açúcar na Mata Atlântica; chapada no Cerrado e na Caatinga; crista com mata na Amazônia, no Pantanal e no Pampa.
+- **Colinas**: morros redondos com o mesmo material do hexágono. Morro com construção ou rio vira terraço.
+- **Nunca visto** (`src/render/UnknownMap.ts`): uma folha única de mapa antigo, rasgada em volta do que já foi explorado. O desenho é o mesmo em qualquer partida e não depende do terreno escondido.
+- **Rios navegáveis** (`src/render/RiverModels.ts`): leito contínuo com margem, no lugar de uma ficha azul por hexágono.
+- **Espuma**: só a terra já vista faz praia.
