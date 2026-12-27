@@ -4,7 +4,7 @@ import { RESOURCE_ICONS } from './resourceIcons'
 
 /**
  * Marcadores de recurso: um selo redondo por hexágono, virado para a câmera, com o ícone do próprio recurso.
- * O aro diz a categoria (básico, luxo ou estratégico). Todos saem num desenho só, de um atlas feito em código.
+ * O aro diz a categoria (básico, luxo ou estratégico); presente é selo dourado cheio. Todos saem num desenho só, de um atlas feito em código.
  */
 export interface ResourceSpot {
   readonly resource: string
@@ -15,8 +15,10 @@ export interface ResourceSpot {
   readonly explored: boolean
 }
 
-const RING_COLOR: Readonly<Record<string, string>> = { luxo: '#ecc468', estrategico: '#e07a5f' }
+const RING_COLOR: Readonly<Record<string, string>> = { luxo: '#ecc468', estrategico: '#e07a5f', presente: '#ecc468' }
 const RING_BASIC = '#5bc486'
+/** Id de ícone e de categoria dos presentes de exploração */
+export const GIFT_MARK = 'presente'
 const RADIUS = 0.21
 const CELL = 128
 const COLS = 5
@@ -96,15 +98,18 @@ export function createResourceMarkers(spots: readonly ResourceSpot[]): ResourceM
         float aa = fwidth(d);
         float disc = 1.0 - smoothstep(0.98 - aa, 0.98, d);
         if (disc < 0.01) discard;
-        vec3 col = vec3(0.0085, 0.0056, 0.0037);
+        // vCell.z = brilho (até 1) + 1 quando o selo é cheio
+        float solid = step(1.01, vCell.z);
+        vec3 ink = vec3(0.0085, 0.0056, 0.0037);
+        vec3 col = mix(ink, vRing, solid * (1.0 - smoothstep(0.9 - aa, 0.9, d)));
         float ring = smoothstep(0.80 - aa, 0.80, d) * (1.0 - smoothstep(0.93 - aa, 0.93, d));
-        col = mix(col, vRing, ring);
+        col = mix(col, vRing, ring * (1.0 - solid));
         vec2 uv = vP * 1.45;
         vec2 cellUv = clamp(uv * 0.5 + 0.5, 0.0, 1.0);
         vec2 grid = vec2(${COLS}.0, ${ROWS}.0);
         float icon = texture2D(uAtlas, (vec2(vCell.x, grid.y - 1.0 - vCell.y) + cellUv) / grid).r;
-        col = mix(col, vec3(0.905, 0.815, 0.645), icon * (1.0 - step(0.78, d)));
-        gl_FragColor = vec4(col * vCell.z, disc * 0.96);
+        col = mix(col, mix(vec3(0.905, 0.815, 0.645), ink, solid), icon * (1.0 - step(0.78, d)));
+        gl_FragColor = vec4(col * (vCell.z - solid), disc * 0.96);
         #include <colorspace_fragment>
       }`,
   })
@@ -112,7 +117,7 @@ export function createResourceMarkers(spots: readonly ResourceSpot[]): ResourceM
   const m = new THREE.Matrix4()
   spots.forEach((s, i) => {
     const id = Math.max(0, IDS.indexOf(s.resource))
-    cells.set([id % COLS, Math.floor(id / COLS), s.explored ? 0.55 : 1], i * 3)
+    cells.set([id % COLS, Math.floor(id / COLS), (s.explored ? 0.55 : 1) + (s.resource === GIFT_MARK ? 1 : 0)], i * 3)
     color.set(RING_COLOR[s.category ?? ''] ?? RING_BASIC)
     rings.set([color.r, color.g, color.b], i * 3)
     mesh.setMatrixAt(i, m.makeTranslation(s.x, s.y, s.z))

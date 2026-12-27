@@ -18,7 +18,7 @@ import {
   MOUNTAIN_VARIANTS,
   type MountainKind,
 } from './MountainModels'
-import { createResourceMarkers, type ResourceMarkers, type ResourceSpot } from './ResourceMarkers'
+import { createResourceMarkers, GIFT_MARK, type ResourceMarkers, type ResourceSpot } from './ResourceMarkers'
 import { buildRiverMesh } from './RiverModels'
 import { createUnknownMap, UNKNOWN_MAP_Y } from './UnknownMap'
 import {
@@ -479,6 +479,13 @@ export class MapMesh {
       this.structureGroup.add(inst)
     }
 
+    for (const gift of Object.values(state.mapGifts ?? {})) {
+      const tile = state.tiles[hexKey(gift.coord.q, gift.coord.r)]
+      const seen = viewer ? (viewer.fog[hexKey(gift.coord.q, gift.coord.r)] ?? 0) : 2
+      if (!tile || seen === 0) continue
+      const w = axialToWorld(gift.coord, HEX_RADIUS)
+      resourceSpots.push({ resource: GIFT_MARK, category: GIFT_MARK, x: w.x - 0.34, y: this.getTileSurfaceY(tile) + 0.62, z: w.z, explored: seen === 1 })
+    }
     this.resourceMarkers = createResourceMarkers(resourceSpots)
     if (this.resourceMarkers) {
       this.resourceMarkers.setFocus(this.lensMode === 'resources')

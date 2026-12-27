@@ -574,6 +574,14 @@ export function generateMap(
 
   // Distribuição de recursos conforme bioma e relevo
   const resourceChance = mapType === 'sertao_cerrado' ? 0.31 : 0.25
+  // Peixe em terra só na margem: rio navegável no hexágono ou ao lado, ou vizinho do mar; nunca na serra
+  const canHoldFish = (tile: HexTile): boolean =>
+    tile.relief !== 'serra' &&
+    (tile.navigableRiver ||
+      hexNeighbors(tile).some(nb => {
+        const t = tiles[coordKey(nb)]
+        return Boolean(t && (t.biome === 'agua' || t.navigableRiver))
+      }))
   for (const coord of landCoords) {
     const tile = tiles[coordKey(coord)]!
     const roll = nextRandom(rng)
@@ -582,6 +590,7 @@ export function generateMap(
     const matching = data.resourceList.filter(res => {
       if (!res.biomes.includes(tile.biome)) return false
       if (res.relief && !res.relief.includes(tile.relief)) return false
+      if (res.id === 'peixe' && !canHoldFish(tile)) return false
       return true
     })
     if (matching.length > 0) {
