@@ -143,4 +143,6 @@ Este documento registra decisões tomadas onde o GDD é omisso, ambíguo ou perm
 
 ## Peixe só perto da água (27/12/2026)
 
-Em terra, o peixe só nasce em hexágono com rio navegável, vizinho de rio ou vizinho do mar, e nunca em serra (`canHoldFish` em `src/core/mapgen.ts`). O hexágono que perderia o peixe sorteia outro recurso do mesmo bioma, então o total de recursos não muda. Medido em 300 mapas de cada tipo, no mapa histórico: peixe em terra de 2,52 para 1,69 por mapa; comida dos recursos da Amazônia de 13,94 para 12,98 (−7%), com produção de 8,96 para 9,42; comida de recursos em volta de capital amazônica de 1,84 para 1,77. A mesma semente gera mapa diferente do de antes; partidas salvas não mudam.
+Em terra, o peixe só nasce em hexágono com rio navegável, vizinho de rio ou vizinho do mar, e nunca em serra (`canHoldFish` em `src/core/mapgen.ts`). O peixe que cairia longe da água vira outro recurso básico do bioma: mandioca ou madeira na Amazônia, gado no Pantanal. A escolha sai da coordenada, sem gastar sorteio, então a mesma semente gera o mesmo mapa de antes, fora esses hexágonos (conferido em 500 mapas de 5 tipos). Partidas salvas não mudam.
+
+A primeira versão sorteava qualquer recurso do bioma no lugar, o que podia dar guaraná, cacau, borracha ou nióbio à Amazônia. Em 500 partidas de IA o Norte foi de 27,2% para 30,2% das vitórias, acima da meta de 30%, e a troca passou a ser só por básico.

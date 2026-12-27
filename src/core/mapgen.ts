@@ -590,13 +590,19 @@ export function generateMap(
     const matching = data.resourceList.filter(res => {
       if (!res.biomes.includes(tile.biome)) return false
       if (res.relief && !res.relief.includes(tile.relief)) return false
-      if (res.id === 'peixe' && !canHoldFish(tile)) return false
       return true
     })
     if (matching.length > 0) {
       const pick = nextInt(rng, 0, matching.length - 1)
       rng = pick.nextState
-      tile.resource = matching[pick.value]!.id
+      const drawn = matching[pick.value]!
+      // Peixe longe da água cede o lugar a outro básico do bioma. A escolha sai da coordenada, sem gastar
+      // sorteio: o resto do mapa não muda e ninguém troca peixe por luxo ou estratégico
+      const basics = matching.filter(res => res.category === 'basico' && res.id !== 'peixe')
+      tile.resource =
+        drawn.id === 'peixe' && !canHoldFish(tile) && basics.length > 0
+          ? basics[Math.abs(coord.q * 7 + coord.r * 13) % basics.length]!.id
+          : drawn.id
     }
   }
 
