@@ -69,7 +69,7 @@ Os mapas de normal e rugosidade não vêm de terceiros: são gerados em código 
 
 | Arquivo | Origem | Autor | Licença |
 |---|---|---|---|
-| `src/ui/glyphs.ts` (ícones de jogo) | https://game-icons.net, pelo pacote de ícones publicado no npm | Lorc, Delapouite e colaboradores do game-icons.net | CC BY 3.0 (https://creativecommons.org/licenses/by/3.0/) |
+| `src/ui/glyphs.ts` e `src/render/resourceIcons.ts` (ícones de jogo) | https://game-icons.net, pelo pacote de ícones publicado no npm | Lorc, Delapouite e colaboradores do game-icons.net | CC BY 3.0 (https://creativecommons.org/licenses/by/3.0/) |
 | `src/ui/glyphs.ts` (ícones de sistema) | Phosphor Icons (https://phosphoricons.com) | Phosphor Icons | MIT, Copyright (c) 2020 Phosphor Icons |
 | `public/assets/units/portraits/*.webp` | Renderizações dos modelos do próprio jogo listados neste arquivo | Terra Brasilis | A mesma dos modelos de origem |
 

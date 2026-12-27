@@ -52,6 +52,56 @@ const HP_BAR_MIN_TOP = 0.86
 /** Segundos parada antes de a peça voltar à pose de descanso */
 const REST_TURN_DELAY = 0.7
 
+type HpBarUniforms = { uRatio: { value: number }; uColor: { value: THREE.Color } }
+type HpBar = THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial & { uniforms: HpBarUniforms }>
+
+const HP_BAR_W = 0.72
+const HP_BAR_H = 0.118
+
+/** Barra de vida numa peça só: trilho escuro de pontas redondas, um fio de contorno e a parte cheia */
+function createHpBar(): HpBar {
+  const uniforms: HpBarUniforms = { uRatio: { value: 1 }, uColor: { value: new THREE.Color(UNIT_HP_COLORS.high) } }
+  const mat = new THREE.ShaderMaterial({
+    uniforms,
+    transparent: true,
+    depthTest: false,
+    depthWrite: false,
+    toneMapped: false,
+    vertexShader: /* glsl */ `
+      varying vec2 vP;
+      void main() {
+        vP = position.xy;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }`,
+    fragmentShader: /* glsl */ `
+      uniform float uRatio;
+      uniform vec3 uColor;
+      varying vec2 vP;
+      const vec2 HALF = vec2(${(HP_BAR_W / 2).toFixed(4)}, ${(HP_BAR_H / 2).toFixed(4)});
+      float pill(vec2 p, vec2 h) {
+        return length(vec2(max(abs(p.x) - h.x + h.y, 0.0), p.y)) - h.y;
+      }
+      void main() {
+        float aa = max(fwidth(vP.x), fwidth(vP.y));
+        float body = 1.0 - smoothstep(-aa, 0.0, pill(vP, HALF));
+        if (body < 0.01) discard;
+        vec2 inner = HALF - 0.02;
+        float track = 1.0 - smoothstep(-aa, 0.0, pill(vP, inner));
+        float edge = mix(-inner.x, inner.x, uRatio);
+        float fill = track * (1.0 - smoothstep(edge - aa, edge, vP.x));
+        vec3 col = mix(vec3(0.0085, 0.0056, 0.0037), vec3(0.045, 0.03, 0.021), track);
+        col = mix(col, uColor * mix(0.8, 1.08, smoothstep(-inner.y, inner.y, vP.y)), fill);
+        gl_FragColor = vec4(col, body * 0.94);
+        #include <colorspace_fragment>
+      }`,
+  })
+  const bar = new THREE.Mesh(new THREE.PlaneGeometry(HP_BAR_W, HP_BAR_H), mat) as unknown as HpBar
+  bar.renderOrder = 15
+  bar.raycast = () => {}
+  markAsOverlay(bar)
+  return bar
+}
+
 interface UnitAction {
   kind: UnitAnimation
   t: number
@@ -89,8 +139,7 @@ interface UnitBuild {
   bodyGroup: THREE.Group
   modelGroup: THREE.Group
   statusRing: THREE.Mesh
-  hpBarBg: THREE.Mesh
-  hpBarFill: THREE.Mesh
+  hpBar: HpBar
   fortShield: THREE.Mesh
   contactShadow: THREE.Mesh
   fadeMats: Array<{ mat: THREE.Material; opacity: number; transparent: boolean }>
@@ -464,8 +513,8 @@ export class EntityRenderer {
   }
 
   /** Barra de vida e escudo de fortificação acompanham a altura do modelo em cena. */
-  private layoutUnitIndicators(v: Pick<UnitBuild, 'hpBarBg' | 'fortShield' | 'modelTop'>): void {
-    v.hpBarBg.position.set(0, Math.max(v.modelTop, HP_BAR_MIN_TOP) + HP_BAR_GAP, 0)
+  private layoutUnitIndicators(v: Pick<UnitBuild, 'hpBar' | 'fortShield' | 'modelTop'>): void {
+    v.hpBar.position.set(0, Math.max(v.modelTop, HP_BAR_MIN_TOP) + HP_BAR_GAP, 0)
     v.fortShield.position.set(0.5, Math.max(0.34, v.modelTop * 0.8), 0)
   }
 
@@ -589,7 +638,7 @@ export class EntityRenderer {
         a.dirZ = Math.cos(v.targetYaw)
       }
       if (a.kind === 'die') {
-        v.hpBarBg.visible = false
+        v.hpBar.visible = false
         v.statusRing.visible = false
         v.fortShield.visible = false
       }
@@ -794,8 +843,8 @@ export class EntityRenderer {
       if (camera) this.updateNearDetail(v, camera)
 
       // Billboard HP bar toward camera
-      if (camera && v.hpBarBg.visible) {
-        v.hpBarBg.quaternion.copy(camera.quaternion)
+      if (camera && v.hpBar.visible) {
+        v.hpBar.quaternion.copy(camera.quaternion)
       }
 
       // Respiração sutil só do modelo (o disco de base fica plantado no hexágono)
@@ -1013,16 +1062,12 @@ export class EntityRenderer {
   }
 
   private applyUnitIndicators(ent: VisualEntity, hp: number, maxHp: number, fortified: boolean, isReady: boolean): void {
-    // Barra de vida 3D sempre visível com verde, amarelo e vermelho claros e nítidos
     const hpVisual = getUnitHpVisual(hp, maxHp)
-    ent.hpBarBg.visible = true
+    ent.hpBar.visible = true
     if (Math.abs(ent.lastHpRatio - hpVisual.ratio) > 0.004 || ent.lastHpColor !== hpVisual.color) {
-      const clamped = Math.max(0.04, hpVisual.ratio)
-      const fillWidth = 0.58
-      ent.hpBarFill.scale.x = clamped
-      ent.hpBarFill.position.x = -((1 - clamped) * fillWidth) / 2
-      const fillMat = ent.hpBarFill.material as THREE.MeshBasicMaterial
-      fillMat.color.set(hpVisual.color)
+      const { uRatio, uColor } = ent.hpBar.material.uniforms
+      uRatio.value = Math.max(0.04, hpVisual.ratio)
+      uColor.value.set(hpVisual.color)
       ent.lastHpRatio = hpVisual.ratio
       ent.lastHpColor = hpVisual.color
     }
@@ -1606,86 +1651,15 @@ export class EntityRenderer {
     fortShield.raycast = () => {}
     g.add(fortShield)
 
-    // Barra de vida 3D flutuante (sempre visível, sem tone-mapping para cores vivas e nítidas)
-    // Barra de vida 3D flutuante: todos os planos usam transparent: true + depthWrite: false
-    // para que o Three.js respeite estritamente renderOrder (14 -> 15 -> 16 -> 17).
-    const hpBarBg = new THREE.Mesh(
-      new THREE.PlaneGeometry(0.64, 0.115),
-      new THREE.MeshBasicMaterial({
-        color: '#0e0804',
-        side: THREE.DoubleSide,
-        transparent: true,
-        opacity: 0.96,
-        depthTest: false,
-        depthWrite: false,
-        toneMapped: false,
-      }),
-    )
-    hpBarBg.scale.setScalar(1.25)
-    hpBarBg.renderOrder = 15
-    hpBarBg.visible = true
-    hpBarBg.raycast = () => {}
-
-    const hpBarOutline = new THREE.Mesh(
-      new THREE.PlaneGeometry(0.68, 0.148),
-      new THREE.MeshBasicMaterial({
-        color: '#f4e9d2',
-        side: THREE.DoubleSide,
-        transparent: true,
-        opacity: 0.78,
-        depthTest: false,
-        depthWrite: false,
-        toneMapped: false,
-      }),
-    )
-    hpBarOutline.position.set(0, 0, -0.002)
-    hpBarOutline.renderOrder = 14
-    hpBarOutline.raycast = () => {}
-    hpBarBg.add(hpBarOutline)
-
-    const hpBarTrack = new THREE.Mesh(
-      new THREE.PlaneGeometry(0.58, 0.072),
-      new THREE.MeshBasicMaterial({
-        color: '#251b14',
-        side: THREE.DoubleSide,
-        transparent: true,
-        opacity: 1,
-        depthTest: false,
-        depthWrite: false,
-        toneMapped: false,
-      }),
-    )
-    hpBarTrack.position.set(0, 0, 0.002)
-    hpBarTrack.renderOrder = 16
-    hpBarTrack.raycast = () => {}
-    hpBarBg.add(hpBarTrack)
-
-    const hpBarFill = new THREE.Mesh(
-      new THREE.PlaneGeometry(0.58, 0.072),
-      new THREE.MeshBasicMaterial({
-        color: UNIT_HP_COLORS.high,
-        side: THREE.DoubleSide,
-        transparent: true,
-        opacity: 1,
-        depthTest: false,
-        depthWrite: false,
-        toneMapped: false,
-      }),
-    )
-    hpBarFill.position.set(0, 0, 0.005)
-    hpBarFill.renderOrder = 17
-    hpBarFill.raycast = () => {}
-    hpBarBg.add(hpBarFill)
-    markAsOverlay(hpBarBg)
-    g.add(hpBarBg)
+    const hpBar = createHpBar()
+    g.add(hpBar)
 
     const built: UnitBuild = {
       group: g,
       bodyGroup,
       modelGroup,
       statusRing,
-      hpBarBg,
-      hpBarFill,
+      hpBar,
       fortShield,
       contactShadow,
       fadeMats,

@@ -138,3 +138,10 @@ Comparação na mesma partida em `docs/ui/terreno-2026-12/antes-depois.jpg`.
 - **Nunca visto** (`src/render/UnknownMap.ts`): uma folha única de mapa antigo, rasgada em volta do que já foi explorado. O desenho é o mesmo em qualquer partida e não depende do terreno escondido.
 - **Rios navegáveis** (`src/render/RiverModels.ts`): leito contínuo com margem, no lugar de uma ficha azul por hexágono.
 - **Espuma**: só a terra já vista faz praia.
+
+---
+
+## Marcas sobre o mapa (27/12/2026)
+
+- **Recursos** (`src/render/ResourceMarkers.ts`): selo redondo com o ícone do próprio recurso; o aro diz a categoria (verde básico, ouro luxo, terracota estratégico). A lente de recursos aumenta os selos. Recurso novo precisa de ícone em `src/render/resourceIcons.ts` (um teste cobra).
+- **Barra de vida** (`createHpBar` em `src/render/EntityRenderer.ts`): peça única, fina e de pontas redondas, nas cores da interface.
