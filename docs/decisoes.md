@@ -146,3 +146,5 @@ Este documento registra decisões tomadas onde o GDD é omisso, ambíguo ou perm
 Em terra, o peixe só nasce em hexágono com rio navegável, vizinho de rio ou vizinho do mar, e nunca em serra (`canHoldFish` em `src/core/mapgen.ts`). O peixe que cairia longe da água vira outro recurso básico do bioma: mandioca ou madeira na Amazônia, gado no Pantanal. A escolha sai da coordenada, sem gastar sorteio, então a mesma semente gera o mesmo mapa de antes, fora esses hexágonos (conferido em 500 mapas de 5 tipos). Partidas salvas não mudam.
 
 A primeira versão sorteava qualquer recurso do bioma no lugar, o que podia dar guaraná, cacau, borracha ou nióbio à Amazônia. Em 500 partidas de IA o Norte foi de 27,2% para 30,2% das vitórias, acima da meta de 30%, e a troca passou a ser só por básico.
+
+Depois da troca só por básico, as mesmas 500 partidas deram ao Norte 28,2% e todas as metas passaram (`docs/balanceamento.md`).
