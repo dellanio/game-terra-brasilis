@@ -1,8 +1,10 @@
+import { getPaintMaterial, ModelCache, type ModelBuilder } from './kit/ModelBuilder'
+import { buildFreePeople, buildGift, buildRaiderCamp } from './kit/SiteModels'
 import * as THREE from 'three'
 import { markAsOverlay } from './PostProcessingPipeline'
 import { axialToWorld, coordKey, hexKey, hexNeighbors, worldToAxial } from '../core/hex'
 import type { AxialCoord } from '../core/hex'
-import type { GameData, GameState, MapGiftKind, UnitState } from '../core/types'
+import type { GameData, GameState, UnitState } from '../core/types'
 import { HEX_RADIUS, MapMesh } from './MapMesh'
 import { CityLayer } from './CityLayer'
 import { UnitModelLibrary } from './UnitModels'
@@ -52,6 +54,64 @@ const HP_BAR_MIN_TOP = 0.86
 /** Segundos parada antes de a peça voltar à pose de descanso */
 const REST_TURN_DELAY = 0.7
 
+type HpBarUniforms = { uRatio: { value: number }; uFort: { value: number }; uColor: { value: THREE.Color } }
+type HpBar = THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial & { uniforms: HpBarUniforms }>
+
+const HP_BAR_W = 0.72
+const HP_BAR_H = 0.118
+
+/** Barra de vida numa peça só: trilho escuro de pontas redondas, um fio de contorno e a parte cheia */
+function createHpBar(): HpBar {
+  const uniforms: HpBarUniforms = { uRatio: { value: 1 }, uFort: { value: 0 }, uColor: { value: new THREE.Color(UNIT_HP_COLORS.high) } }
+  const mat = new THREE.ShaderMaterial({
+    uniforms,
+    transparent: true,
+    depthTest: false,
+    depthWrite: false,
+    toneMapped: false,
+    vertexShader: /* glsl */ `
+      varying vec2 vP;
+      void main() {
+        vP = position.xy;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }`,
+    fragmentShader: /* glsl */ `
+      uniform float uRatio;
+      uniform float uFort;
+      uniform vec3 uColor;
+      varying vec2 vP;
+      const vec2 HALF = vec2(${(HP_BAR_W / 2).toFixed(4)}, ${(HP_BAR_H / 2).toFixed(4)});
+      float pill(vec2 p, vec2 h) {
+        return length(vec2(max(abs(p.x) - h.x + h.y, 0.0), p.y)) - h.y;
+      }
+      void main() {
+        float aa = max(fwidth(vP.x), fwidth(vP.y));
+        // Escudo de unidade fortificada, à esquerda da barra
+        vec2 s = vP + vec2(HALF.x + 0.075, 0.0);
+        float edgeX = s.y > 0.0 ? 0.07 : 0.07 * sqrt(max(0.0, 1.0 + s.y / 0.09));
+        float shield = max(abs(s.x) - edgeX, abs(s.y) - 0.09);
+        float shieldA = uFort * (1.0 - smoothstep(-aa, 0.0, shield));
+        float body = 1.0 - smoothstep(-aa, 0.0, pill(vP, HALF));
+        if (max(body, shieldA) < 0.01) discard;
+        vec2 inner = HALF - 0.02;
+        float track = 1.0 - smoothstep(-aa, 0.0, pill(vP, inner));
+        float edge = mix(-inner.x, inner.x, uRatio);
+        float fill = track * (1.0 - smoothstep(edge - aa, edge, vP.x));
+        vec3 col = mix(vec3(0.0085, 0.0056, 0.0037), vec3(0.045, 0.03, 0.021), track);
+        col = mix(col, uColor * mix(0.8, 1.08, smoothstep(-inner.y, inner.y, vP.y)), fill);
+        vec3 steel = mix(vec3(0.0085, 0.0056, 0.0037), s.x < 0.0 ? vec3(0.45, 0.66, 0.84) : vec3(0.27, 0.46, 0.66), 1.0 - smoothstep(-0.018 - aa, -0.018, shield));
+        col = mix(col, steel, shieldA);
+        gl_FragColor = vec4(col, max(body, shieldA) * 0.94);
+        #include <colorspace_fragment>
+      }`,
+  })
+  const bar = new THREE.Mesh(new THREE.PlaneGeometry(HP_BAR_W + 0.32, 0.2), mat) as unknown as HpBar
+  bar.renderOrder = 15
+  bar.raycast = () => {}
+  markAsOverlay(bar)
+  return bar
+}
+
 interface UnitAction {
   kind: UnitAnimation
   t: number
@@ -89,9 +149,7 @@ interface UnitBuild {
   bodyGroup: THREE.Group
   modelGroup: THREE.Group
   statusRing: THREE.Mesh
-  hpBarBg: THREE.Mesh
-  hpBarFill: THREE.Mesh
-  fortShield: THREE.Mesh
+  hpBar: HpBar
   contactShadow: THREE.Mesh
   fadeMats: Array<{ mat: THREE.Material; opacity: number; transparent: boolean }>
   /** Altura do topo do modelo acima da base da unidade */
@@ -153,17 +211,10 @@ export class EntityRenderer {
   private unitGroup = new THREE.Group()
   private extrasGroup = new THREE.Group()
   private enchantedMeshes: Array<{ group: THREE.Group; baseY: number; phase: number; modelId: AtlasId }> = []
-  private animatedFlags: Array<{ mesh: THREE.Object3D; baseRotY: number; phase: number }> = []
   private animatedBoats: Array<{ group: THREE.Group; baseY: number; phase: number }> = []
   private contactShadowTex: THREE.CanvasTexture | null = null
   private contactShadowGeo = new THREE.PlaneGeometry(1, 1)
-  private giftMeshes: Array<{
-    group: THREE.Group
-    orb: THREE.Mesh
-    halo: THREE.Mesh
-    orbBaseY: number
-    phase: number
-  }> = []
+  private siteCache = new ModelCache()
   private staticPickTargets: Array<{ coord: AxialCoord; center: THREE.Vector3; radius: number }> = []
   private pickSphereTmp = new THREE.Sphere()
   private pickHitTmp = new THREE.Vector3()
@@ -464,9 +515,8 @@ export class EntityRenderer {
   }
 
   /** Barra de vida e escudo de fortificação acompanham a altura do modelo em cena. */
-  private layoutUnitIndicators(v: Pick<UnitBuild, 'hpBarBg' | 'fortShield' | 'modelTop'>): void {
-    v.hpBarBg.position.set(0, Math.max(v.modelTop, HP_BAR_MIN_TOP) + HP_BAR_GAP, 0)
-    v.fortShield.position.set(0.5, Math.max(0.34, v.modelTop * 0.8), 0)
+  private layoutUnitIndicators(v: Pick<UnitBuild, 'hpBar' | 'modelTop'>): void {
+    v.hpBar.position.set(0, Math.max(v.modelTop, HP_BAR_MIN_TOP) + HP_BAR_GAP, 0)
   }
 
   /** Uma GLB chegou: troca a reserva procedural das unidades que a esperavam. */
@@ -589,9 +639,8 @@ export class EntityRenderer {
         a.dirZ = Math.cos(v.targetYaw)
       }
       if (a.kind === 'die') {
-        v.hpBarBg.visible = false
+        v.hpBar.visible = false
         v.statusRing.visible = false
-        v.fortShield.visible = false
       }
       a.onStart?.()
     }
@@ -794,8 +843,8 @@ export class EntityRenderer {
       if (camera) this.updateNearDetail(v, camera)
 
       // Billboard HP bar toward camera
-      if (camera && v.hpBarBg.visible) {
-        v.hpBarBg.quaternion.copy(camera.quaternion)
+      if (camera && v.hpBar.visible) {
+        v.hpBar.quaternion.copy(camera.quaternion)
       }
 
       // Respiração sutil só do modelo (o disco de base fica plantado no hexágono)
@@ -804,9 +853,6 @@ export class EntityRenderer {
       }
 
       // Gently spin fort shield badge when fortified
-      if (v.fortShield.visible) {
-        v.fortShield.rotation.y += step * 1.4
-      }
     }
 
     if (anyWalking || this.clearingsDirty) {
@@ -816,24 +862,12 @@ export class EntityRenderer {
 
     // Gentle hover & aura rotation for Enchanted creatures
     for (const enc of this.enchantedMeshes) {
-      enc.group.position.y = enc.baseY + Math.sin(elapsed * 2.2 + enc.phase) * 0.06
-      enc.group.rotation.y += step * 0.55
-    }
-
-    // Floating beacon & subtle golden halo pulse for exploration gifts
-    for (const gift of this.giftMeshes) {
-      gift.orb.position.y = gift.orbBaseY + Math.sin(elapsed * 2.8 + gift.phase) * 0.065
-      gift.orb.rotation.y += step * 1.65
-      const haloScale = 1 + Math.sin(elapsed * 3.1 + gift.phase) * 0.08
-      gift.halo.scale.set(haloScale, haloScale, 1)
+      enc.group.position.y = enc.baseY + 0.02 + Math.sin(elapsed * 1.6 + enc.phase) * 0.02
+      // Olha em volta sem dar voltas no próprio eixo, como peça de vitrine
+      enc.group.rotation.y = 0.35 + Math.sin(elapsed * 0.5 + enc.phase) * 0.3
     }
 
     this.cities.update(step, elapsed)
-
-    // Tremular suave nas bandeiras dos acampamentos
-    for (const fl of this.animatedFlags) {
-      fl.mesh.rotation.y = fl.baseRotY + Math.sin(elapsed * 4.2 + fl.phase) * 0.18
-    }
 
     // Balanço orgânico de barcos/canoas costeiros sobre as ondas
     for (const boat of this.animatedBoats) {
@@ -1013,22 +1047,18 @@ export class EntityRenderer {
   }
 
   private applyUnitIndicators(ent: VisualEntity, hp: number, maxHp: number, fortified: boolean, isReady: boolean): void {
-    // Barra de vida 3D sempre visível com verde, amarelo e vermelho claros e nítidos
     const hpVisual = getUnitHpVisual(hp, maxHp)
-    ent.hpBarBg.visible = true
+    ent.hpBar.visible = true
     if (Math.abs(ent.lastHpRatio - hpVisual.ratio) > 0.004 || ent.lastHpColor !== hpVisual.color) {
-      const clamped = Math.max(0.04, hpVisual.ratio)
-      const fillWidth = 0.58
-      ent.hpBarFill.scale.x = clamped
-      ent.hpBarFill.position.x = -((1 - clamped) * fillWidth) / 2
-      const fillMat = ent.hpBarFill.material as THREE.MeshBasicMaterial
-      fillMat.color.set(hpVisual.color)
+      const { uRatio, uColor } = ent.hpBar.material.uniforms
+      uRatio.value = Math.max(0.04, hpVisual.ratio)
+      uColor.value.set(hpVisual.color)
       ent.lastHpRatio = hpVisual.ratio
       ent.lastHpColor = hpVisual.color
     }
 
-    // Fortified floating blue shield + status ring
-    ent.fortShield.visible = fortified
+    // Fortificada: escudo ao lado da barra de vida e aro azul
+    ent.hpBar.material.uniforms.uFort.value = fortified ? 1 : 0
     if (ent.lastFortified !== fortified || ent.lastReady !== isReady) {
       const ringMat = ent.statusRing.material as THREE.MeshBasicMaterial
       if (fortified) {
@@ -1052,9 +1082,7 @@ export class EntityRenderer {
       this.extrasGroup.remove(this.extrasGroup.children[0]!)
     }
     this.enchantedMeshes = []
-    this.giftMeshes = []
     this.animatedBoats = []
-    this.animatedFlags = []
     this.staticClearKeys.clear()
     // Distritos e melhorias ocupam o hexágono: a mata e o morro abrem espaço para a maquete
     for (const tile of Object.values(state.tiles)) {
@@ -1070,36 +1098,13 @@ export class EntityRenderer {
       if (!tile) continue
       this.staticClearKeys.add(k)
       const { x, z } = axialToWorld(fp.coord, HEX_RADIUS)
-      const hut = new THREE.Group()
-      hut.add(this.createContactShadow(0.95, 0.68, 0.014))
-      const plinth = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.38, 0.43, 0.06, 7),
-        new THREE.MeshStandardMaterial({ color: '#9c907e', roughness: 0.9, flatShading: true }),
-      )
-      plinth.position.y = 0.03
-      const base = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.28, 0.34, 0.22, 6),
-        new THREE.MeshStandardMaterial({ color: '#b57b42', flatShading: true }),
-      )
-      base.position.y = 0.16
-      const roof = new THREE.Mesh(
-        new THREE.ConeGeometry(0.41, 0.29, 6),
-        new THREE.MeshStandardMaterial({ color: fp.type === 'quilombo' ? '#9e2b25' : fp.type === 'missao' ? '#d9d3c7' : '#d6a44e', flatShading: true }),
-      )
-      roof.position.y = 0.39
-      const crate = new THREE.Mesh(
-        new THREE.BoxGeometry(0.11, 0.09, 0.11),
-        new THREE.MeshStandardMaterial({ color: '#7c512c', roughness: 0.88, flatShading: true }),
-      )
-      crate.position.set(0.34, 0.065, 0.18)
-      crate.rotation.y = 0.4
-      hut.add(plinth, base, roof, crate)
+      const hut = this.createSite(`povo|${fp.type}`, b => buildFreePeople(b, fp.type), fog[k] === 1, 1.35)
       if (fp.allyId) {
         const allyPlayer = state.players.find(p => p.id === fp.allyId)
         const allyTribe = allyPlayer ? _data.tribes[allyPlayer.tribeId] : undefined
         if (allyTribe) {
           const allyRing = new THREE.Mesh(
-            new THREE.RingGeometry(0.42, 0.54, 8),
+            new THREE.RingGeometry(0.68, 0.74, 40),
             new THREE.MeshBasicMaterial({ color: allyTribe.primaryColor, side: THREE.DoubleSide }),
           )
           allyRing.rotation.x = -Math.PI / 2
@@ -1108,12 +1113,6 @@ export class EntityRenderer {
         }
       }
       hut.position.set(x, mapMesh.getTileSurfaceY(tile), z)
-      hut.traverse(o => {
-        if (o instanceof THREE.Mesh) {
-          if (!o.userData.isContactShadow) o.castShadow = true
-          o.raycast = () => {}
-        }
-      })
       this.staticPickTargets.push({
         coord: { q: fp.coord.q, r: fp.coord.r },
         center: new THREE.Vector3(x, mapMesh.getTileSurfaceY(tile) + 0.3, z),
@@ -1156,37 +1155,8 @@ export class EntityRenderer {
       if (!tile) continue
       this.staticClearKeys.add(k)
       const { x, z } = axialToWorld(rc.coord, HEX_RADIUS)
-      const camp = new THREE.Group()
-      camp.add(this.createContactShadow(0.95, 0.70, 0.014))
-      const tent = new THREE.Mesh(
-        new THREE.ConeGeometry(0.32, 0.36, 4),
-        new THREE.MeshStandardMaterial({ color: '#7a1c1c', flatShading: true }),
-      )
-      tent.position.y = 0.18
-      const pole = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.02, 0.02, 0.55, 5),
-        new THREE.MeshStandardMaterial({ color: '#2b241d' }),
-      )
-      pole.position.set(0.18, 0.27, 0)
-      const flag = new THREE.Mesh(
-        new THREE.BoxGeometry(0.22, 0.12, 0.03),
-        new THREE.MeshBasicMaterial({ color: '#1b1b1e' }),
-      )
-      flag.position.set(0.28, 0.48, 0)
-      const barrel = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.065, 0.07, 0.12, 7),
-        new THREE.MeshStandardMaterial({ color: '#6b4222', roughness: 0.88, flatShading: true }),
-      )
-      barrel.position.set(-0.26, 0.06, 0.22)
-      camp.add(tent, pole, flag, barrel)
-      this.animatedFlags.push({ mesh: flag, baseRotY: 0, phase: x * 0.7 + z * 0.5 })
+      const camp = this.createSite('saqueadores', buildRaiderCamp, fog[k] === 1, 1.3)
       camp.position.set(x, mapMesh.getTileSurfaceY(tile), z)
-      camp.traverse(o => {
-        if (o instanceof THREE.Mesh) {
-          if (!o.userData.isContactShadow) o.castShadow = true
-          o.raycast = () => {}
-        }
-      })
       this.staticPickTargets.push({
         coord: { q: rc.coord.q, r: rc.coord.r },
         center: new THREE.Vector3(x, mapMesh.getTileSurfaceY(tile) + 0.32, z),
@@ -1205,28 +1175,16 @@ export class EntityRenderer {
       // O morro (ou a serra) do hexágono abaixa/recua para o presente, como faz para uma unidade
       this.staticClearKeys.add(k)
       const baseY = mapMesh.getTileSurfaceY(tile)
-      const { group: giftGroup, orb, halo, orbBaseY } = this.createGiftMesh(gift.kind)
+      const giftGroup = this.createSite(`presente|${gift.kind}`, b => buildGift(b, gift.kind), fog[k] === 1, 1)
       giftGroup.position.set(x, baseY, z)
-      giftGroup.scale.setScalar(1.16)
-      giftGroup.traverse(o => {
-        if (o instanceof THREE.Mesh) {
-          if (o !== halo && o !== orb && !o.userData.isContactShadow) o.castShadow = true
-          o.raycast = () => {}
-        }
-      })
+      giftGroup.rotation.y = 0.35
+      giftGroup.scale.setScalar(1.12)
       this.staticPickTargets.push({
         coord: { q: gift.coord.q, r: gift.coord.r },
         center: new THREE.Vector3(x, baseY + 0.38, z),
         radius: 0.5,
       })
       this.extrasGroup.add(giftGroup)
-      this.giftMeshes.push({
-        group: giftGroup,
-        orb,
-        halo,
-        orbBaseY,
-        phase: x * 0.65 + z * 0.45,
-      })
     }
 
     // Props pequenos costeiros: barcos/canoas de pesca em águas costeiras exploradas perto de cidades/litoral
@@ -1311,120 +1269,16 @@ export class EntityRenderer {
     return g
   }
 
-  private createGiftMesh(kind: MapGiftKind): {
-    group: THREE.Group
-    orb: THREE.Mesh
-    halo: THREE.Mesh
-    orbBaseY: number
-  } {
+  /** Lugar fixo do mapa: uma maquete só, da memória de geometrias, com a sombra de contato */
+  private createSite(key: string, make: (b: ModelBuilder) => void, explored: boolean, shadow: number): THREE.Group {
     const g = new THREE.Group()
-    const goldMat = new THREE.MeshStandardMaterial({
-      color: '#f2c957',
-      emissive: '#6e4d08',
-      metalness: 0.45,
-      roughness: 0.3,
-      flatShading: true,
-    })
-    const ribbonMat = new THREE.MeshStandardMaterial({
-      color: '#d9483b',
-      emissive: '#4d100a',
-      roughness: 0.55,
-      flatShading: true,
-    })
-    g.add(this.createContactShadow(0.76, 0.62, 0.012))
-
-    // Anel luminoso no chão para leitura imediata em qualquer bioma
-    const halo = new THREE.Mesh(
-      new THREE.RingGeometry(0.32, 0.43, 16),
-      new THREE.MeshBasicMaterial({
-        color: '#ffd166',
-        transparent: true,
-        opacity: 0.84,
-        side: THREE.DoubleSide,
-      }),
-    )
-    halo.rotation.x = -Math.PI / 2
-    halo.position.y = 0.035
-    g.add(halo)
-
-    if (kind === 'oferenda_mata') {
-      const base = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.24, 0.28, 0.08, 7),
-        new THREE.MeshStandardMaterial({ color: '#6b7559', roughness: 0.85, flatShading: true }),
-      )
-      base.position.y = 0.04
-      const jar = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.17, 0.14, 0.28, 8),
-        new THREE.MeshStandardMaterial({ color: '#b85630', roughness: 0.7, flatShading: true }),
-      )
-      jar.position.y = 0.21
-      const band = new THREE.Mesh(new THREE.CylinderGeometry(0.185, 0.185, 0.06, 8), goldMat)
-      band.position.y = 0.22
-      const leaf = new THREE.Mesh(
-        new THREE.ConeGeometry(0.14, 0.12, 6),
-        new THREE.MeshStandardMaterial({ color: '#39b372', emissive: '#114d2c', flatShading: true }),
-      )
-      leaf.position.y = 0.39
-      g.add(base, jar, band, leaf)
-    } else if (kind === 'marco_navegador') {
-      const chest = new THREE.Mesh(
-        new THREE.BoxGeometry(0.38, 0.22, 0.28),
-        new THREE.MeshStandardMaterial({ color: '#2b4f73', roughness: 0.62, flatShading: true }),
-      )
-      chest.position.y = 0.13
-      const trimA = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.24, 0.06), goldMat)
-      trimA.position.y = 0.14
-      const trimB = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.24, 0.3), goldMat)
-      trimB.position.y = 0.14
-      const globe = new THREE.Mesh(new THREE.IcosahedronGeometry(0.11, 0), goldMat)
-      globe.position.y = 0.34
-      g.add(chest, trimA, trimB, globe)
-    } else if (kind === 'fardo_tropeiro') {
-      const leatherMat = new THREE.MeshStandardMaterial({ color: '#8f552d', roughness: 0.78, flatShading: true })
-      const packL = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.22, 0.32), leatherMat)
-      packL.position.set(-0.11, 0.13, 0)
-      const packR = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.22, 0.32), leatherMat)
-      packR.position.set(0.11, 0.13, 0)
-      const strapX = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.24, 0.07), ribbonMat)
-      strapX.position.y = 0.135
-      const strapZ = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.24, 0.34), ribbonMat)
-      strapZ.position.y = 0.135
-      const seal = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 0.05, 8), goldMat)
-      seal.position.y = 0.27
-      g.add(packL, packR, strapX, strapZ, seal)
-    } else {
-      // bau_bandeirante (Baú de Expedição clássico com ferragens e laço dourado)
-      const woodMat = new THREE.MeshStandardMaterial({ color: '#6b3e1f', roughness: 0.75, flatShading: true })
-      const body = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.21, 0.3), woodMat)
-      body.position.y = 0.12
-      const lid = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.09, 0.32), woodMat)
-      lid.position.y = 0.265
-      const bandX = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.3, 0.065), goldMat)
-      bandX.position.y = 0.165
-      const bandZ = new THREE.Mesh(new THREE.BoxGeometry(0.065, 0.3, 0.33), goldMat)
-      bandZ.position.y = 0.165
-      const bow = new THREE.Mesh(new THREE.OctahedronGeometry(0.08, 0), ribbonMat)
-      bow.position.y = 0.34
-      g.add(body, lid, bandX, bandZ, bow)
-    }
-
-    // Estrela / gema dourada flutuante acima do presente (visível até sobre árvores)
-    const orbBaseY = 0.84
-    const orb = new THREE.Mesh(
-      new THREE.OctahedronGeometry(0.13, 0),
-      new THREE.MeshStandardMaterial({
-        color: '#fff1a6',
-        emissive: '#c98a10',
-        emissiveIntensity: 0.85,
-        roughness: 0.2,
-        metalness: 0.35,
-        flatShading: true,
-      }),
-    )
-    orb.position.y = orbBaseY
-    g.add(orb)
-
-    return { group: g, orb, halo, orbBaseY }
+    g.add(this.createContactShadow(shadow, 0.6, 0.012))
+    const mesh = new THREE.Mesh(this.siteCache.get(key, make), getPaintMaterial(explored ? 'explored' : 'normal'))
+    mesh.castShadow = true
+    mesh.receiveShadow = true
+    mesh.raycast = () => {}
+    g.add(mesh)
+    return g
   }
 
   private mountSpirit(group: THREE.Group, template: UnitModelTemplate): void {
@@ -1442,13 +1296,13 @@ export class EntityRenderer {
 
   private createEnchantedMesh(defId: string, allied: boolean): THREE.Group {
     const g = new THREE.Group()
-    const haloColor = allied ? '#2ec4b6' : '#ffe066'
+    // Aro fino no chão: dourado quando livre, verde-água com pacto
     const halo = new THREE.Mesh(
-      new THREE.TorusGeometry(0.36, 0.038, 6, 16),
-      new THREE.MeshBasicMaterial({ color: haloColor }),
+      new THREE.RingGeometry(0.47, 0.52, 40),
+      new THREE.MeshBasicMaterial({ color: allied ? '#2ec4b6' : '#ecc468', transparent: true, opacity: 0.9 }),
     )
-    halo.rotation.x = Math.PI / 2
-    halo.position.y = 0.08
+    halo.rotation.x = -Math.PI / 2
+    halo.position.y = 0.012
     halo.name = 'halo'
     g.add(halo)
     const template = this.unitModels.request(`e-${defId}`)
@@ -1597,96 +1451,15 @@ export class EntityRenderer {
     g.add(statusRing)
 
     // Floating blue diamond badge when fortified (+20% defense & healing)
-    const fortShield = new THREE.Mesh(
-      new THREE.OctahedronGeometry(0.1, 0),
-      new THREE.MeshStandardMaterial({ color: '#5ec2ff', emissive: '#1766a8', roughness: 0.25, metalness: 0.35, flatShading: true }),
-    )
-    fortShield.scale.setScalar(1.4)
-    fortShield.visible = false
-    fortShield.raycast = () => {}
-    g.add(fortShield)
-
-    // Barra de vida 3D flutuante (sempre visível, sem tone-mapping para cores vivas e nítidas)
-    // Barra de vida 3D flutuante: todos os planos usam transparent: true + depthWrite: false
-    // para que o Three.js respeite estritamente renderOrder (14 -> 15 -> 16 -> 17).
-    const hpBarBg = new THREE.Mesh(
-      new THREE.PlaneGeometry(0.64, 0.115),
-      new THREE.MeshBasicMaterial({
-        color: '#0e0804',
-        side: THREE.DoubleSide,
-        transparent: true,
-        opacity: 0.96,
-        depthTest: false,
-        depthWrite: false,
-        toneMapped: false,
-      }),
-    )
-    hpBarBg.scale.setScalar(1.25)
-    hpBarBg.renderOrder = 15
-    hpBarBg.visible = true
-    hpBarBg.raycast = () => {}
-
-    const hpBarOutline = new THREE.Mesh(
-      new THREE.PlaneGeometry(0.68, 0.148),
-      new THREE.MeshBasicMaterial({
-        color: '#f4e9d2',
-        side: THREE.DoubleSide,
-        transparent: true,
-        opacity: 0.78,
-        depthTest: false,
-        depthWrite: false,
-        toneMapped: false,
-      }),
-    )
-    hpBarOutline.position.set(0, 0, -0.002)
-    hpBarOutline.renderOrder = 14
-    hpBarOutline.raycast = () => {}
-    hpBarBg.add(hpBarOutline)
-
-    const hpBarTrack = new THREE.Mesh(
-      new THREE.PlaneGeometry(0.58, 0.072),
-      new THREE.MeshBasicMaterial({
-        color: '#251b14',
-        side: THREE.DoubleSide,
-        transparent: true,
-        opacity: 1,
-        depthTest: false,
-        depthWrite: false,
-        toneMapped: false,
-      }),
-    )
-    hpBarTrack.position.set(0, 0, 0.002)
-    hpBarTrack.renderOrder = 16
-    hpBarTrack.raycast = () => {}
-    hpBarBg.add(hpBarTrack)
-
-    const hpBarFill = new THREE.Mesh(
-      new THREE.PlaneGeometry(0.58, 0.072),
-      new THREE.MeshBasicMaterial({
-        color: UNIT_HP_COLORS.high,
-        side: THREE.DoubleSide,
-        transparent: true,
-        opacity: 1,
-        depthTest: false,
-        depthWrite: false,
-        toneMapped: false,
-      }),
-    )
-    hpBarFill.position.set(0, 0, 0.005)
-    hpBarFill.renderOrder = 17
-    hpBarFill.raycast = () => {}
-    hpBarBg.add(hpBarFill)
-    markAsOverlay(hpBarBg)
-    g.add(hpBarBg)
+    const hpBar = createHpBar()
+    g.add(hpBar)
 
     const built: UnitBuild = {
       group: g,
       bodyGroup,
       modelGroup,
       statusRing,
-      hpBarBg,
-      hpBarFill,
-      fortShield,
+      hpBar,
       contactShadow,
       fadeMats,
       modelTop,

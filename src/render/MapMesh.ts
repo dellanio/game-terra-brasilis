@@ -18,6 +18,7 @@ import {
   MOUNTAIN_VARIANTS,
   type MountainKind,
 } from './MountainModels'
+import { createResourceMarkers, GIFT_MARK, type ResourceMarkers, type ResourceSpot } from './ResourceMarkers'
 import { buildRiverMesh } from './RiverModels'
 import { createUnknownMap, UNKNOWN_MAP_Y } from './UnknownMap'
 import {
@@ -197,7 +198,7 @@ export class MapMesh {
   private lensYields: readonly LensYieldEntry[] = []
   private ctx: { state: GameState; viewerPlayerId: string; data: GameData } | null = null
   private pipGeo: THREE.BufferGeometry | null = null
-  private animatedResources: Array<{ mesh: THREE.Object3D; baseY: number; phase: number }> = []
+  private resourceMarkers: ResourceMarkers | null = null
   private waterPlane: THREE.Mesh | null = null
   private waterUniforms = {
     uTime: { value: 0 },
@@ -317,6 +318,7 @@ export class MapMesh {
       scaleY: number
       col: THREE.Color
     }> = []
+    const resourceSpots: ResourceSpot[] = []
     const unseenEntries: Array<{ key: HexKey; x: number; z: number }> = []
     const waterSeabedEntries: Array<{ key: HexKey; x: number; z: number; col: THREE.Color }> = []
     const mountainBuckets = new Map<
@@ -413,28 +415,16 @@ export class MapMesh {
         plant.cz = z
       }
 
-      // Indicador brilhante flutuante de recurso
       if (tile.resource && fog > 0) {
-        const res = data.resources[tile.resource]
-        const rColor = res?.category === 'luxo' ? '#ffd147' : res?.category === 'estrategico' ? '#f06449' : '#7ae56e'
-        const marker = new THREE.Mesh(
-          new THREE.OctahedronGeometry(0.145, 0),
-          new THREE.MeshStandardMaterial({
-            color: rColor,
-            emissive: rColor,
-            emissiveIntensity: 0.22,
-            roughness: 0.25,
-            metalness: 0.25,
-            flatShading: true,
-          }),
-        )
         const onMountain = tile.relief === 'serra'
-        const baseY = h + (onMountain ? 0.36 : 0.22)
-        marker.position.set(x + (onMountain ? 0.3 : 0.36), baseY, z + (onMountain ? 0.5 : -0.28))
-        marker.castShadow = true
-        marker.raycast = () => {}
-        this.resourceGroup.add(marker)
-        this.animatedResources.push({ mesh: marker, baseY, phase: tile.q * 0.9 + tile.r * 1.3 })
+        resourceSpots.push({
+          resource: tile.resource,
+          category: data.resources[tile.resource]?.category,
+          x: x + (onMountain ? 0.3 : 0.4),
+          y: h + (onMountain ? 0.36 : 0.26),
+          z: z + (onMountain ? 0.5 : -0.3),
+          explored: fog === 1,
+        })
       }
 
       // Melhorias e distritos: maquetes próprias, instanciadas no fim do laço
@@ -487,6 +477,19 @@ export class MapMesh {
       inst.receiveShadow = this.quality !== 'baixa'
       inst.raycast = () => {}
       this.structureGroup.add(inst)
+    }
+
+    for (const gift of Object.values(state.mapGifts ?? {})) {
+      const tile = state.tiles[hexKey(gift.coord.q, gift.coord.r)]
+      const seen = viewer ? (viewer.fog[hexKey(gift.coord.q, gift.coord.r)] ?? 0) : 2
+      if (!tile || seen === 0) continue
+      const w = axialToWorld(gift.coord, HEX_RADIUS)
+      resourceSpots.push({ resource: GIFT_MARK, category: GIFT_MARK, x: w.x - 0.34, y: this.getTileSurfaceY(tile) + 0.62, z: w.z, explored: seen === 1 })
+    }
+    this.resourceMarkers = createResourceMarkers(resourceSpots)
+    if (this.resourceMarkers) {
+      this.resourceMarkers.setFocus(this.lensMode === 'resources')
+      this.resourceGroup.add(this.resourceMarkers.mesh)
     }
 
     const river = buildRiverMesh(
@@ -774,6 +777,7 @@ export class MapMesh {
 
   setLens(mode: LensMode, data?: readonly LensYieldEntry[]): void {
     this.lensMode = mode
+    this.resourceMarkers?.setFocus(mode === 'resources')
     if (data) this.lensYields = data
     else if (mode !== 'yields') this.lensYields = []
     this.rebuildLens()
@@ -1241,12 +1245,6 @@ export class MapMesh {
     this.stepHoverLift(dt)
     if (this.selectionRing && !this.reducedMotion) this.selectionRing.rotation.y = -this.animTime * Math.PI * 2 * SELECT_SPIN
 
-    // Subtle floating spin on resource crystals
-    for (const item of this.animatedResources) {
-      item.mesh.rotation.y += dt * 1.15
-      item.mesh.position.y = item.baseY + Math.sin(this.animTime * 2.2 + item.phase) * 0.045
-    }
-
     // Alvos atacáveis pulsam a 1,2 Hz (opacidade entre 55% e 100%)
     if (this.attackPulseMaterial) {
       const pulse = this.reducedMotion ? 1 : 0.5 + 0.5 * Math.sin(this.animTime * Math.PI * 2 * 1.2)
@@ -1371,7 +1369,7 @@ export class MapMesh {
     this.lifted.clear()
     this.tileMesh = null
     this.waterPlane = null
-    this.animatedResources = []
+    this.resourceMarkers = null
 
     for (const inst of [...this.structureGroup.children]) {
       this.structureGroup.remove(inst)

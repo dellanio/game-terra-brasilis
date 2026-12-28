@@ -1,9 +1,9 @@
 export type UnitHpTier = 'high' | 'mid' | 'low'
 
 export const UNIT_HP_COLORS: Readonly<Record<UnitHpTier, string>> = {
-  high: '#4ee87a',
-  mid: '#ffe047',
-  low: '#ff6464',
+  high: '#5bc486',
+  mid: '#ecc468',
+  low: '#e8604c',
 }
 
 export const UNIT_BASE_DISC_RADIUS = 0.58
